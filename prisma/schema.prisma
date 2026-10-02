@@ -1,0 +1,144 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// `email` is null for OAuth users whose provider shares no verified email (X usually doesn't).
+/// `passwordHash` is null for users who only sign in with an OAuth provider.
+model User {
+  id           String   @id @default(cuid())
+  email        String?  @unique
+  name         String
+  passwordHash String?
+  image        String?
+  plan         String   @default("free")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  accounts    Account[]
+  projects    Project[]
+  searches    Search[]
+  resetTokens PasswordResetToken[]
+}
+
+/// Links an OAuth identity (google, facebook, twitter) to a user. Sessions stay JWT, so no tokens are stored.
+model Account {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  topic       String
+  /// Normalized topic (see `normalizeTopic`); one topic maps to one project per user.
+  topicKey    String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedPapers SavedPaper[]
+  searches    Search[]
+
+  @@index([userId])
+  @@index([userId, topicKey])
+}
+
+/// One row per real paper returned by an academic API. `key` is `doi:<normalized doi>`
+/// when a DOI exists, otherwise `openalex:<work id>`.
+model Paper {
+  id               String   @id @default(cuid())
+  key              String   @unique
+  doi              String?
+  openalexId       String?
+  semanticScholarId String?
+  title            String
+  authors          Json
+  year             Int?
+  venue            String?
+  abstract         String?
+  landingUrl       String?
+  isOpenAccess     Boolean  @default(false)
+  oaPdfUrl         String?
+  citedByCount     Int?
+  sources          String[]
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  savedIn    SavedPaper[]
+  searchHits SearchHit[]
+
+  @@index([doi])
+  @@index([openalexId])
+}
+
+model SavedPaper {
+  id        String   @id @default(cuid())
+  projectId String
+  paperId   String
+  notes     String?
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  paper   Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, paperId])
+}
+
+model Search {
+  id             String   @id @default(cuid())
+  userId         String
+  projectId      String
+  query          String
+  yearFrom       Int?
+  yearTo         Int?
+  openAccessOnly Boolean  @default(false)
+  totalResults   Int?
+  createdAt      DateTime @default(now())
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  hits    SearchHit[]
+
+  @@index([projectId, createdAt])
+}
+
+model SearchHit {
+  id       String @id @default(cuid())
+  searchId String
+  paperId  String
+  rank     Int
+
+  search Search @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  paper  Paper  @relation(fields: [paperId], references: [id], onDelete: Cascade)
+
+  @@unique([searchId, paperId])
+  @@index([searchId, rank])
+}
