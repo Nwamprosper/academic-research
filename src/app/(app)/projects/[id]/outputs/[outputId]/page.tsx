@@ -36,7 +36,7 @@ import {
 } from "@/lib/generation/types";
 import { expireStaleGenerations } from "@/lib/generation/stale";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
-import { parseDeck } from "@/lib/presentation/schema";
+import { isSlideStyle, parseDeck } from "@/lib/presentation/schema";
 import { PresentationPreview } from "@/components/presentation-preview";
 import { buttonClass } from "@/components/ui";
 import { getCurrentUser, requireUser } from "@/lib/session";
@@ -88,7 +88,8 @@ export default async function OutputPage({ params }: Params) {
   const deck = DECK_KINDS.has(kind) ? parseDeck(output.content) : null;
   const retry: RetryRequest = {
     kind,
-    format: (output.format as SummaryFormat | null) ?? undefined,
+    format: kind === "summary" ? ((output.format as SummaryFormat | null) ?? undefined) : undefined,
+    slideStyle: isSlideStyle(output.format) ? output.format : undefined,
     question: output.question ?? undefined,
     instructions: output.instructions ?? undefined,
   };

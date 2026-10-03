@@ -50,7 +50,7 @@ async function loadFilesSection(userId: string, projectId: string) {
 /** Shared by the project page (latest search) and the stored-search page (a specific one). */
 export async function ProjectView({ projectId, searchId }: { projectId: string; searchId?: string }) {
   const user = await requireUser();
-  await expireStaleGenerations(new Date(), { projectId, userId: user.id });
+  const [plan] = await Promise.all([getPlanConfig(user.plan), expireStaleGenerations(new Date(), { projectId, userId: user.id })]);
   const project = await db.project.findFirst({
     where: { id: projectId, userId: user.id },
     include: {
@@ -70,12 +70,13 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     },
   });
   if (!project) redirect("/");
-  const plan = await getPlanConfig(user.plan);
-  const prices = await previewActions(user.id, [...nextStepActions(plan), "brief"]);
+  const [prices, filesSection] = await Promise.all([
+    previewActions(user.id, [...nextStepActions(plan), "brief"]),
+    uploadState(plan) === "open" ? loadFilesSection(user.id, project.id) : null,
+  ]);
   const pricing = toNextStepPricing(plan, prices);
   const brief = storedBrief(project);
   const uploadKinds = plan.uploadKinds.filter(isUploadKind);
-  const filesSection = uploadState(plan) === "open" ? await loadFilesSection(user.id, project.id) : null;
   const { searches, savedPapers: saved, generations } = project;
   const outputs: OutputItem[] = generations.map((g) => {
     const kind = outputKindOf(g.task);

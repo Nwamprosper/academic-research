@@ -16,8 +16,14 @@ export type CoverPage = {
   /** Q&A: the question asked. */
   question: string | null;
   fields: CoverField[];
+  /** The same details by name, for the formal title and sign-off pages. */
+  details: Record<CoverKey, CoverField>;
   date: string;
+  /** "October 2026", printed at the foot of the title page. */
+  monthYear: string;
 };
+
+export type CoverKey = (typeof PERSON_FIELDS)[number] | "training_organization" | "period";
 
 const LABELS = EXPORT_COPY.cover.labels;
 const PLACEHOLDERS = EXPORT_COPY.cover.placeholders;
@@ -54,17 +60,24 @@ export function buildCover(input: {
 }): CoverPage {
   const { brief, project, kind } = input;
   const titleText = brief?.title_or_topic.trim() || project.topic.trim() || project.title.trim();
-  const fields: CoverField[] = PERSON_FIELDS.map((f) => field(LABELS[f], brief?.[f], PLACEHOLDERS[f]));
-  if (kind === "it-report") {
-    fields.push(field(LABELS.training_organization, brief?.training_organization, PLACEHOLDERS.training_organization));
-    fields.push(trainingPeriod(brief));
-  }
+  const person = PERSON_FIELDS.map((f) => field(LABELS[f], brief?.[f], PLACEHOLDERS[f]));
+  const organisation = field(LABELS.training_organization, brief?.training_organization, PLACEHOLDERS.training_organization);
+  const period = trainingPeriod(brief);
+  const fields: CoverField[] = kind === "it-report" ? [...person, organisation, period] : person;
+  const details = {
+    ...Object.fromEntries(PERSON_FIELDS.map((f, i) => [f, person[i]])),
+    training_organization: organisation,
+    period,
+  } as Record<CoverKey, CoverField>;
+  const now = input.now ?? new Date();
   return {
     title: titleText || PLACEHOLDERS.title,
     titlePlaceholder: !titleText,
     documentType: EXPORT_COPY.documentTypes[kind],
     question: kind === "qa" ? input.question?.trim() || null : null,
     fields,
-    date: coverDate(input.now ?? new Date()),
+    details,
+    date: coverDate(now),
+    monthYear: now.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "Africa/Lagos" }),
   };
 }

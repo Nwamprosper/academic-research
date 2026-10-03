@@ -2,7 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type DragEvent, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { startGenerationAction } from "@/lib/actions/generations";
 import { PLANS_HREF } from "@/lib/billing/links";
@@ -26,7 +37,7 @@ import { AddMaterialsButton, AddMaterialsDialog } from "./add-materials-dialog";
 import { AlertIcon, ArrowRightIcon, BookmarkIcon, ChevronDownIcon, FileTextIcon, LockIcon, XIcon } from "./icons";
 import { Loader } from "./loader";
 import { closesOnKey, closesOnPointer } from "./panel-dismiss";
-import { ProjectBrief } from "./project-brief";
+import { ProjectBrief, type BriefFlush } from "./project-brief";
 import { ProjectFiles, type FilesConfig, type ProjectUploads } from "./project-files";
 import { cx } from "./ui";
 import { useDictation } from "./use-dictation";
@@ -105,6 +116,8 @@ export function NextStepBar({
   const [instructions, setInstructions] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [savedBrief, setSavedBrief] = useState<Brief | null>(data.brief.initial);
+  const flushBrief = useRef<BriefFlush | null>(null);
   const [, startTransition] = useTransition();
   const { openUpgrade } = useUpgradePrompt();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -165,6 +178,7 @@ export function NextStepBar({
     setBusy(id);
     setReply(null);
     startTransition(async () => {
+      await flushBrief.current?.();
       const result = await startGenerationAction(projectId, kind, extra ? { ...options, instructions: extra } : options);
       if (result.ok) {
         router.push(`/projects/${projectId}/outputs/${result.outputId}`);
@@ -256,11 +270,13 @@ export function NextStepBar({
       projectId={projectId}
       plan={pricing.plan}
       data={data}
+      brief={savedBrief}
+      flushRef={flushBrief}
       uploads={uploads}
       instructions={instructions}
       onInstructions={setInstructions}
       disabled={busy !== null}
-      onBriefSaved={() => router.refresh()}
+      onBriefSaved={setSavedBrief}
     />
   );
 
@@ -308,7 +324,7 @@ export function NextStepBar({
         }}
         onDrop={onDrop}
         className={cx(
-          "rounded-3xl border bg-surface/95 p-3 shadow-pop backdrop-blur transition-colors motion-reduce:transition-none",
+          "rounded-3xl border bg-surface p-3 shadow-pop transition-colors motion-reduce:transition-none",
           dragging ? "border-accent ring-4 ring-accent/15" : "border-line",
         )}
       >
@@ -590,6 +606,8 @@ function OptionsPanel({
   projectId,
   plan,
   data,
+  brief,
+  flushRef,
   uploads,
   instructions,
   onInstructions,
@@ -599,6 +617,8 @@ function OptionsPanel({
   projectId: string;
   plan: string;
   data: ProjectPanelData;
+  brief: Brief | null;
+  flushRef: RefObject<BriefFlush | null>;
   uploads: ProjectUploads;
   instructions: string;
   onInstructions: (value: string) => void;
@@ -630,11 +650,12 @@ function OptionsPanel({
       <div id={SECTION_ID.details} className="scroll-mt-4 py-4">
         <ProjectBrief
           projectId={projectId}
-          initialBrief={data.brief.initial}
+          initialBrief={brief}
           briefRaw={data.brief.raw}
           price={data.brief.price}
           analysisAvailable={data.brief.analysisAvailable}
           plan={plan}
+          flushRef={flushRef}
           onSaved={onBriefSaved}
         />
       </div>

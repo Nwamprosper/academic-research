@@ -20,6 +20,22 @@
   font-size: 0.875em;
 }
 
+/* Same type as the printed document (standard format): Times New Roman, justified, first-line indents. */
+.output-doc {
+  font-family: "Times New Roman", Tinos, Times, serif;
+}
+
+.output-doc > p {
+  text-align: justify;
+  text-indent: 2rem;
+  hyphens: manual;
+}
+
+.output-doc > p.doc-caption {
+  text-align: center;
+  text-indent: 0;
+}
+
 .output-doc .output-table:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

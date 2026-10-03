@@ -14,7 +14,7 @@ import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { autoPickBackgroundPapers } from "@/lib/it-report/background-papers";
 import { validationOptionsFor } from "@/lib/it-report/report";
-import { assembleDeck, parsePresentationOutput, type Deck } from "@/lib/presentation/schema";
+import { assembleDeck, DEFAULT_SLIDE_STYLE, isSlideStyle, parsePresentationOutput, type Deck, type SlideStyle } from "@/lib/presentation/schema";
 import { normaliseWorkType } from "@/lib/work-types";
 import type { WalletSummary } from "@/lib/billing/types";
 import {
@@ -70,6 +70,8 @@ export type CreateInput = {
   question?: string;
   /** Optional per-request instructions (literature review and background only). */
   instructions?: string;
+  /** Presentations: Ink or Studio, kept in `Generation.format`. */
+  slideStyle?: SlideStyle;
 };
 
 /**
@@ -121,7 +123,7 @@ export async function createGeneration(input: CreateInput): Promise<string> {
         userId: input.userId,
         projectId: input.projectId,
         task,
-        format: input.kind === "summary" ? (input.format ?? "basic") : null,
+        format: input.kind === "summary" ? (input.format ?? "basic") : presentation ? (input.slideStyle ?? DEFAULT_SLIDE_STYLE) : null,
         question: input.kind === "qa" ? question : null,
         instructions,
         provider: route.provider,
@@ -307,6 +309,7 @@ async function writePresentation(input: {
   project: { topic: string; title: string | null; briefJson: unknown; briefConfirmedAt: Date | null };
   files: { id: string; name: string; kind: string }[];
   instructions: string | null;
+  style: SlideStyle;
   backend: ReturnType<typeof retrievalBackend>;
   contextTokens: number;
   emit: Emit;
@@ -362,6 +365,7 @@ async function writePresentation(input: {
       presenter: brief?.student_name,
       institution: brief?.institution,
       sources: used.map((f) => f.file.name),
+      style: input.style,
     });
     return { deck, files: used, rawContent: result.text, model: result.model };
   }
@@ -656,6 +660,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
         project,
         files,
         instructions: generation.instructions,
+        style: isSlideStyle(generation.format) ? generation.format : DEFAULT_SLIDE_STYLE,
         backend,
         contextTokens: route.contextTokens,
         emit,

@@ -8,6 +8,7 @@ import { OUTPUT_COPY } from "@/lib/copy";
 import { toPlainText } from "@/lib/generation/plain";
 import { startGenerationAction } from "@/lib/actions/generations";
 import { STAGES, type OutputKind, type Stage, type StoredReference, type StreamEvent, type SummaryFormat } from "@/lib/generation/types";
+import type { SlideStyle } from "@/lib/presentation/schema";
 import { AlertIcon, CheckIcon, CopyIcon } from "./icons";
 import { OutputDocument } from "./output-document";
 import { Loader } from "./loader";
@@ -153,6 +154,7 @@ export type RetryRequest = {
   format?: SummaryFormat;
   question?: string;
   instructions?: string;
+  slideStyle?: SlideStyle;
 };
 
 export function FailureCard({ message, projectId, retry }: { message: string; projectId: string; retry?: RetryRequest }) {

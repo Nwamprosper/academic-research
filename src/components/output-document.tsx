@@ -11,6 +11,7 @@ import { OUTPUT_COPY } from "@/lib/copy";
 import { prepareMarkdown, remarkSlots, type Slot } from "@/lib/generation/markdown";
 import { UNSUPPORTED_FLAG } from "@/lib/generation/plain";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
+import { chapterOpener } from "@/lib/export/format";
 import { fileIdOfRef, parseCiteToken, type SourceBasis, type StoredReference } from "@/lib/generation/types";
 import { ExternalIcon } from "./icons";
 import { Badge, cx } from "./ui";
@@ -129,9 +130,33 @@ function paperParagraph(node: Element | undefined, slots: Slot[]): boolean {
   );
 }
 
+function plainText(node: Element | undefined): string {
+  const walk = (n: Element["children"][number]): string =>
+    n.type === "text" ? n.value : n.type === "element" ? n.children.map(walk).join("") : "";
+  return node ? node.children.map(walk).join("").trim() : "";
+}
+
+const CAPTION_RE = /^(Table|Figure)\s+\d+(\.\d+)*\s*[:.\-\u2013]/i;
+
+/** Table captions are bold and centred; figure captions are centred. */
+function captionClass(text: string): string | undefined {
+  const m = text.match(CAPTION_RE);
+  if (!m) return undefined;
+  return m[1].toLowerCase() === "table" ? "doc-caption font-bold" : "doc-caption";
+}
+
 function buildComponents(slots: Slot[], refs: RefMap, live: boolean): Components {
   const heading = (level: 1 | 2) =>
-    function Heading({ children }: { children?: ReactNode }) {
+    function Heading({ node, children }: { node?: Element; children?: ReactNode }) {
+      const opener = chapterOpener(plainText(node));
+      if (opener) {
+        return (
+          <h2 className="pt-6 text-center text-lg font-bold uppercase tracking-wide text-ink">
+            <span className="block">{opener.label}</span>
+            {opener.title && <span className="block text-balance">{opener.title}</span>}
+          </h2>
+        );
+      }
       return (
         <h2 className={cx("text-balance font-bold tracking-tight text-ink", level === 1 ? "pt-4 text-xl" : "pt-4 text-lg")}>{children}</h2>
       );
@@ -144,7 +169,9 @@ function buildComponents(slots: Slot[], refs: RefMap, live: boolean): Components
     h4: minor,
     h5: minor,
     h6: minor,
-    p: ({ node, children }) => <p className={paperParagraph(node, slots) ? "-mt-2" : undefined}>{children}</p>,
+    p: ({ node, children }) => (
+      <p className={paperParagraph(node, slots) ? "-mt-2" : captionClass(plainText(node))}>{children}</p>
+    ),
     ul: ({ children }) => <ul className="list-disc space-y-1.5 pl-6 marker:text-faint">{children}</ul>,
     ol: ({ children, start }) => (
       <ol start={start} className="list-decimal space-y-1.5 pl-6 marker:text-faint">

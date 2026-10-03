@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { startGenerationAction } from "@/lib/actions/generations";
 import { PLANS_HREF } from "@/lib/billing/links";
 import { documentState, opensUpgradeScreen } from "@/lib/billing/locks";
@@ -14,10 +14,12 @@ import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { MAX_INSTRUCTIONS_LENGTH } from "@/lib/generation/types";
+import { DEFAULT_SLIDE_STYLE, SLIDE_STYLES, type SlideStyle } from "@/lib/presentation/schema";
+import { SLIDE_THEMES } from "@/lib/presentation/theme";
 import { ChevronDownIcon, LockIcon } from "./icons";
 import { Loader } from "./loader";
 import type { ProjectPanelData } from "./next-step-bar";
-import { ProjectBrief } from "./project-brief";
+import { ProjectBrief, type BriefFlush } from "./project-brief";
 import { ProjectFiles, useProjectUploads } from "./project-files";
 import { OutputList, type OutputItem } from "./project-outputs";
 import { buttonClass, cx } from "./ui";
@@ -49,6 +51,66 @@ function Step({ title, hint, children }: { title: string; hint?: string; childre
   );
 }
 
+/** A small slide drawn in the style's colours, so the choice is visible before anything is created. */
+function StyleSwatch({ style }: { style: SlideStyle }) {
+  const theme = SLIDE_THEMES[style];
+  return (
+    <span aria-hidden className="relative block aspect-video w-20 shrink-0 overflow-hidden rounded-md border border-line bg-white">
+      {style === "studio" ? (
+        <>
+          <span className="absolute inset-y-0 left-0 w-[28%]" style={{ background: `#${theme.tones[0]}` }} />
+          {theme.tones.slice(1).map((tone, i) => (
+            <span key={tone} className="absolute size-3 rounded-full" style={{ background: `#${tone}`, right: `${8 + i * 9}%`, top: `${14 + i * 18}%` }} />
+          ))}
+          <span className="absolute bottom-[22%] left-[36%] h-[7%] w-[34%] rounded-full bg-black/15" />
+        </>
+      ) : (
+        <>
+          <span className="absolute left-[12%] top-[22%] h-[14%] w-[56%] bg-[#111]" />
+          <span className="absolute left-[12%] top-[44%] h-[4%] w-[16%] bg-[#111]" />
+          <span className="absolute bottom-[22%] left-[12%] h-[6%] w-[44%] bg-[#d4d4d4]" />
+        </>
+      )}
+    </span>
+  );
+}
+
+function SlideStylePicker({ value, onChange, disabled }: { value: SlideStyle; onChange: (style: SlideStyle) => void; disabled: boolean }) {
+  return (
+    <div className="mt-4">
+      <p className="text-xs font-semibold text-ink" id="slide-style-label">
+        {PRESENTATION_COPY.styleLabel}
+      </p>
+      <div role="radiogroup" aria-labelledby="slide-style-label" className="mt-2 grid gap-2 sm:grid-cols-2">
+        {SLIDE_STYLES.map((style) => {
+          const copy = PRESENTATION_COPY.styles[style];
+          const active = value === style;
+          return (
+            <button
+              key={style}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              disabled={disabled}
+              onClick={() => onChange(style)}
+              className={cx(
+                "flex items-start gap-3 rounded-xl border p-3 text-left transition-colors disabled:opacity-60",
+                active ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong",
+              )}
+            >
+              <StyleSwatch style={style} />
+              <span className="min-w-0">
+                <span className={cx("block text-sm font-semibold", active ? "text-accent-ink" : "text-ink")}>{copy.name}</span>
+                <span className="mt-0.5 block text-xs leading-snug text-muted">{copy.description}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /**
  * Guided page of an IT report or presentation project: Project details, files, optional instructions and
  * one primary button. Student and Pro only; on Free the button opens the upgrade screen.
@@ -73,7 +135,9 @@ export function GuidedProject({
   const { openUpgrade } = useUpgradePrompt();
   const uploads = useProjectUploads(projectId, pricing.plan, data.uploads.config);
   const [briefConfirmed, setBriefConfirmed] = useState(Boolean(data.brief.initial));
+  const flushBrief = useRef<BriefFlush | null>(null);
   const [instructions, setInstructions] = useState("");
+  const [slideStyle, setSlideStyle] = useState<SlideStyle>(DEFAULT_SLIDE_STYLE);
   const [message, setMessage] = useState<Message | null>(null);
   const [pending, startTransition] = useTransition();
   const price = pricing[workType];
@@ -96,11 +160,6 @@ export function GuidedProject({
       explain(price.blocked.reason, price.blocked.message);
       return;
     }
-    const problem = guidedStartProblem({ workType, briefConfirmed, readyFiles, processingFiles });
-    if (problem) {
-      setMessage({ text: problem });
-      return;
-    }
     const extra = instructions.trim();
     if (extra.length > MAX_INSTRUCTIONS_LENGTH) {
       setMessage({ text: NEXT_STEP_COPY.instructionsTooLong(MAX_INSTRUCTIONS_LENGTH) });
@@ -108,7 +167,16 @@ export function GuidedProject({
     }
     setMessage(null);
     startTransition(async () => {
-      const result = await startGenerationAction(projectId, workType, extra ? { instructions: extra } : {});
+      const saved = (await flushBrief.current?.()) ?? briefConfirmed;
+      const problem = guidedStartProblem({ workType, briefConfirmed: saved || briefConfirmed, readyFiles, processingFiles });
+      if (problem) {
+        setMessage({ text: problem });
+        return;
+      }
+      const result = await startGenerationAction(projectId, workType, {
+        ...(extra ? { instructions: extra } : {}),
+        ...(it ? {} : { slideStyle }),
+      });
       if (result.ok) {
         router.push(`/projects/${projectId}/outputs/${result.outputId}`);
         return;
@@ -129,17 +197,16 @@ export function GuidedProject({
       plan={pricing.plan}
       variant={it ? "it-report" : "research"}
       prefill={prefill}
-      onSaved={() => {
-        setBriefConfirmed(true);
-        router.refresh();
-      }}
+      showHeader={false}
+      flushRef={flushBrief}
+      onSaved={() => setBriefConfirmed(true)}
     />
   );
   const files = uploads.enabled ? <ProjectFiles uploads={uploads} /> : <UploadEntry projectId={projectId} state={data.uploads.state} />;
   const C = it ? IT_REPORT_COPY : PRESENTATION_COPY;
 
   return (
-    <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+    <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-5">
         <p className="max-w-2xl text-sm leading-relaxed text-muted">{it ? IT_REPORT_COPY.guideIntro : PRESENTATION_COPY.guideIntro}</p>
 
@@ -186,6 +253,7 @@ export function GuidedProject({
 
         <section className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-6">
           <h2 className="text-sm font-semibold text-ink">{it ? IT_REPORT_COPY.stepWrite : PRESENTATION_COPY.stepCreate}</h2>
+          {!it && <SlideStylePicker value={slideStyle} onChange={setSlideStyle} disabled={pending} />}
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -224,7 +292,7 @@ export function GuidedProject({
       </div>
 
       <aside aria-label={OUTPUT_COPY.listTitle}>
-        <div className="lg:sticky lg:top-20">
+        <div className="xl:sticky xl:top-20">
           <div className="flex items-baseline justify-between">
             <h2 className="text-sm font-semibold text-ink">{OUTPUT_COPY.listTitle}</h2>
             <span className="text-xs tabular-nums text-faint">{outputs.length}</span>

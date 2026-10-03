@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { resolveRoute, TASK_ROUTES } from "@/lib/ai/models";
 import { PROMPT_VERSION } from "@/lib/ai/prompts";
 import { estimateCostUsd, roundUsd } from "@/lib/billing/cost";
@@ -175,6 +174,5 @@ export async function saveBriefAction(projectId: string, input: unknown): Promis
       citationStyle: brief.citation_style || "apa",
     },
   });
-  revalidatePath(`/projects/${project.id}`);
   return { ok: true, brief, warnings: checked.warnings };
 }

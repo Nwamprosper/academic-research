@@ -10,6 +10,11 @@ export const PRESENTATION_COPY = {
     "For example: the audience is my project defence panel, about 10 to 12 slides, 15 minutes, focus on the methods and results.",
   instructionsHint: "Audience, number of slides (10 to 12 by default) and time limit, if you have them.",
   stepCreate: "3. Create your presentation",
+  styleLabel: "Slide style",
+  styles: {
+    ink: { name: "Ink", description: "Black and white. Strong type, open space, and nothing competing with what you say." },
+    studio: { name: "Studio", description: "Colour with a purpose. Each part of the talk has its own tone, so the room can follow." },
+  },
   detailsTitle: "Project details (optional)",
   create: "Create presentation",
   needFile: "Please upload at least one document and wait until it is ready.",

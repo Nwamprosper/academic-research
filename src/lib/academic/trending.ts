@@ -15,6 +15,8 @@ const MAX_TOPICS = 6;
 const MAX_COUNTRY_TOPICS = 5;
 const MAX_LABEL = 38;
 const DAY_SECONDS = 60 * 60 * 24;
+/** Six hours: the 30-day window shifts slowly, but the home dashboard should not show day-old counts. */
+const REVALIDATE_SECONDS = 60 * 60 * 6;
 /** Spaces out the parallel requests so a cold cache stays under OpenAlex's 10 requests per second. */
 const STAGGER_MS = 120;
 
@@ -57,7 +59,7 @@ export function topicsFromGroups(data: GroupByResponse, limit: number): Trending
 /**
  * Most-published OpenAlex topics over the last 30 days (works grouped by primary topic),
  * optionally restricted to works with an author affiliated in `countryCode`.
- * Cached for a day; returns [] when OpenAlex is unavailable so the UI can hide the group.
+ * Cached for 6 hours; returns [] when OpenAlex is unavailable so the UI can hide the group.
  */
 async function fetchTrending(countryCode: string | null, limit: number): Promise<TrendingTopic[]> {
   const today = new Date();
@@ -73,7 +75,7 @@ async function fetchTrending(countryCode: string | null, limit: number): Promise
       const response = await fetch(`https://api.openalex.org/works?${params}`, {
         headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(8_000),
-        next: { revalidate: DAY_SECONDS },
+        next: { revalidate: REVALIDATE_SECONDS },
       });
       if (response.status === 429 && attempt === 0) {
         await sleep(1_000);

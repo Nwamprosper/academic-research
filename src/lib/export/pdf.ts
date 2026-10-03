@@ -1,5 +1,6 @@
 import "server-only";
 import { existsSync } from "node:fs";
+import { STANDARD_FORMAT, type DocumentFormat } from "./format";
 import { footerTemplate } from "./html";
 
 /**
@@ -58,7 +59,9 @@ async function launchOptions(): Promise<Launch> {
   };
 }
 
-const MARGIN = "2.5cm";
+export type PageLayout = Pick<DocumentFormat, "page" | "margins">;
+
+const inches = (n: number) => `${n}in`;
 const TIMEOUT_MS = 45_000;
 /** The shared browser closes after this long without an export. */
 export const BROWSER_IDLE_MS = 2 * 60 * 1000;
@@ -129,8 +132,8 @@ export async function closeBrowser(): Promise<void> {
   if (closing) await closing.then((b) => b.close()).catch(() => {});
 }
 
-/** Renders standalone HTML (no network: only data: URLs load) to an A4 PDF with "Page X of Y" footers. */
-export async function renderPdf(html: string, timings?: Partial<RenderTimings>): Promise<Uint8Array> {
+/** Renders standalone HTML (no network: only data: URLs load) to a PDF of the given page layout with "Page X of Y" footers. */
+export async function renderPdf(html: string, timings?: Partial<RenderTimings>, layout: PageLayout = STANDARD_FORMAT): Promise<Uint8Array> {
   active++;
   let t = performance.now();
   const lap = () => {
@@ -156,12 +159,17 @@ export async function renderPdf(html: string, timings?: Partial<RenderTimings>):
       await page.evaluate(() => document.fonts.ready.then(() => true)).catch(() => true);
       if (timings) timings.setContentMs = lap();
       const pdf = await page.pdf({
-        format: "A4",
+        format: layout.page,
         printBackground: true,
         displayHeaderFooter: true,
         headerTemplate: "<span></span>",
         footerTemplate: footerTemplate(),
-        margin: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN },
+        margin: {
+          top: inches(layout.margins.top),
+          right: inches(layout.margins.right),
+          bottom: inches(layout.margins.bottom),
+          left: inches(layout.margins.left),
+        },
         timeout: TIMEOUT_MS,
       });
       if (timings) timings.pdfMs = lap();

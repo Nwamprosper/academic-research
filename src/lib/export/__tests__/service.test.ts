@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({ db: mocks.db }));
 vi.mock("@/lib/billing/gate", () => ({ canExport: mocks.canExport, chargeAction: mocks.chargeAction }));
 vi.mock("@/lib/uploads/blob", () => ({ blobConfigured: () => mocks.blobConfigured.value, writeBlob: mocks.writeBlob }));
-vi.mock("../assets", () => ({ printAssets: async () => ({ fontCss: "", mathCss: "" }) }));
+vi.mock("../assets", () => ({ printAssets: async () => ({ fontCss: "", sansCss: "", mathCss: "" }) }));
 vi.mock("../pdf", async () => {
   class BrowserUnavailableError extends Error {}
   return { BrowserUnavailableError, renderPdf: mocks.renderPdf };
@@ -159,6 +159,24 @@ describe("createExport output", () => {
     await createExport("u1", args(), NOW);
     expect(mocks.db.export.create.mock.calls[0][0].data).toMatchObject({ citationStyle: "harvard" });
     expect(mocks.renderPdf.mock.calls[0][0]).toContain("Smith, J. (2021) T.");
+  });
+
+  it("prints on the standard US Letter layout, or on the project's own document format", async () => {
+    await createExport("u1", args(), NOW);
+    expect(mocks.renderPdf.mock.calls[0][2]).toMatchObject({ page: "Letter", margins: { top: 1, right: 1, bottom: 1, left: 1.25 } });
+    mocks.db.generation.findFirst.mockResolvedValue(
+      output({
+        project: {
+          topic: "Microfinance",
+          title: "Microfinance",
+          citationStyle: "apa",
+          briefJson: { citation_style: "apa", document_format: "A4 with 1 inch margins, 1.5 spacing" },
+          briefConfirmedAt: NOW,
+        },
+      }),
+    );
+    await createExport("u1", args(), NOW);
+    expect(mocks.renderPdf.mock.calls[1][2]).toMatchObject({ page: "A4", margins: { top: 1, right: 1, bottom: 1, left: 1 }, lineHeight: 1.5 });
   });
 
   it("falls back to a direct download when storing fails", async () => {

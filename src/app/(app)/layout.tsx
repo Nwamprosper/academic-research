@@ -4,6 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { getAllPlans } from "@/lib/billing/config";
 import { getWalletSummary } from "@/lib/billing/gate";
 import { upgradePlanCards } from "@/lib/billing/plan-features";
+import { touchLastSeen } from "@/lib/dashboard/data";
 import { db } from "@/lib/db";
 import { formatName } from "@/lib/format-name";
 import { getCurrentUser } from "@/lib/session";
@@ -11,6 +12,9 @@ import { getCurrentUser } from "@/lib/session";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const userId = session?.user?.id;
+  // Not awaited: the visit is recorded alongside rendering (at most one write per 10 minutes); the home
+  // page awaits the same per-request result for "new since your last visit".
+  if (userId) touchLastSeen(userId).catch((error) => console.error("Visit not recorded:", (error as Error).message));
   // Projects are filtered by the session's user id, so they can load alongside the user lookup.
   const select = { id: true, title: true, pinnedAt: true, hiddenAt: true, updatedAt: true } as const;
   const [user, projects, hiddenProjects, cookieStore, wallet, plans] = await Promise.all([

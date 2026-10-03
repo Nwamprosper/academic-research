@@ -1,27 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, use, useActionState, useRef, useState, type FormEvent } from "react";
-import type { TrendingGroup } from "@/lib/academic/trending";
+import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { startResearchAction } from "@/lib/actions/search";
 import { initialFormState } from "@/lib/actions/state";
 import { HOME_COPY } from "@/lib/copy";
 import { COINS_COPY } from "@/lib/copy/coins";
 import { WORK_TYPE_COPY } from "@/lib/copy/work-types";
+import {
+  HOME_SEARCH_EVENT,
+  HOME_WORK_TYPE_EVENT,
+  type HomeSearchDetail,
+  type HomeWorkTypeDetail,
+} from "@/lib/home-events";
 import { homeInputFor } from "@/lib/home-input";
 import { DEFAULT_WORK_TYPE, homeRouteFor, normaliseWorkType, WORK_TYPES, type WorkType } from "@/lib/work-types";
 import { ArrowRightIcon, ChevronDownIcon, SearchIcon } from "./icons";
-import { TrendingMarquee } from "./trending-marquee";
 import { Loader } from "./loader";
 import { useUpgradePrompt } from "./upgrade-prompt";
 import { useDictation } from "./use-dictation";
 import { VoiceInputButton } from "./voice-input-button";
 
 export function HomeSearch({
-  trending,
   lockedTypes = [],
 }: {
-  trending: Promise<TrendingGroup[]>;
   /** Guided work types the plan does not include: choosing Start opens the upgrade screen. */
   lockedTypes?: WorkType[];
 }) {
@@ -35,11 +37,28 @@ export function HomeSearch({
   const guided = homeRouteFor(workType) === "guided";
   const dictation = useDictation({ value: query, onChange: setQuery, maxLength: input.maxLength, inputRef });
 
-  function runTopic(text: string) {
-    setQuery(text);
-    // Let React commit the new value before the form reads it.
-    requestAnimationFrame(() => formRef.current?.requestSubmit());
-  }
+  // Topic chips and quick actions on the dashboard. A topic always runs as a research search.
+  useEffect(() => {
+    function onSearch(event: Event) {
+      const { query: text } = (event as CustomEvent<HomeSearchDetail>).detail;
+      if (pending || !text) return;
+      setWorkType((current) => (homeRouteFor(current) === "guided" ? DEFAULT_WORK_TYPE : current));
+      setQuery(text);
+      // Let React commit the new values before the form reads them.
+      requestAnimationFrame(() => requestAnimationFrame(() => formRef.current?.requestSubmit()));
+    }
+    function onWorkType(event: Event) {
+      const { workType: next } = (event as CustomEvent<HomeWorkTypeDetail>).detail;
+      setWorkType(next);
+      requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+    }
+    window.addEventListener(HOME_SEARCH_EVENT, onSearch);
+    window.addEventListener(HOME_WORK_TYPE_EVENT, onWorkType);
+    return () => {
+      window.removeEventListener(HOME_SEARCH_EVENT, onSearch);
+      window.removeEventListener(HOME_WORK_TYPE_EVENT, onWorkType);
+    };
+  }, [pending]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     dictation.accept();
@@ -51,7 +70,14 @@ export function HomeSearch({
 
   return (
     <div>
-      <form ref={formRef} action={action} onSubmit={onSubmit} role="search" className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <form
+        id="home-search"
+        ref={formRef}
+        action={action}
+        onSubmit={onSubmit}
+        role="search"
+        className="flex scroll-mt-24 flex-col gap-2 sm:flex-row sm:items-center"
+      >
         <div className="relative shrink-0 sm:w-52">
           <label htmlFor="home-work-type" className="sr-only">
             {WORK_TYPE_COPY.label}
@@ -114,7 +140,7 @@ export function HomeSearch({
         </div>
       </form>
 
-      <div className="mt-4 min-h-8">
+      <div className="mt-3 min-h-6">
         <div aria-live="polite">
           {pending ? (
             <p className="flex items-center justify-center gap-2 text-sm text-muted">
@@ -135,19 +161,7 @@ export function HomeSearch({
             </p>
           ) : null}
         </div>
-        {!pending && !state.error && !guided && (
-          <Suspense fallback={null}>
-            <TrendingSection groups={trending} onPick={runTopic} />
-          </Suspense>
-        )}
       </div>
     </div>
   );
-}
-
-/** Hidden entirely when OpenAlex returned nothing, so nothing is ever labelled trending without data. */
-function TrendingSection({ groups, onPick }: { groups: Promise<TrendingGroup[]>; onPick: (query: string) => void }) {
-  const list = use(groups);
-  if (list.length === 0) return null;
-  return <TrendingMarquee groups={list} onPick={onPick} />;
 }

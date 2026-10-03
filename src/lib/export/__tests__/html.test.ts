@@ -3,7 +3,8 @@ import type { ReferencePaper } from "@/lib/ai/citations";
 import { OUTPUT_COPY } from "@/lib/copy";
 import type { StoredReference } from "@/lib/generation/types";
 import { buildCover } from "../cover";
-import { buildPrintHtml, escapeHtml, footerTemplate, TOC_MIN_HEADINGS, type PrintInput } from "../html";
+import { resolveFormat } from "../format";
+import { buildPrintHtml, escapeHtml, footerTemplate, type PrintInput } from "../html";
 import { buildPrintReferences } from "../references";
 
 const STORED: StoredReference[] = [
@@ -140,24 +141,88 @@ describe("buildPrintHtml", () => {
     expect(html).toContain("<li>Unpublished document: Survey results.pdf</li>");
   });
 
-  it("builds the cover with placeholders", () => {
+  it("builds the formal title page with placeholders, never invented details", () => {
     const html = buildPrintHtml(input(MARKDOWN));
-    expect(html).toContain('<section class="cover">');
-    expect(html).toContain('<dd class="placeholder">[Student name]</dd>');
-    expect(html).toContain("<dd>3 October 2026</dd>");
+    expect(html).toContain('<section class="title-page">');
+    expect(html).toContain('<span class="placeholder">[Student name]</span>');
+    expect(html).toContain("<p>Reg No: <span class=\"placeholder\">[Matric number]</span></p>");
+    expect(html).toContain("<p>A Literature review submitted to the</p>");
+    expect(html).toContain("<p>Supervised by</p>");
+    expect(html).toContain("<p>October 2026</p>");
   });
 
-  it("numbers headings and adds a contents page only for longer documents", () => {
-    const short = buildPrintHtml(input(MARKDOWN));
-    expect(short).toContain('<span class="hnum">1</span> Introduction');
-    expect(short).not.toContain('class="toc"');
-    const long = buildPrintHtml(
-      input(["## Intro", "a", "### Scope", "b", "## Methods", "c", "## Findings", "d", "### Theme", "e"].join("\n\n")),
+  it("adds the preliminary pages, each on its own page, with blank sign-off lines", () => {
+    const html = buildPrintHtml(input(MARKDOWN));
+    for (const page of ["Certification", "Approval Page", "Dedication", "Acknowledgements", "Abstract", "Table of Contents"]) {
+      expect(html).toContain(`<h2 class="front-title">${page}</h2>`);
+    }
+    expect(html).toContain("Project Supervisor");
+    expect(html).toContain("Head of Department");
+    expect(html).toContain("External Examiner");
+    expect(html).toContain("Keywords:");
+    // No tables or figures in this document, so no empty lists.
+    expect(html).not.toContain("List of Tables");
+    expect(html).not.toContain("List of Figures");
+  });
+
+  it("uses the standard type and spacing: Times New Roman 12 pt, double spaced, justified, US Letter", () => {
+    const html = buildPrintHtml(input(MARKDOWN));
+    expect(html).toContain("@page { size: Letter; }");
+    expect(html).toContain("--doc-size: 12pt; --doc-leading: 2;");
+    expect(html).toContain("'Times New Roman', Tinos");
+    expect(html).toContain("text-align: justify; text-indent: 0.5in;");
+  });
+
+  it("follows the user's own format instead of the standard", () => {
+    const format = resolveFormat("lit-review", "A4, 1.5 spacing, no certification page and no approval page");
+    const html = buildPrintHtml(input(MARKDOWN, { format }));
+    expect(html).toContain("@page { size: A4; }");
+    expect(html).toContain("--doc-leading: 1.5;");
+    expect(html).not.toContain(">Certification</h2>");
+    expect(html).not.toContain(">Approval Page</h2>");
+    expect(html).toContain(">Dedication</h2>");
+  });
+
+  it("gives a summary a title page but no preliminary pages, and an answer neither", () => {
+    const summary = buildPrintHtml(input(MARKDOWN, { kind: "summary" }));
+    expect(summary).toContain('<section class="title-page">');
+    expect(summary).not.toContain('class="front');
+    const qa = buildPrintHtml(
+      input("Short answer.", { kind: "qa", cover: buildCover({ brief: null, project, kind: "qa", question: "Why?", now: new Date() }) }),
     );
-    expect(TOC_MIN_HEADINGS).toBe(4);
-    expect(long).toContain('<nav class="toc"><h2>Contents</h2>');
-    expect(long).toContain('<span class="hnum">1.1</span> Scope');
-    expect(long).toContain('<span class="hnum">3.1</span> Theme');
+    expect(qa).not.toContain('class="title-page"');
+    expect(qa).not.toContain('class="front');
+    expect(qa).toContain('<h1 class="doc-title">Why?</h1>');
+  });
+
+  it("numbers headings and lists them in the table of contents", () => {
+    const html = buildPrintHtml(
+      input(["## Intro", "a", "### Scope", "b", "#### Limits", "c", "## Methods", "d"].join("\n\n")),
+    );
+    expect(html).toContain('<nav class="toc front"><h2 class="front-title">Table of Contents</h2>');
+    expect(html).toContain('<span class="hnum">1.1</span> Scope');
+    expect(html).toContain('<span class="hnum">1.1.1</span> Limits');
+    expect(html).toContain('<li class="toc-l1"><span class="hnum">2</span> Methods</li>');
+  });
+
+  it("opens each chapter centred on a new page and numbers its sections by chapter", () => {
+    const report = ["## Chapter 3: Training activities and experience", "Text.", "### Work in the unit", "a", "#### Routine checks", "b", "### 3.4 Visits", "c"].join(
+      "\n\n",
+    );
+    const html = buildPrintHtml(input(report, { kind: "it-report" }));
+    expect(html).toContain('<h2 id="sec-1" class="chapter"><span class="chapter-no">Chapter Three</span><span class="chapter-title">Training activities and experience</span></h2>');
+    expect(html).toContain('<span class="hnum">3.1</span> Work in the unit');
+    expect(html).toContain('<span class="hnum">3.1.1</span> Routine checks');
+    expect(html).toContain(">3.4 Visits</h3>");
+    expect(html).not.toContain('class="doc-title"');
+    expect(html).toContain("<p>A report on the Students Industrial Work Experience Scheme (SIWES) undertaken at</p>");
+  });
+
+  it("lists tables and figures that are in the document, with figure captions centred", () => {
+    const html = buildPrintHtml(input("Table 1.1: Loan sizes\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nFigure 1.1: Loan trend"));
+    expect(html).toContain('<h2 class="front-title">List of Tables</h2><ol class="caption-list"><li>Table 1.1: Loan sizes</li></ol>');
+    expect(html).toContain('<h2 class="front-title">List of Figures</h2><ol class="caption-list"><li>Figure 1.1: Loan trend</li></ol>');
+    expect(html).toContain('<p class="figure-caption">Figure 1.1: Loan trend</p>');
   });
 
   it("does not renumber chapters that are already numbered, and replaces the IT report references chapter", () => {
@@ -184,6 +249,7 @@ describe("buildPrintHtml", () => {
   it("turns a 'Table n' line before a table into its caption, with bordered cells", () => {
     const html = buildPrintHtml(input("Table 1: Loan sizes\n\n| Group | Mean |\n| --- | --- |\n| A | 5 |"));
     expect(html).toMatch(/<table><caption>Table 1: Loan sizes<\/caption>/);
+    expect(html).toContain("caption { caption-side: top; text-align: center; font-weight: 700;");
     expect(html).toContain("th, td { border:");
   });
 

@@ -23,7 +23,7 @@ const brief: Brief = {
 
 describe("project brief in prompts", () => {
   it("bumps the prompt version for the brief rules", () => {
-    expect(PROMPT_VERSION).toBe("2026-10-03.6");
+    expect(PROMPT_VERSION).toBe("2026-10-03.7");
   });
 
   it("delimits the brief as data with the placeholder and no-invention rules", () => {

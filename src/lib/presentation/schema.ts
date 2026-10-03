@@ -29,15 +29,27 @@ export type SlideKind = "title" | "content" | "source" | "closing";
 
 export type Slide = { kind: SlideKind; title: string; subtitle?: string; bullets: string[]; notes: string };
 
+/** Ink: black and white. Studio: a tone per part of the talk. */
+export const SLIDE_STYLES = ["studio", "ink"] as const;
+export type SlideStyle = (typeof SLIDE_STYLES)[number];
+export const DEFAULT_SLIDE_STYLE: SlideStyle = "studio";
+
+export function isSlideStyle(value: unknown): value is SlideStyle {
+  return typeof value === "string" && (SLIDE_STYLES as readonly string[]).includes(value);
+}
+
 export type Deck = {
   version: 1;
   title: string;
+  /** Missing on decks stored before the style choice; read as Studio. */
+  style?: SlideStyle;
   slides: Slide[];
 };
 
 const deckSchema = z.object({
   version: z.literal(1),
   title: z.string(),
+  style: z.enum(SLIDE_STYLES).optional(),
   slides: z.array(
     z.object({
       kind: z.enum(["title", "content", "source", "closing"]),
@@ -86,6 +98,7 @@ export type DeckDetails = {
   institution?: string;
   /** File names of the uploaded documents the slides were built from. */
   sources: string[];
+  style?: SlideStyle;
 };
 
 /**
@@ -108,6 +121,7 @@ export function assembleDeck(output: PresentationOutput, details: DeckDetails): 
   return {
     version: 1,
     title,
+    style: details.style ?? DEFAULT_SLIDE_STYLE,
     slides: [
       { kind: "title", title, subtitle: cleanSlideText(output.subtitle), bullets: [presenter, institution], notes: "" },
       ...content,

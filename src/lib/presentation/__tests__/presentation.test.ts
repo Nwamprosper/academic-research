@@ -3,7 +3,17 @@ import { describe, expect, it } from "vitest";
 import { TASK_ROUTES } from "@/lib/ai/models";
 import { ACTION_COST_DEFAULTS, PLAN_DEFAULTS } from "@/lib/billing/defaults";
 import { buildPptx } from "../pptx";
-import { assembleDeck, cleanSlideText, parseDeck, parsePresentationOutput, pptxFileName, presentationOutputSchema } from "../schema";
+import {
+  assembleDeck,
+  cleanSlideText,
+  DEFAULT_SLIDE_STYLE,
+  isSlideStyle,
+  parseDeck,
+  parsePresentationOutput,
+  pptxFileName,
+  presentationOutputSchema,
+} from "../schema";
+import { SLIDE_THEMES, slidePlaces } from "../theme";
 
 const OUTPUT = {
   title: "Malaria in pregnancy",
@@ -73,5 +83,49 @@ describe("PowerPoint file", () => {
     const second = await zip.file("ppt/slides/slide2.xml")!.async("string");
     expect(second).toContain("Background");
     expect(second).toContain("Malaria remains common");
+  });
+
+  it("draws Ink in black, white and grey only, and Studio with a tone per part of the talk", async () => {
+    const many = { ...OUTPUT, slides: Array.from({ length: 9 }, (_, i) => ({ title: `Point ${i + 1}`, bullets: ["Text"], notes: "" })) };
+    const colours = async (style: "ink" | "studio") => {
+      const zip = await JSZip.loadAsync(await buildPptx(assembleDeck(many, { sources: ["a.pdf"], style })));
+      const xml = await Promise.all(
+        Object.keys(zip.files)
+          .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+          .map((name) => zip.file(name)!.async("string")),
+      );
+      return new Set([...xml.join("").matchAll(/srgbClr val="([0-9A-F]{6})"/gi)].map((m) => m[1].toUpperCase()));
+    };
+    const ink = await colours("ink");
+    for (const c of ink) {
+      const [r, g, b] = [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16));
+      expect(r === g && g === b).toBe(true);
+    }
+    const studio = await colours("studio");
+    for (const tone of SLIDE_THEMES.studio.tones) expect(studio).toContain(tone);
+  });
+});
+
+describe("slide styles", () => {
+  it("defaults to Studio, keeps the choice in the stored deck, and reads older decks as Studio", () => {
+    expect(DEFAULT_SLIDE_STYLE).toBe("studio");
+    expect(assembleDeck(OUTPUT, { sources: [] }).style).toBe("studio");
+    const ink = assembleDeck(OUTPUT, { sources: [], style: "ink" });
+    expect(parseDeck(JSON.stringify(ink))?.style).toBe("ink");
+    const older = { ...ink, style: undefined };
+    expect(parseDeck(JSON.stringify(older))?.style).toBeUndefined();
+    expect(isSlideStyle("studio") && isSlideStyle("ink") && !isSlideStyle("neon")).toBe(true);
+  });
+
+  it("splits the content into parts, each opening with a section break", () => {
+    const deck = assembleDeck(
+      { ...OUTPUT, slides: Array.from({ length: 9 }, (_, i) => ({ title: `Point ${i + 1}`, bullets: ["Text"], notes: "" })) },
+      { sources: [] },
+    );
+    const places = slidePlaces(deck, SLIDE_THEMES.studio);
+    const content = places.filter((_, i) => deck.slides[i].kind === "content");
+    expect(new Set(content.map((p) => p.part))).toEqual(new Set([1, 2, 3]));
+    expect(content.filter((p) => p.opensPart)).toHaveLength(3);
+    expect(places[0]).toMatchObject({ part: 0, opensPart: false });
   });
 });

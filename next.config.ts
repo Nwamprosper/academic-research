@@ -8,8 +8,8 @@ const nextConfig: NextConfig = {
       "./node_modules/@sparticuz/chromium/bin/**/*",
       "./node_modules/katex/dist/katex.min.css",
       "./node_modules/katex/dist/fonts/*.woff2",
-      "./node_modules/@fontsource/source-serif-4/*.css",
-      "./node_modules/@fontsource/source-serif-4/files/source-serif-4-{latin,latin-ext,vietnamese}-{400,700}-{normal,italic}.woff2",
+      "./node_modules/@fontsource/{tinos,arimo}/*.css",
+      "./node_modules/@fontsource/{tinos,arimo}/files/*-{latin,latin-ext,vietnamese}-{400,700}-{normal,italic}.woff2",
     ],
   },
   // The account button lives in the bottom-left corner of the sidebar.

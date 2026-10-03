@@ -5,26 +5,26 @@ const PAGE = LOADING_COPY.pages;
 
 export function HomeSkeleton() {
   return (
-    <PageLoader label={PAGE.home} className="mx-auto w-full max-w-2xl px-4 pb-20 pt-[12vh] sm:px-6">
-      <Skeleton className="mx-auto h-9 w-3/4 sm:h-11" />
-      <Skeleton className="mx-auto mt-3 h-4 w-1/2" />
-      <Skeleton className="mt-9 h-14 rounded-full" />
-      <div className="mt-4 flex justify-center">
-        <LoadingLine label={PAGE.home} />
+    <PageLoader label={PAGE.home} className="pb-16">
+      <div className="mx-auto w-full max-w-2xl px-4 pt-[7vh] sm:px-6 sm:pt-[9vh]">
+        <Skeleton className="mx-auto h-9 w-3/4 sm:h-11" />
+        <Skeleton className="mx-auto mt-3 h-5 w-1/2" />
+        <Skeleton className="mt-8 h-14 rounded-full" />
+        <div className="mt-3 flex min-h-6 justify-center">
+          <LoadingLine label={PAGE.home} />
+        </div>
       </div>
-      <div className="mt-6 flex flex-wrap justify-center gap-2">
-        {[24, 32, 20, 28, 22].map((w) => (
-          <Skeleton key={w} className="h-8 rounded-full" style={{ width: `${w / 4}rem` }} />
-        ))}
-      </div>
-      <Skeleton className="mt-14 h-3 w-24" />
-      <div className="mt-3 divide-y divide-line">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex items-center gap-3 py-4">
-            <Skeleton className="size-4 rounded-full" />
-            <Skeleton className="h-4 flex-1" />
-            <Skeleton className="hidden h-3 w-24 sm:block" />
-            <Skeleton className="h-3 w-14" />
+      <div className="mx-auto mt-4 grid w-full max-w-6xl grid-cols-1 gap-4 px-4 sm:px-6 md:grid-cols-2 xl:grid-cols-4 xl:gap-5">
+        {["xl:col-span-2", "xl:col-span-2", "md:col-span-2 xl:col-span-3", "md:col-span-2 xl:col-span-1"].map((span) => (
+          <div key={span} className={`rounded-2xl border border-line bg-surface p-5 sm:p-6 ${span}`}>
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-9 rounded-xl" />
+              <Skeleton className="h-4 w-1/3" />
+            </div>
+            <Skeleton className="mt-5 h-4 w-5/6" />
+            <Skeleton className="mt-2 h-3 w-1/3" />
+            <Skeleton className="mt-4 h-4 w-2/3" />
+            <Skeleton className="mt-2 h-3 w-1/4" />
           </div>
         ))}
       </div>

@@ -108,6 +108,7 @@ function itReportRequest(input: PromptInput): string {
   return [
     "Write the industrial training report with exactly these chapters, in this order, using each heading line exactly as shown:",
     list,
+    "Inside each numbered chapter, use ### section headings numbered by chapter (### 3.1 Work in the maintenance unit) and #### for subsections (#### 3.1.1 Routine checks). Write a table caption on its own line just before the table (Table 3.1: …) and a figure caption on its own line (Figure 3.1: …).",
     `Available sources: ${files} uploaded ${files === 1 ? "file" : "files"} with text and ${papers} selected ${papers === 1 ? "paper" : "papers"} with text.${
       files + papers === 0 ? ` Nothing may be cited, so the References chapter must say exactly: ${NO_REFERENCES_PLACEHOLDER}` : ""
     }`,

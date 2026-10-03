@@ -35,6 +35,7 @@ export const BRIEF_FIELDS = [
   "language",
   "length_target",
   "country",
+  "document_format",
   "extra_notes",
 ] as const;
 export type BriefField = (typeof BRIEF_FIELDS)[number];
@@ -43,8 +44,14 @@ export type Brief = Record<BriefField, string>;
 
 export type BriefWarning = { field: BriefField; message: string };
 
+/** Kept for briefs saved before "Other notes" was removed; never shown in the form or read from descriptions. */
+export const RETIRED_FIELDS: ReadonlySet<BriefField> = new Set(["extra_notes"]);
+
+/** Fields read from a description and listed in the saved summary. */
+export const ACTIVE_FIELDS: BriefField[] = BRIEF_FIELDS.filter((f) => !RETIRED_FIELDS.has(f));
+
 /** Fields shown as multi-line inputs. */
-export const LONG_FIELDS: ReadonlySet<BriefField> = new Set(["tasks_or_activities", "extra_notes"]);
+export const LONG_FIELDS: ReadonlySet<BriefField> = new Set(["tasks_or_activities", "document_format", "extra_notes"]);
 
 /** Form layout: fields grouped under headings. */
 export const BRIEF_GROUPS: { id: keyof typeof BRIEF_COPY.groups; fields: BriefField[] }[] = [
@@ -54,7 +61,7 @@ export const BRIEF_GROUPS: { id: keyof typeof BRIEF_COPY.groups; fields: BriefFi
     id: "training",
     fields: ["training_organization", "location", "unit", "start_date", "end_date", "tasks_or_activities"],
   },
-  { id: "writing", fields: ["citation_style", "language", "length_target", "extra_notes"] },
+  { id: "writing", fields: ["citation_style", "language", "length_target", "document_format"] },
 ];
 
 /**
@@ -69,7 +76,7 @@ export function briefFormGroups(variant: "research" | "it-report"): typeof BRIEF
     byId.get("training")!,
     byId.get("project")!,
     byId.get("institution")!,
-    { id: "writing", fields: ["citation_style", "language", "extra_notes"] },
+    { id: "writing", fields: ["citation_style", "language", "document_format"] },
   ];
 }
 
@@ -81,6 +88,7 @@ export const BRIEF_DEFAULTS: Pick<Brief, "citation_style" | "language"> = {
 const MAX_LENGTH: Partial<Record<BriefField, number>> = {
   title_or_topic: 300,
   tasks_or_activities: 2000,
+  document_format: 1000,
   extra_notes: 2000,
 };
 const DEFAULT_MAX = 200;
@@ -226,7 +234,7 @@ export function mergeWarnings(...lists: BriefWarning[][]): BriefWarning[] {
 
 /** Fields that carry a value the user gave (defaults for citation style and language do not count). */
 export function filledFields(brief: Brief): BriefField[] {
-  return BRIEF_FIELDS.filter((f) => {
+  return ACTIVE_FIELDS.filter((f) => {
     if (!brief[f]) return false;
     if (f === "citation_style" || f === "language") return brief[f] !== BRIEF_DEFAULTS[f];
     return true;

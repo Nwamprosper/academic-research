@@ -49,6 +49,17 @@ export const SparkleIcon = (p: IconProps) => <Icon {...p}><path d="M12 3.5 13.8 
 export const EyeIcon = (p: IconProps) => <Icon {...p}><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.8" /></Icon>;
 export const EyeOffIcon = (p: IconProps) => <Icon {...p}><path d="M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6.6 6.9C3.9 8.6 2.5 12 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.8-1.4M10 10.1a2.8 2.8 0 0 0 3.9 3.9M3.5 3.5l17 17" /></Icon>;
 export const TrendingIcon = (p: IconProps) => <Icon {...p}><path d="m3.5 17 6-6 4 4 7-7.5M15 7.5h5.5V13" /></Icon>;
+export const ChevronLeftIcon = (p: IconProps) => <Icon {...p}><path d="m15 6-6 6 6 6" /></Icon>;
+export const ChevronRightIcon = (p: IconProps) => <Icon {...p}><path d="m9 6 6 6-6 6" /></Icon>;
+export const PauseIcon = (p: IconProps) => <Icon {...p}><path d="M9 6v12M15 6v12" /></Icon>;
+export const PlayIcon = (p: IconProps) => <Icon {...p}><path d="M8 5.5v13l10-6.5Z" /></Icon>;
+export const GlobeIcon = (p: IconProps) => <Icon {...p}><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.2 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.2-3.5-8.5s1.2-6.1 3.5-8.5Z" /></Icon>;
+export const BookOpenIcon = (p: IconProps) => <Icon {...p}><path d="M12 6.5C10 5 7.3 4.5 3.5 5v13c3.8-.5 6.5 0 8.5 1.5 2-1.5 4.7-2 8.5-1.5V5c-3.8-.5-6.5 0-8.5 1.5ZM12 6.5v13" /></Icon>;
+export const BellIcon = (p: IconProps) => <Icon {...p}><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15ZM10 20.5a2.2 2.2 0 0 0 4 0" /></Icon>;
+export const BarChartIcon = (p: IconProps) => <Icon {...p}><path d="M5 20V11M10 20V5M15 20v-7M20 20V9M3.5 20.5h17" /></Icon>;
+export const CompassIcon = (p: IconProps) => <Icon {...p}><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2 5-5 2 2-5Z" /></Icon>;
+export const PresentationIcon = (p: IconProps) => <Icon {...p}><rect x="3.5" y="4.5" width="17" height="11" rx="1.5" /><path d="M12 15.5v3M8.5 20.5l3.5-2 3.5 2M8 12l2.5-2.5 2 2L16 8" /></Icon>;
+export const BriefcaseIcon = (p: IconProps) => <Icon {...p}><rect x="3.5" y="7.5" width="17" height="12" rx="2" /><path d="M9 7.5V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v1.5M3.5 12.5h17" /></Icon>;
 export const TypeIcon = (p: IconProps) => <Icon {...p}><path d="M4 19 9 5l5 14M5.8 14.5h6.4M15.5 19l3-8 3 8M16.4 16.8h4.2" /></Icon>;
 /** A gold coin (gradient face, darker rim, soft highlight); colours come from the --coin-* tokens. */
 export function CoinIcon(props: IconProps) {

@@ -26,6 +26,11 @@ model User {
   freeDocumentType String?
   /// Free plan: when the upgrade screen was shown after the free document finished (shown once).
   freeUpgradePromptAt DateTime?
+  /// Last app page load, written at most once per 10 minutes (src/lib/dashboard/last-seen.ts).
+  lastSeenAt   DateTime?
+  /// End of the previous visit: the old lastSeenAt, moved only when a new visit starts, so
+  /// "new since your last visit" stays stable during a visit. Null until the second visit.
+  lastVisitAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -298,6 +303,9 @@ model Search {
   hits    SearchHit[]
 
   @@index([projectId, createdAt])
+  /// Platform-wide popular topics (home dashboard) scan recent searches.
+  @@index([createdAt])
+  @@index([userId, createdAt])
 }
 
 model SearchHit {

@@ -111,7 +111,7 @@ export const OUTPUT_COPY = {
     "it-report": "Industrial training report",
     presentation: "Presentation",
   },
-  formatLabel: { basic: "Basic", detailed: "Detailed", academic: "Academic" } as Record<string, string>,
+  formatLabel: { basic: "Basic", detailed: "Detailed", academic: "Academic", ink: "Ink", studio: "Studio" } as Record<string, string>,
   metaTitle: "Output",
   backToProject: "Back to project",
   listTitle: "Documents",

@@ -8,6 +8,7 @@ import { HIDDEN_TASKS, outputKindOf, type StoredReference } from "@/lib/generati
 import { blobConfigured, writeBlob } from "@/lib/uploads/blob";
 import { addStorage } from "@/lib/uploads/storage";
 import { printAssets } from "./assets";
+import { resolveFormat } from "./format";
 import { buildPrintHtml } from "./html";
 import { BrowserUnavailableError, renderPdf, type RenderTimings } from "./pdf";
 import { coverFor, exportFileName, loadReferencePapers } from "./queries";
@@ -61,6 +62,7 @@ export async function createExport(
       status: true,
       content: true,
       question: true,
+      instructions: true,
       references: true,
       project: { select: { topic: true, title: true, briefJson: true, briefConfirmedAt: true, citationStyle: true } },
     },
@@ -75,7 +77,8 @@ export async function createExport(
   if (recent >= EXPORT_RATE_LIMIT) throw new ExportError(E.tooMany, 429);
 
   const kind = outputKindOf(output.task);
-  const { cover } = coverFor(output.project, kind, output.question, now);
+  const { cover, brief } = coverFor(output.project, kind, output.question, now);
+  const format = resolveFormat(kind, brief?.document_format, output.instructions);
   const style: CitationStyleId = isCitationStyle(input.style) ? input.style : citationStyleOf(output.project.citationStyle);
 
   const stored = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
@@ -87,12 +90,12 @@ export async function createExport(
   try {
     const htmlStarted = performance.now();
     const html = buildPrintHtml(
-      { cover, kind, markdown: output.content, references: buildPrintReferences(stored, paperMap, style), style },
-      { assetCss: assets.fontCss, mathCss: assets.mathCss },
+      { cover, kind, markdown: output.content, references: buildPrintReferences(stored, paperMap, style), style, format },
+      { assetCss: assets.fontCss, sansCss: assets.sansCss, mathCss: assets.mathCss },
     );
     const htmlMs = Math.round(performance.now() - htmlStarted);
     const timings: Partial<RenderTimings> = {};
-    pdf = await renderPdf(html, timings);
+    pdf = await renderPdf(html, timings, format);
     console.info(
       JSON.stringify({
         event: "export.timing",

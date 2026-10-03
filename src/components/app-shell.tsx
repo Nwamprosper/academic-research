@@ -68,7 +68,7 @@ export function AppShell({
     <ProjectMenuProvider>
     <div className="flex min-h-dvh">
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 bg-overlay md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />
+        <div className="fixed inset-0 z-40 bg-overlay lg:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />
       )}
 
       <aside
@@ -76,8 +76,8 @@ export function AppShell({
         className={cx(
           "fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-line bg-sidebar transition-transform duration-200",
           mobileOpen ? "translate-x-0" : "-translate-x-full",
-          "md:sticky md:top-0 md:h-dvh md:translate-x-0 md:transition-[margin]",
-          collapsed && "md:-ml-64",
+          "lg:sticky lg:top-0 lg:h-dvh lg:translate-x-0 lg:transition-[margin]",
+          collapsed && "lg:-ml-64",
         )}
         aria-label="Sidebar"
       >
@@ -89,8 +89,8 @@ export function AppShell({
             className="grid size-8 place-items-center rounded-lg text-faint transition-colors hover:bg-sunken hover:text-ink"
             aria-label="Collapse sidebar"
           >
-            <XIcon className="size-4 md:hidden" />
-            <PanelLeftIcon className="hidden size-4.5 md:block" />
+            <XIcon className="size-4 lg:hidden" />
+            <PanelLeftIcon className="hidden size-4.5 lg:block" />
           </button>
         </div>
 
@@ -133,7 +133,7 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="grid size-9 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink md:hidden"
+              className="grid size-9 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink lg:hidden"
               aria-label="Open sidebar"
             >
               <MenuIcon className="size-5" />
@@ -142,7 +142,7 @@ export function AppShell({
               <button
                 type="button"
                 onClick={toggleCollapsed}
-                className="hidden size-9 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink md:grid"
+                className="hidden size-9 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink lg:grid"
                 aria-label="Expand sidebar"
               >
                 <PanelLeftIcon className="size-4.5" />

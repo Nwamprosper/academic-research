@@ -6,6 +6,7 @@ import type { ReasonCode, WalletSummary } from "@/lib/billing/types";
 import { publicErrorMessage } from "@/lib/generation/config";
 import { createGeneration } from "@/lib/generation/pipeline";
 import type { OutputKind, SummaryFormat } from "@/lib/generation/types";
+import { isSlideStyle, type SlideStyle } from "@/lib/presentation/schema";
 import { requireUser } from "@/lib/session";
 
 const KINDS: OutputKind[] = ["lit-review", "background", "summary", "qa", "it-report", "presentation"];
@@ -23,10 +24,14 @@ export type StartResult =
 export async function startGenerationAction(
   projectId: string,
   kind: OutputKind,
-  options: { format?: SummaryFormat; question?: string; instructions?: string } = {},
+  options: { format?: SummaryFormat; question?: string; instructions?: string; slideStyle?: SlideStyle } = {},
 ): Promise<StartResult> {
   const user = await requireUser();
-  if (!KINDS.includes(kind) || (options.format && !FORMATS.includes(options.format))) {
+  if (
+    !KINDS.includes(kind) ||
+    (options.format && !FORMATS.includes(options.format)) ||
+    (options.slideStyle !== undefined && !isSlideStyle(options.slideStyle))
+  ) {
     return { ok: false, message: publicErrorMessage(new Error("invalid")) };
   }
   try {
@@ -37,6 +42,7 @@ export async function startGenerationAction(
       format: options.format,
       question: typeof options.question === "string" ? options.question : undefined,
       instructions: typeof options.instructions === "string" ? options.instructions : undefined,
+      slideStyle: options.slideStyle,
     });
     revalidatePath(`/projects/${projectId}`);
     return { ok: true, outputId };
