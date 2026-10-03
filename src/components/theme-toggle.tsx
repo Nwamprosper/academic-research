@@ -56,7 +56,7 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
   return (
     <div
       role="group"
-      aria-label="Color theme"
+      aria-label="Colour theme"
       className={`inline-flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 ${className}`}
     >
       <button

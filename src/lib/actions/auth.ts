@@ -6,8 +6,10 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { signIn, signOut } from "@/auth";
+import { AUTH_COPY } from "@/lib/copy";
 import { db } from "@/lib/db";
 import { emailConfigured, sendPasswordResetEmail } from "@/lib/email";
+import { formatName } from "@/lib/format-name";
 import { isProviderConfigured } from "@/lib/oauth";
 import { isOAuthProviderId } from "@/lib/oauth-providers";
 import { createResetToken, hashToken } from "@/lib/tokens";
@@ -15,17 +17,19 @@ import type { FormState } from "./state";
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 
-const email = z.string().trim().toLowerCase().email("Enter a valid email address.");
-const password = z.string().min(8, "Password must be at least 8 characters.").max(128);
+const ERR = AUTH_COPY.errors;
+
+const email = z.string().trim().toLowerCase().email(ERR.email);
+const password = z.string().min(8, ERR.passwordLength).max(128);
 
 const registerSchema = z.object({
-  name: z.string().trim().min(1, "Enter your name.").max(100),
+  name: z.string().trim().min(1, ERR.name).max(100),
   email,
   password,
 });
 
 function firstIssue(error: z.ZodError) {
-  return error.issues[0]?.message ?? "Check the form and try again.";
+  return error.issues[0]?.message ?? ERR.checkForm;
 }
 
 function safeCallback(value: FormDataEntryValue | null) {
@@ -36,7 +40,7 @@ function safeCallback(value: FormDataEntryValue | null) {
 export async function socialSignInAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const provider = formData.get("provider");
   if (!isOAuthProviderId(provider) || !isProviderConfigured(provider)) {
-    return { error: "That sign-in option isn't set up yet. Use email for now." };
+    return { error: ERR.providerUnavailable };
   }
   await signIn(provider, { redirectTo: safeCallback(formData.get("callbackUrl")) });
   return {};
@@ -47,11 +51,11 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
   const existing = await db.user.findUnique({ where: { email: parsed.data.email } });
-  if (existing) return { error: "An account with this email already exists." };
+  if (existing) return { error: ERR.emailTaken };
 
   await db.user.create({
     data: {
-      name: parsed.data.name,
+      name: formatName(parsed.data.name),
       email: parsed.data.email,
       passwordHash: await bcrypt.hash(parsed.data.password, 12),
     },
@@ -90,7 +94,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
       redirect: false,
     });
   } catch (error) {
-    if (error instanceof AuthError) return { error: "Incorrect email or password." };
+    if (error instanceof AuthError) return { error: ERR.invalidCredentials };
     throw error;
   }
   if (!remember) await makeSessionCookieEphemeral();
@@ -105,9 +109,7 @@ export async function forgotPasswordAction(_prev: FormState, formData: FormData)
   const parsed = email.safeParse(formData.get("email"));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
-  const generic: FormState = {
-    message: "If an account exists for that email, a reset link is on its way.",
-  };
+  const generic: FormState = { message: ERR.resetSent };
 
   const user = await db.user.findUnique({ where: { email: parsed.data } });
   if (!user) return generic;
@@ -125,7 +127,7 @@ export async function forgotPasswordAction(_prev: FormState, formData: FormData)
       await sendPasswordResetEmail(parsed.data, resetUrl);
     } catch (error) {
       console.error(error);
-      return { error: "We could not send the reset email. Try again shortly." };
+      return { error: ERR.resetSendFailed };
     }
     return generic;
   }
@@ -141,17 +143,17 @@ export async function forgotPasswordAction(_prev: FormState, formData: FormData)
 
 export async function resetPasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const token = formData.get("token");
-  if (typeof token !== "string" || !token) return { error: "This reset link is invalid." };
+  if (typeof token !== "string" || !token) return { error: ERR.resetInvalid };
 
   const parsed = password.safeParse(formData.get("password"));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   if (formData.get("password") !== formData.get("confirmPassword")) {
-    return { error: "Passwords do not match." };
+    return { error: ERR.passwordMismatch };
   }
 
   const record = await db.passwordResetToken.findUnique({ where: { tokenHash: hashToken(token) } });
   if (!record || record.usedAt || record.expiresAt < new Date()) {
-    return { error: "This reset link has expired or was already used. Request a new one." };
+    return { error: ERR.resetExpired };
   }
 
   await db.$transaction([

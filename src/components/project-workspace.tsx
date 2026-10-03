@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { setPaperPickedAction } from "@/lib/actions/papers";
-import { PICKS_COPY } from "@/lib/copy";
-import { BookmarkIcon, XIcon } from "./icons";
+import { OUTPUT_COPY, PICKS_COPY, PROJECT_COPY } from "@/lib/copy";
+import { LOADING_COPY } from "@/lib/copy/loading";
+import { BookmarkIcon, ChevronDownIcon, XIcon } from "./icons";
+import { Loader } from "./loader";
 import { NextStepBar } from "./next-step-bar";
 import { PaperCard } from "./paper-card";
+import { OutputList, type OutputItem } from "./project-outputs";
 import { RunSearchButton } from "./project-toolbar";
 
 export type PaperItem = {
@@ -32,33 +35,54 @@ export function ProjectWorkspace({
   projectId,
   papers,
   initialPicks,
+  outputs,
   state,
+  filtered,
 }: {
   projectId: string;
   papers: PaperItem[];
   initialPicks: PickItem[];
+  outputs: OutputItem[];
   state: "results" | "no-results" | "no-search";
+  filtered: boolean;
 }) {
   const [picks, setPicks] = useState(initialPicks);
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(new Set());
   const pickedIds = useMemo(() => new Set(picks.map((p) => p.id)), [picks]);
 
   async function setPicked(item: PickItem, picked: boolean) {
+    if (savingIds.has(item.id)) return;
     const apply = (on: boolean) =>
       setPicks((prev) => (on ? [item, ...prev.filter((p) => p.id !== item.id)] : prev.filter((p) => p.id !== item.id)));
+    const saving = (on: boolean) =>
+      setSavingIds((prev) => {
+        const next = new Set(prev);
+        if (on) next.add(item.id);
+        else next.delete(item.id);
+        return next;
+      });
     apply(picked);
+    saving(true);
     setError(null);
-    const result = await setPaperPickedAction(projectId, item.id, picked);
-    if (!result.ok) {
+    try {
+      const result = await setPaperPickedAction(projectId, item.id, picked);
+      if (!result.ok) {
+        apply(!picked);
+        setError(PICKS_COPY.failed);
+      }
+    } catch {
       apply(!picked);
       setError(PICKS_COPY.failed);
+    } finally {
+      saving(false);
     }
   }
 
   const paperHref = (id: string) => `/papers/${id}?project=${projectId}`;
   const picksList = (
-    <PicksList picks={picks} hrefFor={paperHref} onRemove={(item) => setPicked(item, false)} />
+    <PicksList picks={picks} hrefFor={paperHref} savingIds={savingIds} onRemove={(item) => setPicked(item, false)} />
   );
 
   // The picks column depends on the space available at the current text size, not the viewport.
@@ -67,15 +91,28 @@ export function ProjectWorkspace({
       <div className="@container mt-6">
         <div className="grid gap-10 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
           <section aria-label="Search results" className="min-w-0">
+            {outputs.length > 0 && (
+              <details className="group mb-5 rounded-2xl bg-sunken/60 p-2 @4xl:hidden">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-sm font-semibold text-ink">
+                  <span>
+                    {OUTPUT_COPY.listTitle} <span className="font-normal text-faint">{outputs.length}</span>
+                  </span>
+                  <ChevronDownIcon className="size-4 text-faint transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-1">
+                  <OutputList projectId={projectId} outputs={outputs} />
+                </div>
+              </details>
+            )}
             {state === "no-search" && (
-              <EmptyState title="No results yet" body="Run the search for this topic to see real papers.">
+              <EmptyState title={PROJECT_COPY.noSearchTitle} body={PROJECT_COPY.noSearchBody}>
                 <RunSearchButton projectId={projectId} />
               </EmptyState>
             )}
             {state === "no-results" && (
               <EmptyState
-                title="No papers matched"
-                body="Try a broader topic from Home, or loosen the year and open-access filters."
+                title={PROJECT_COPY.noResultsTitle}
+                body={filtered ? PROJECT_COPY.noResultsFilteredBody : PROJECT_COPY.noResultsBody}
               />
             )}
             {state === "results" && (
@@ -86,6 +123,7 @@ export function ProjectWorkspace({
                       paper={paper}
                       href={paperHref(paper.id)}
                       picked={pickedIds.has(paper.id)}
+                      saving={savingIds.has(paper.id)}
                       onTogglePick={() => setPicked(toPick(paper), !pickedIds.has(paper.id))}
                     />
                   </li>
@@ -100,7 +138,7 @@ export function ProjectWorkspace({
             )}
 
             {picks.length > 0 && (
-              <NextStepBar count={picks.length} onOpenPicks={() => setSheetOpen(true)} />
+              <NextStepBar projectId={projectId} count={picks.length} onOpenPicks={() => setSheetOpen(true)} />
             )}
           </section>
 
@@ -110,8 +148,16 @@ export function ProjectWorkspace({
                 <h2 className="text-sm font-semibold text-ink">{PICKS_COPY.title}</h2>
                 <span className="text-xs tabular-nums text-faint">{picks.length}</span>
               </div>
-              <div className="mt-3 max-h-[calc(100dvh-9rem)] overflow-y-auto rounded-2xl bg-sunken/60 p-2">
+              <div className="mt-3 max-h-[calc(55dvh-4rem)] overflow-y-auto rounded-2xl bg-sunken/60 p-2">
                 {picksList}
+              </div>
+
+              <div className="mt-6 flex items-baseline justify-between">
+                <h2 className="text-sm font-semibold text-ink">{OUTPUT_COPY.listTitle}</h2>
+                <span className="text-xs tabular-nums text-faint">{outputs.length}</span>
+              </div>
+              <div className="mt-3 max-h-[calc(45dvh-5rem)] overflow-y-auto rounded-2xl bg-sunken/60 p-2">
+                <OutputList projectId={projectId} outputs={outputs} />
               </div>
             </div>
           </aside>
@@ -134,7 +180,7 @@ export function ProjectWorkspace({
                 type="button"
                 onClick={() => setSheetOpen(false)}
                 className="grid size-8 place-items-center rounded-lg text-muted hover:bg-sunken"
-                aria-label="Close"
+                aria-label={PICKS_COPY.close}
               >
                 <XIcon className="size-4" />
               </button>
@@ -150,10 +196,12 @@ export function ProjectWorkspace({
 function PicksList({
   picks,
   hrefFor,
+  savingIds,
   onRemove,
 }: {
   picks: PickItem[];
   hrefFor: (id: string) => string;
+  savingIds: ReadonlySet<string>;
   onRemove: (item: PickItem) => void;
 }) {
   if (picks.length === 0) {
@@ -182,10 +230,16 @@ function PicksList({
           <button
             type="button"
             onClick={() => onRemove(pick)}
-            className="grid size-6 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-sunken hover:text-ink"
+            disabled={savingIds.has(pick.id)}
+            aria-busy={savingIds.has(pick.id)}
+            className="grid size-6 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-sunken hover:text-ink disabled:cursor-wait"
             aria-label={`${PICKS_COPY.remove}: ${pick.title}`}
           >
-            <XIcon className="size-3.5" />
+            {savingIds.has(pick.id) ? (
+              <Loader label={LOADING_COPY.addingPaper} className="text-xs text-accent" />
+            ) : (
+              <XIcon className="size-3.5" />
+            )}
           </button>
         </li>
       ))}

@@ -1,0 +1,131 @@
+/*
+ * Page-turn loader: an open book (the logo mark's motif) whose leaves turn from right to left.
+ * Sizes are em-based so the glyph follows the surrounding text and the text-size setting.
+ * Kept in the components layer so Tailwind utilities (size, radius, colour) can override it.
+ */
+@layer components {
+  .loader-glyph {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 1.34em;
+    height: 1em;
+    overflow: visible;
+    vertical-align: -0.14em;
+  }
+
+  .loader-book {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .loader-spine {
+    stroke-opacity: 0.55;
+  }
+
+  .loader-leaf {
+    fill: currentColor;
+    fill-opacity: 0.22;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+    transform-box: view-box;
+    transform-origin: 12px 50%;
+    animation: loader-turn 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  }
+
+  .loader-leaf + .loader-leaf {
+    animation-delay: -0.8s;
+  }
+
+  @keyframes loader-turn {
+    0% {
+      transform: scaleX(1);
+      opacity: 0;
+    }
+    12% {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+    38% {
+      transform: scaleX(0.08) translateY(-0.9px) skewY(-6deg);
+    }
+    64% {
+      transform: scaleX(-1);
+      opacity: 1;
+    }
+    100% {
+      transform: scaleX(-1);
+      opacity: 0;
+    }
+  }
+
+  /* Route-level skeletons: a quiet sweep over sunken blocks. */
+  .skeleton {
+    border-radius: 0.5rem;
+    background-color: var(--sunken);
+    background-image: linear-gradient(
+      100deg,
+      transparent 20%,
+      color-mix(in srgb, var(--surface) 55%, transparent) 50%,
+      transparent 80%
+    );
+    background-size: 200% 100%;
+    background-repeat: no-repeat;
+    animation: skeleton-sweep 1.8s ease-in-out infinite;
+  }
+
+  @keyframes skeleton-sweep {
+    from {
+      background-position: 150% 0;
+    }
+    to {
+      background-position: -50% 0;
+    }
+  }
+
+  /* Quick navigations finish before the page loader is noticed, so it fades in after a short delay. */
+  .loader-page {
+    animation: loader-appear 220ms ease-out 120ms both;
+  }
+
+  @keyframes loader-appear {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes loader-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.4;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .loader-leaf {
+      animation: none;
+    }
+    .loader-leaf + .loader-leaf {
+      display: none;
+    }
+    .loader-glyph {
+      animation: loader-pulse 1.8s ease-in-out infinite;
+    }
+    .skeleton {
+      background-image: none;
+      animation: loader-pulse 2s ease-in-out infinite;
+    }
+    .loader-page {
+      animation: none;
+    }
+  }
+}

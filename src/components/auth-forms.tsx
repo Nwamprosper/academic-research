@@ -18,15 +18,14 @@ import {
   socialSignInAction,
 } from "@/lib/actions/auth";
 import { initialFormState } from "@/lib/actions/state";
+import { AUTH_COPY } from "@/lib/copy";
 import { OAUTH_PROVIDERS, type OAuthProviderId } from "@/lib/oauth-providers";
-import { CheckIcon, EyeIcon, EyeOffIcon, FacebookIcon, GoogleIcon, XLogoIcon } from "./icons";
+import { CheckIcon, EyeIcon, EyeOffIcon, GoogleIcon } from "./icons";
 import { SubmitButton } from "./submit-button";
 import { buttonClass, FormMessage, Input, Label } from "./ui";
 
 const PROVIDER_ICONS: Record<OAuthProviderId, React.ReactNode> = {
-  google: <GoogleIcon className="size-4" />,
-  facebook: <FacebookIcon className="size-4" />,
-  twitter: <XLogoIcon className="size-3.5" />,
+  google: <GoogleIcon className="size-[1.125rem]" />,
 };
 
 export function SocialButtons({
@@ -40,7 +39,7 @@ export function SocialButtons({
   const [notice, setNotice] = useState<string | null>(null);
 
   return (
-    <form action={action} className="space-y-2">
+    <form action={action} className="space-y-3">
       <input type="hidden" name="callbackUrl" value={callbackUrl ?? "/"} />
       {OAUTH_PROVIDERS.map((provider) => {
         const configured = available[provider.id];
@@ -51,13 +50,11 @@ export function SocialButtons({
             name="provider"
             value={provider.id}
             disabled={pending}
-            onClick={() =>
-              setNotice(configured ? null : `${provider.label} sign-in isn't set up yet. Use email for now.`)
-            }
-            className={buttonClass("secondary", "md", "w-full font-medium")}
+            onClick={() => setNotice(configured ? null : AUTH_COPY.providerUnavailable(provider.label))}
+            className={buttonClass("secondary", "lg", "w-full gap-3 shadow-sm")}
           >
             {PROVIDER_ICONS[provider.id]}
-            Continue with {provider.label}
+            {AUTH_COPY.continueWith(provider.label)}
           </button>
         );
       })}
@@ -74,7 +71,7 @@ export function EmailDivider() {
   return (
     <div className="my-6 flex items-center gap-3 text-[0.6875rem] text-faint">
       <span className="h-px flex-1 bg-line" />
-      or use email
+      {AUTH_COPY.orEmail}
       <span className="h-px flex-1 bg-line" />
     </div>
   );
@@ -112,7 +109,7 @@ export function RegisterForm() {
           required
         />
       </div>
-      <SubmitButton className="mt-2 w-full" size="lg" pendingText="Creating account…">Create account</SubmitButton>
+      <SubmitButton className="mt-2 w-full" size="lg" pendingText={AUTH_COPY.creatingAccount}>{AUTH_COPY.createAccount}</SubmitButton>
     </form>
   );
 }
@@ -194,13 +191,13 @@ export function LoginForm({ callbackUrl, notice }: { callbackUrl?: string; notic
         <div className="flex items-center justify-between">
           <Label htmlFor="password">Password</Label>
           <Link href="/forgot-password" className="mb-1.5 text-xs font-semibold text-accent-ink hover:underline">
-            Forgot password?
+            {AUTH_COPY.forgotLink}
           </Link>
         </div>
         <PasswordInput id="password" name="password" autoComplete="current-password" required />
       </div>
       <RememberMe checked={remember} onChange={setRemember} />
-      <SubmitButton className="w-full" size="lg" pendingText="Signing in…">Sign in</SubmitButton>
+      <SubmitButton className="w-full" size="lg" pendingText={AUTH_COPY.signingIn}>{AUTH_COPY.signIn}</SubmitButton>
     </form>
   );
 }
@@ -222,10 +219,8 @@ function RememberMe({ checked, onChange }: { checked: boolean; onChange: (value:
         <CheckIcon className="size-3 transition-opacity" strokeWidth={3} />
       </span>
       <span className="min-w-0">
-        <span className="block text-sm font-medium leading-5 text-ink">Remember me</span>
-        <span className="block text-xs text-muted">
-          {checked ? "Stay signed in for 30 days and keep your email on this device." : "Sign out when you close the browser."}
-        </span>
+        <span className="block text-sm font-medium leading-5 text-ink">{AUTH_COPY.rememberMe}</span>
+        <span className="block text-xs text-muted">{checked ? AUTH_COPY.rememberOn : AUTH_COPY.rememberOff}</span>
       </span>
     </label>
   );
@@ -248,7 +243,7 @@ export function ForgotPasswordForm() {
         <Label htmlFor="email">Email</Label>
         <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@university.edu" required />
       </div>
-      <SubmitButton className="w-full" size="lg" pendingText="Sending…">Send reset link</SubmitButton>
+      <SubmitButton className="w-full" size="lg" pendingText={AUTH_COPY.sending}>{AUTH_COPY.sendReset}</SubmitButton>
     </form>
   );
 }
@@ -267,7 +262,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
         <Label htmlFor="confirmPassword">Confirm new password</Label>
         <PasswordInput id="confirmPassword" name="confirmPassword" autoComplete="new-password" minLength={8} required />
       </div>
-      <SubmitButton className="w-full" size="lg" pendingText="Saving…">Set new password</SubmitButton>
+      <SubmitButton className="w-full" size="lg" pendingText={AUTH_COPY.saving}>{AUTH_COPY.setPassword}</SubmitButton>
     </form>
   );
 }

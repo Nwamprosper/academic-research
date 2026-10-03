@@ -1,0 +1,196 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { OUTPUT_COPY } from "@/lib/copy";
+import { toPlainText } from "@/lib/generation/plain";
+import { STAGES, type Stage, type StoredReference, type StreamEvent } from "@/lib/generation/types";
+import { AlertIcon, CheckIcon, CopyIcon } from "./icons";
+import { OutputDocument } from "./output-document";
+import { Loader } from "./loader";
+import { buttonClass, cx } from "./ui";
+
+type Section = { title: string | null; text: string };
+
+export function StageIndicator({ stage, detail }: { stage: Stage; detail?: string | null }) {
+  const current = STAGES.indexOf(stage);
+  return (
+    <div role="status" aria-live="polite" className="rounded-2xl border border-line bg-surface p-4 shadow-soft">
+      <ol className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        {STAGES.map((s, i) => {
+          const state = i < current ? "done" : i === current ? "active" : "todo";
+          return (
+            <li key={s} className="flex items-center gap-2 text-xs" aria-current={state === "active" ? "step" : undefined}>
+              <span
+                className={cx(
+                  "grid size-6 shrink-0 place-items-center rounded-full",
+                  state === "done" && "bg-oa-bg text-oa",
+                  state === "active" && "bg-accent-soft text-accent",
+                  state === "todo" && "bg-sunken text-faint",
+                )}
+              >
+                {state === "done" ? (
+                  <CheckIcon className="size-3.5" strokeWidth={2.4} />
+                ) : state === "active" ? (
+                  <Loader silent className="text-[0.8125rem]" />
+                ) : (
+                  <span className="text-[0.6875rem] font-semibold">{i + 1}</span>
+                )}
+              </span>
+              <span className={cx("font-semibold", state === "todo" ? "text-faint" : "text-ink")}>{OUTPUT_COPY.stages[s]}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {detail && <p className="mt-3 text-xs text-muted">{detail}</p>}
+    </div>
+  );
+}
+
+/** Starts the pending output on the matching route handler and renders its progress and text. */
+export function OutputStream({ endpoint, outputId, projectId }: { endpoint: string; outputId: string; projectId: string }) {
+  const router = useRouter();
+  const started = useRef(false);
+  const [stage, setStage] = useState<Stage>("preparing");
+  const [detail, setDetail] = useState<string | null>(null);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [regenerating, setRegenerating] = useState(false);
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+
+    const handle = (event: StreamEvent) => {
+      switch (event.type) {
+        case "stage":
+          setStage(event.stage);
+          setDetail(event.detail ?? null);
+          break;
+        case "section":
+          setSections((prev) => [...prev, { title: event.title, text: "" }]);
+          break;
+        case "delta":
+          setSections((prev) => {
+            if (!prev.length) return [{ title: null, text: event.text }];
+            const next = prev.slice();
+            const last = next[next.length - 1];
+            next[next.length - 1] = { ...last, text: last.text + event.text };
+            return next;
+          });
+          break;
+        case "reset":
+          setRegenerating(true);
+          setSections((prev) => {
+            if (!prev.length) return prev;
+            const next = prev.slice();
+            next[next.length - 1] = { ...next[next.length - 1], text: "" };
+            return next;
+          });
+          break;
+        case "done":
+          router.refresh();
+          break;
+        case "error":
+          setError(event.message);
+          router.refresh();
+          break;
+      }
+    };
+
+    (async () => {
+      try {
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ outputId }),
+        });
+        if (!response.body) throw new Error("no body");
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          let newline = buffer.indexOf("\n");
+          while (newline >= 0) {
+            const raw = buffer.slice(0, newline).trim();
+            buffer = buffer.slice(newline + 1);
+            if (raw) handle(JSON.parse(raw) as StreamEvent);
+            newline = buffer.indexOf("\n");
+          }
+        }
+        if (buffer.trim()) handle(JSON.parse(buffer) as StreamEvent);
+      } catch {
+        setError(OUTPUT_COPY.errors.connection);
+      }
+    })();
+  }, [endpoint, outputId, router]);
+
+  if (error) return <FailureCard message={error} projectId={projectId} />;
+
+  const markdown = sections.map((s) => (s.title ? `## ${s.title}\n\n${s.text}` : s.text)).join("\n\n");
+  return (
+    <div className="space-y-5">
+      <StageIndicator stage={stage} detail={detail} />
+      {regenerating && <p className="rounded-xl bg-paywall-bg px-4 py-2.5 text-xs text-paywall">{OUTPUT_COPY.regenerating}</p>}
+      {markdown.trim() && (
+        <article className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-8" aria-busy="true">
+          <OutputDocument markdown={markdown} references={[]} live />
+        </article>
+      )}
+    </div>
+  );
+}
+
+export function FailureCard({ message, projectId }: { message: string; projectId: string }) {
+  return (
+    <div role="alert" className="rounded-2xl border border-danger/30 bg-danger-bg p-5">
+      <div className="flex items-start gap-3">
+        <AlertIcon className="mt-0.5 size-5 shrink-0 text-danger" />
+        <div>
+          <p className="text-sm font-semibold text-danger">{OUTPUT_COPY.failedTitle}</p>
+          <p className="mt-1 text-sm leading-relaxed text-ink">{message}</p>
+          <Link href={`/projects/${projectId}`} className="mt-3 inline-block text-sm font-semibold text-accent hover:underline">
+            {OUTPUT_COPY.tryAgain}
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Another tab (or an earlier visit) is still writing this output: refresh until it is saved. */
+export function StillWriting() {
+  const router = useRouter();
+  useEffect(() => {
+    const id = setInterval(() => router.refresh(), 4000);
+    return () => clearInterval(id);
+  }, [router]);
+  return (
+    <div role="status" className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-4 text-sm text-muted shadow-soft">
+      <Loader silent className="text-accent" />
+      {OUTPUT_COPY.inProgress}
+    </div>
+  );
+}
+
+export function CopyButton({ content, references }: { content: string; references: StoredReference[] }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(toPlainText(content, references, OUTPUT_COPY.referencesHeading, OUTPUT_COPY.disclosure));
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+    setTimeout(() => setState("idle"), 2000);
+  }
+  return (
+    <button type="button" onClick={copy} className={buttonClass("secondary", "sm")} aria-live="polite">
+      {state === "copied" ? <CheckIcon className="size-3.5 text-oa" /> : <CopyIcon className="size-3.5" />}
+      {state === "copied" ? OUTPUT_COPY.copied : state === "failed" ? OUTPUT_COPY.copyFailed : OUTPUT_COPY.copy}
+    </button>
+  );
+}

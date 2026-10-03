@@ -1,0 +1,27 @@
+/* KaTeX inside generated documents. Sizes are em-based, so equations follow the text-size setting. */
+
+.output-doc .katex {
+  font-size: 1.1em;
+  color: inherit;
+}
+
+/* Wide display equations scroll sideways on small screens instead of breaking the layout. */
+.output-doc .katex-display {
+  margin: 0;
+  padding: 0.5rem 0.25rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.output-doc .katex-error {
+  color: var(--danger);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+}
+
+.output-doc .output-table:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}

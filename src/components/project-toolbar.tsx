@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useState, useTransition } from "react";
+import { EMPTY_FILTERS, hasFilters, type SearchFilters } from "@/lib/academic/filters";
 import { deleteProjectAction, renameProjectAction } from "@/lib/actions/projects";
 import { refineSearchAction } from "@/lib/actions/search";
 import { initialFormState } from "@/lib/actions/state";
-import { MoreIcon, SlidersIcon } from "./icons";
+import { PROJECT_COPY } from "@/lib/copy";
+import { MoreIcon } from "./icons";
+import { ActiveFilterChips, FiltersDropdown } from "./search-filters";
 import { SubmitButton } from "./submit-button";
 import { cx, FormMessage, Input, Label } from "./ui";
 import { useDismiss } from "./use-dismiss";
@@ -21,45 +24,35 @@ export function RunSearchButton({ projectId }: { projectId: string }) {
   return (
     <form action={action} className="flex flex-col items-center gap-3">
       <FormMessage error={state.error} />
-      <SubmitButton pendingText="Finding real papers…">Search this topic</SubmitButton>
+      <SubmitButton pendingText={PROJECT_COPY.searching}>{PROJECT_COPY.runSearch}</SubmitButton>
     </form>
   );
 }
 
-function FiltersPopover({ projectId, hasSearch }: { projectId: string; hasSearch: boolean }) {
-  const { open, setOpen, ref } = useDismiss();
-  const [state, action] = useActionState(refineSearchAction.bind(null, projectId), initialFormState);
-  if (!hasSearch) return null;
+function filtersForm(filters: SearchFilters) {
+  const data = new FormData();
+  if (hasFilters(filters)) data.set("filters", JSON.stringify(filters));
+  return data;
+}
 
+/** Chips above the results; removing one re-runs the topic without that filter. */
+export function ProjectActiveFilters({ projectId, filters }: { projectId: string; filters: SearchFilters }) {
+  const [state, action] = useActionState(refineSearchAction.bind(null, projectId), initialFormState);
+  const [pending, startTransition] = useTransition();
+  const run = (next: SearchFilters) => startTransition(() => action(filtersForm(next)));
+
+  if (!hasFilters(filters)) return null;
   return (
-    <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={iconButton}>
-        <SlidersIcon className="size-4" />
-        <span className="hidden sm:inline">Filters</span>
-      </button>
-      {open && (
-        <form action={action} className={cx(popover, "w-72 space-y-4")}>
-          <p className="text-sm font-semibold">Refine this topic</p>
-          <FormMessage error={state.error} />
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="yearFrom">From year</Label>
-              <Input id="yearFrom" name="yearFrom" type="number" inputMode="numeric" min={1800} placeholder="2015" />
-            </div>
-            <div>
-              <Label htmlFor="yearTo">To year</Label>
-              <Input id="yearTo" name="yearTo" type="number" inputMode="numeric" min={1800} placeholder="2026" />
-            </div>
-          </div>
-          <label className="flex items-center gap-2.5 text-sm text-ink">
-            <input type="checkbox" name="openAccessOnly" className="size-4 accent-[var(--accent)]" />
-            Open access only
-          </label>
-          <SubmitButton className="w-full" pendingText="Searching…">Apply</SubmitButton>
-        </form>
-      )}
+    <div className="space-y-2">
+      <ActiveFilterChips filters={filters} onRemove={run} onClear={() => run(EMPTY_FILTERS)} pending={pending} />
+      <FormMessage error={state.error} />
     </div>
   );
+}
+
+function ProjectFilters({ projectId, filters }: { projectId: string; filters: SearchFilters }) {
+  const [state, action] = useActionState(refineSearchAction.bind(null, projectId), initialFormState);
+  return <FiltersDropdown value={filters} action={action} error={state.error} />;
 }
 
 function ProjectMenu({
@@ -85,20 +78,20 @@ function ProjectMenu({
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={toggle} aria-expanded={open} aria-label="Project options" className={iconButton}>
+      <button type="button" onClick={toggle} aria-expanded={open} aria-label={PROJECT_COPY.options} className={iconButton}>
         <MoreIcon className="size-5" />
       </button>
       {open && (
         <div className={cx(popover, "w-72 p-1.5")}>
           {mode === "menu" && (
             <>
-              <button type="button" className={row} onClick={() => setMode("rename")}>Rename</button>
+              <button type="button" className={row} onClick={() => setMode("rename")}>{PROJECT_COPY.rename}</button>
               <button type="button" className={cx(row, "text-danger hover:bg-danger-bg")} onClick={() => setMode("delete")}>
-                Delete project
+                {PROJECT_COPY.delete}
               </button>
               {history.length > 1 && (
                 <div className="mt-1 border-t border-line pt-2">
-                  <p className="px-2.5 pb-1 text-xs font-semibold text-faint">Search history</p>
+                  <p className="px-2.5 pb-1 text-xs font-semibold text-faint">{PROJECT_COPY.historyTitle}</p>
                   <ul className="max-h-56 overflow-y-auto">
                     {history.map((entry, i) => (
                       <li key={entry.id}>
@@ -107,8 +100,11 @@ function ProjectMenu({
                           onClick={() => setOpen(false)}
                           className={cx(row, "flex-col items-start gap-0.5", entry.id === currentSearchId && "bg-sunken")}
                         >
-                          <span className="text-ink">{entry.label}{i === 0 && <span className="text-faint"> · latest</span>}</span>
-                          {entry.filters && <span className="text-xs text-faint">{entry.filters}</span>}
+                          <span className="text-ink">
+                            {entry.label}
+                            {i === 0 && <span className="text-faint"> · {PROJECT_COPY.latest}</span>}
+                          </span>
+                          <span className="text-xs text-faint">{entry.filters || PROJECT_COPY.noFilters}</span>
                         </Link>
                       </li>
                     ))}
@@ -126,26 +122,26 @@ function ProjectMenu({
               }}
               className="space-y-3 p-2.5"
             >
-              <Label htmlFor="project-title">Project name</Label>
+              <Label htmlFor="project-title">{PROJECT_COPY.renameLabel}</Label>
               <Input id="project-title" name="title" defaultValue={title} maxLength={200} required autoFocus />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setMode("menu")} className="h-8 rounded-lg px-3 text-xs font-semibold text-muted hover:bg-sunken">
-                  Cancel
+                  {PROJECT_COPY.cancel}
                 </button>
-                <SubmitButton size="sm" pendingText="Saving…">Save</SubmitButton>
+                <SubmitButton size="sm" pendingText={PROJECT_COPY.saving}>{PROJECT_COPY.save}</SubmitButton>
               </div>
             </form>
           )}
 
           {mode === "delete" && (
             <form action={deleteProjectAction.bind(null, projectId)} className="space-y-3 p-2.5">
-              <p className="text-sm text-ink">Delete this project, its searches and picks? This can&apos;t be undone.</p>
+              <p className="text-sm text-ink">{PROJECT_COPY.deleteConfirm}</p>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setMode("menu")} className="h-8 rounded-lg px-3 text-xs font-semibold text-muted hover:bg-sunken">
-                  Cancel
+                  {PROJECT_COPY.cancel}
                 </button>
-                <SubmitButton size="sm" variant="danger" pendingText="Deleting…" className="bg-danger-bg">
-                  Delete
+                <SubmitButton size="sm" variant="danger" pendingText={PROJECT_COPY.deleting} className="bg-danger-bg">
+                  {PROJECT_COPY.deleteButton}
                 </SubmitButton>
               </div>
             </form>
@@ -161,17 +157,18 @@ export function ProjectToolbar({
   title,
   history,
   currentSearchId,
-  hasSearch,
+  filters,
 }: {
   projectId: string;
   title: string;
   history: HistoryEntry[];
   currentSearchId: string | null;
-  hasSearch: boolean;
+  /** Filters of the search on screen; null when the project has no search yet. */
+  filters: SearchFilters | null;
 }) {
   return (
     <div className="flex items-center gap-1">
-      <FiltersPopover projectId={projectId} hasSearch={hasSearch} />
+      {filters && <ProjectFilters projectId={projectId} filters={filters} />}
       <ProjectMenu projectId={projectId} title={title} history={history} currentSearchId={currentSearchId} />
     </div>
   );

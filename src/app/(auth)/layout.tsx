@@ -1,12 +1,24 @@
-import { AuthIllustration } from "@/components/auth-layout";
+import { connection } from "next/server";
+import { Suspense } from "react";
 import { DisplayMenu } from "@/components/display-menu";
 import { Logo } from "@/components/logo";
+import { ScientistsShowcase } from "@/components/scientists-showcase";
 import { ThemeToggle } from "@/components/theme-toggle";
+
+function newSeed() {
+  return Math.floor(Math.random() * 2 ** 31);
+}
+
+/** A new seed per request, so each visit shows a different order (identical on server and client). */
+async function Showcase() {
+  await connection();
+  return <ScientistsShowcase seed={newSeed()} />;
+}
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh">
-      <div className="flex w-full flex-col lg:w-[46%] lg:max-w-2xl">
+      <div className="flex w-full flex-col md:w-1/2 lg:w-[46%] lg:max-w-2xl">
         <header className="flex h-16 items-center justify-between px-6 sm:px-10">
           <Logo />
           <div className="flex items-center gap-2">
@@ -18,7 +30,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <div className="w-full max-w-sm">{children}</div>
         </main>
       </div>
-      <AuthIllustration />
+      <Suspense fallback={<div className="hidden h-dvh flex-1 border-l border-line bg-sunken/60 md:block" />}>
+        <Showcase />
+      </Suspense>
     </div>
   );
 }

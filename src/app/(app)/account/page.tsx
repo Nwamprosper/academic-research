@@ -2,11 +2,12 @@ import { Badge, Card } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { logoutAction } from "@/lib/actions/auth";
 import { db } from "@/lib/db";
+import { formatName } from "@/lib/format-name";
 import { requireUser } from "@/lib/session";
 
 export const metadata = { title: "Account" };
 
-const PROVIDER_LABELS: Record<string, string> = { google: "Google", facebook: "Facebook", twitter: "X" };
+const PROVIDER_LABELS: Record<string, string> = { google: "Google" };
 
 export default async function AccountPage() {
   const user = await requireUser();
@@ -24,7 +25,7 @@ export default async function AccountPage() {
   ];
 
   const rows: [string, React.ReactNode][] = [
-    ["Name", user.name],
+    ["Name", formatName(user.name)],
     ["Email", user.email ?? <span className="text-faint">Not shared by your sign-in provider</span>],
     ["Sign-in", methods.join(", ") || "—"],
     ["Plan", <Badge key="plan" tone="accent">{user.plan === "free" ? "Free" : user.plan}</Badge>],

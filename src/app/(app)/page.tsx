@@ -1,32 +1,62 @@
-import Link from "next/link";
+import { HomeGreeting } from "@/components/home-greeting";
 import { HomeSearch } from "@/components/home-search";
-import { ClockIcon } from "@/components/icons";
-import { getTrendingTopics } from "@/lib/academic/trending";
+import { RecentTopics, type RecentTopic } from "@/components/recent-topics";
+import { getTrendingByCountry } from "@/lib/academic/trending";
 import { HOME_COPY } from "@/lib/copy";
+import { TRENDING_COPY } from "@/lib/copy/trending";
 import { db } from "@/lib/db";
-import { plural, relativeDay } from "@/lib/format";
+import { relativeDay } from "@/lib/format";
 import { getCurrentUser } from "@/lib/session";
+import { firstName } from "@/lib/welcome";
 
 export const metadata = { title: "Home" };
 
+const RECENT_LIMIT = 6;
+
 export default async function HomePage() {
   // Not awaited: the chips stream in, so a slow or failed OpenAlex call never blocks the page.
-  const trending = getTrendingTopics();
+  const trending = getTrendingByCountry(TRENDING_COPY.worldwide);
   const user = await getCurrentUser();
-  const recent = user
-    ? await db.project.findMany({
-        where: { userId: user.id },
-        orderBy: { updatedAt: "desc" },
-        take: 6,
-        select: { id: true, title: true, updatedAt: true, _count: { select: { savedPapers: true } } },
-      })
-    : [];
+  const recentSelect = {
+    id: true,
+    title: true,
+    updatedAt: true,
+    pinnedAt: true,
+    hiddenAt: true,
+    _count: { select: { savedPapers: true } },
+  } as const;
+  // `recent` stays ordered by activity; pinned projects are fetched separately and listed first.
+  const [recent, pinned] = user
+    ? await Promise.all([
+        db.project.findMany({
+          where: { userId: user.id, hiddenAt: null },
+          orderBy: { updatedAt: "desc" },
+          take: RECENT_LIMIT,
+          select: recentSelect,
+        }),
+        db.project.findMany({
+          where: { userId: user.id, hiddenAt: null, pinnedAt: { not: null } },
+          orderBy: { pinnedAt: "desc" },
+          take: RECENT_LIMIT,
+          select: recentSelect,
+        }),
+      ])
+    : [[], []];
+  const recentTopics: RecentTopic[] = [...pinned, ...recent.filter((p) => !p.pinnedAt)].map(({ _count, ...project }) => ({
+    ...project,
+    sources: HOME_COPY.recentSources(_count.savedPapers),
+    when: relativeDay(project.updatedAt),
+  }));
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-20 pt-[12vh] sm:px-6">
-      <h1 className="text-balance text-center text-3xl font-bold tracking-tight text-ink sm:text-[2.5rem] sm:leading-tight">
-        {HOME_COPY.heading}
-      </h1>
+      {user ? (
+        <HomeGreeting name={firstName(user.name)} recentTopic={recent[0]?.title ?? null} />
+      ) : (
+        <h1 className="text-balance text-center text-3xl font-bold tracking-tight text-ink sm:text-[2.5rem] sm:leading-tight">
+          {HOME_COPY.heading}
+        </h1>
+      )}
 
       <div className="mt-9">
         <HomeSearch trending={trending} />
@@ -35,27 +65,7 @@ export default async function HomePage() {
       {user && (
         <section className="mt-14">
           <h2 className="px-1 text-xs font-semibold text-faint">{HOME_COPY.recentTitle}</h2>
-          {recent.length === 0 ? (
-            <p className="mt-3 px-1 text-sm text-muted">{HOME_COPY.emptyRecent}</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-line">
-              {recent.map((project) => (
-                <li key={project.id}>
-                  <Link
-                    href={`/projects/${project.id}`}
-                    className="-mx-2 flex items-center gap-3 rounded-lg px-3 py-3.5 text-sm transition-colors hover:bg-sunken"
-                  >
-                    <ClockIcon className="size-4 shrink-0 text-faint" />
-                    <span className="min-w-0 flex-1 truncate font-medium text-ink">{project.title}</span>
-                    <span className="hidden w-24 shrink-0 text-right text-xs text-muted sm:block">
-                      {plural(project._count.savedPapers, "source")}
-                    </span>
-                    <span className="w-20 shrink-0 text-right text-xs text-faint">{relativeDay(project.updatedAt)}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+          <RecentTopics projects={recentTopics} limit={RECENT_LIMIT} empty={HOME_COPY.emptyRecent} />
         </section>
       )}
     </div>

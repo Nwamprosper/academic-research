@@ -1,11 +1,10 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { formatName } from "@/lib/format-name";
 import { OAUTH_PROVIDERS, type OAuthProviderId } from "@/lib/oauth-providers";
 
 const ENV_PREFIX: Record<OAuthProviderId, string> = {
   google: "AUTH_GOOGLE",
-  facebook: "AUTH_FACEBOOK",
-  twitter: "AUTH_TWITTER",
 };
 
 export function isProviderConfigured(id: OAuthProviderId) {
@@ -61,7 +60,7 @@ export async function linkOAuthAccount(identity: OAuthIdentity): Promise<LinkRes
 
   const user = await db.user.create({
     data: {
-      name: identity.name?.trim() || verifiedEmail?.split("@")[0] || "Researcher",
+      name: formatName(identity.name) || verifiedEmail?.split("@")[0] || "Researcher",
       email: verifiedEmail,
       image: identity.image,
       accounts: { create: { provider, providerAccountId } },

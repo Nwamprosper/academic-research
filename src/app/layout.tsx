@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Manrope, Source_Serif_4 } from "next/font/google";
 import { ThemeSync } from "@/components/theme-toggle";
-import { APP_NAME } from "@/lib/copy";
+import { APP_DESCRIPTION, APP_NAME } from "@/lib/copy";
 import { displayScript } from "@/lib/display";
 import "./globals.css";
 
@@ -12,7 +12,7 @@ const sourceSerif = Source_Serif_4({ subsets: ["latin"], variable: "--font-sourc
 
 export const metadata: Metadata = {
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
-  description: "Discover verified academic papers and organize your research in one workspace.",
+  description: APP_DESCRIPTION,
 };
 
 /** Runs before first paint: stored choice wins, otherwise follow the OS. */

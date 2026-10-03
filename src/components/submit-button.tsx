@@ -2,7 +2,9 @@
 
 import type { ReactNode } from "react";
 import { useFormStatus } from "react-dom";
-import { Button, Spinner, type ButtonSize, type ButtonVariant } from "./ui";
+import { LOADING_COPY } from "@/lib/copy/loading";
+import { Loader } from "./loader";
+import { Button, type ButtonSize, type ButtonVariant } from "./ui";
 
 export function SubmitButton({
   children,
@@ -19,15 +21,8 @@ export function SubmitButton({
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant={variant} size={size} disabled={pending} className={className}>
-      {pending ? (
-        <>
-          <Spinner className="size-3.5" />
-          {pendingText ?? "Working…"}
-        </>
-      ) : (
-        children
-      )}
+    <Button type="submit" variant={variant} size={size} disabled={pending} aria-busy={pending} className={className}>
+      {pending ? <Loader label={pendingText ?? LOADING_COPY.working} showLabel /> : children}
     </Button>
   );
 }

@@ -1,8 +1,6 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import Facebook from "next-auth/providers/facebook";
 import Google from "next-auth/providers/google";
-import Twitter from "next-auth/providers/twitter";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { db } from "@/lib/db";
@@ -21,16 +19,10 @@ export const LONG_SESSION_SECONDS = 30 * DAY_SECONDS;
 export const SHORT_SESSION_SECONDS = DAY_SECONDS;
 
 /** Providers without keys are left out, so a missing key can never break sign-in for everyone else. */
-const oauthProviders = [
-  ...(isProviderConfigured("google") ? [Google] : []),
-  ...(isProviderConfigured("facebook") ? [Facebook] : []),
-  ...(isProviderConfigured("twitter") ? [Twitter] : []),
-];
+const oauthProviders = [...(isProviderConfigured("google") ? [Google] : [])];
 
 function isEmailVerified(provider: string, profile: Record<string, unknown> | undefined) {
   if (provider === "google") return profile?.email_verified === true;
-  // Facebook only returns confirmed email addresses.
-  if (provider === "facebook") return true;
   return false;
 }
 

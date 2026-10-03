@@ -23,9 +23,11 @@ model User {
   projects    Project[]
   searches    Search[]
   resetTokens PasswordResetToken[]
+  generations Generation[]
+  usageEvents UsageEvent[]
 }
 
-/// Links an OAuth identity (google, facebook, twitter) to a user. Sessions stay JWT, so no tokens are stored.
+/// Links an OAuth identity (e.g. google) to a user. Sessions stay JWT, so no tokens are stored.
 model Account {
   id                String   @id @default(cuid())
   userId            String
@@ -60,12 +62,17 @@ model Project {
   /// Normalized topic (see `normalizeTopic`); one topic maps to one project per user.
   topicKey    String
   description String?
+  /// Set when pinned; pinned projects are listed first, most recently pinned on top.
+  pinnedAt    DateTime?
+  /// Set when hidden; hidden projects leave the main lists but keep their data.
+  hiddenAt    DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   savedPapers SavedPaper[]
   searches    Search[]
+  generations Generation[]
 
   @@index([userId])
   @@index([userId, topicKey])
@@ -94,6 +101,8 @@ model Paper {
 
   savedIn    SavedPaper[]
   searchHits SearchHit[]
+  document   Document?
+  citations  GenerationCitation[]
 
   @@index([doi])
   @@index([openalexId])
@@ -120,6 +129,9 @@ model Search {
   yearFrom       Int?
   yearTo         Int?
   openAccessOnly Boolean  @default(false)
+  /// Every applied filter (`SearchFilters` in `src/lib/academic/filters.ts`), including the year range and
+  /// open-access flag mirrored in the columns above. Null when the search ran without filters.
+  filters        Json?
   totalResults   Int?
   createdAt      DateTime @default(now())
 
@@ -141,4 +153,129 @@ model SearchHit {
 
   @@unique([searchId, paperId])
   @@index([searchId, rank])
+}
+
+/// One ingestion per paper (shared across users: OA text and abstracts are public).
+/// Re-ingesting (e.g. abstract -> pdf once an OA PDF appears) replaces the row's chunks.
+model Document {
+  id                String    @id @default(cuid())
+  paperId           String    @unique
+  /// "pdf" | "abstract"
+  source            String
+  /// "pending" | "ready" | "abstract_only" | "no_text" | "failed"
+  status            String    @default("pending")
+  /// FallbackReason from src/lib/rag/ingest.ts when full text was not used
+  fallbackReason    String?
+  pageCount         Int?
+  referencesRemoved Boolean   @default(false)
+  embeddingModel    String?
+  extractedAt       DateTime?
+  error             String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  paper  Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  chunks Chunk[]
+
+  @@index([status])
+}
+
+/// Vector size follows OPENAI_EMBEDDING_DIMENSIONS (default 1536); changing it needs a migration and re-embedding.
+model Chunk {
+  id         String                       @id @default(cuid())
+  documentId String
+  /// 0-based; rendered as `c{index}` in source ids like [P3:c12 p.5]
+  index      Int
+  page       Int?
+  pageEnd    Int?
+  section    String?
+  text       String
+  tokenCount Int
+  embedding  Unsupported("vector(1536)")?
+  createdAt  DateTime                     @default(now())
+
+  document  Document             @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  citations GenerationCitation[]
+
+  @@unique([documentId, index])
+}
+
+/// A saved AI output. Private to the user.
+model Generation {
+  id               String   @id @default(cuid())
+  userId           String
+  projectId        String
+  /// TaskKind from src/lib/ai/models.ts
+  task             String
+  /// "basic" | "detailed" | "academic" for summaries; null otherwise
+  format           String?
+  /// Q&A question, shown as the output's heading
+  question         String?
+  provider         String
+  model            String
+  promptVersion    String
+  /// outputCacheKey() from src/lib/ai/prompts; reuse summaries for same paper+format+model+version
+  cacheKey         String?
+  /// "pending" | "streaming" | "validating" | "complete" | "flagged" | "failed"
+  status           String   @default("pending")
+  /// Rendered markdown (author-year citations) or JSON string for structured outputs
+  content          String?
+  /// Raw model output with [P#:c# p.#] markers, kept for re-rendering and audits
+  rawContent       String?
+  references       Json?
+  inputPaperIds    String[]
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  cacheReadTokens  Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  costEstimateUsd  Decimal? @db.Decimal(10, 6)
+  /// CitationReport summary
+  validation       Json?
+  regenerated      Boolean  @default(false)
+  latencyMs        Int?
+  error            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  citations GenerationCitation[]
+
+  @@index([userId, createdAt])
+  @@index([projectId, createdAt])
+  @@index([cacheKey])
+}
+
+model GenerationCitation {
+  id           String  @id @default(cuid())
+  generationId String
+  paperId      String
+  chunkId      String?
+  page         Int?
+  /// The marker as written by the model, e.g. "P3:c12 p.5"
+  marker       String
+  valid        Boolean
+
+  generation Generation @relation(fields: [generationId], references: [id], onDelete: Cascade)
+  paper      Paper      @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  chunk      Chunk?     @relation(fields: [chunkId], references: [id], onDelete: SetNull)
+
+  @@index([generationId])
+}
+
+model UsageEvent {
+  id              String   @id @default(cuid())
+  userId          String
+  task            String
+  provider        String
+  model           String
+  inputTokens     Int      @default(0)
+  outputTokens    Int      @default(0)
+  cacheReadTokens Int      @default(0)
+  generationId    String?
+  createdAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

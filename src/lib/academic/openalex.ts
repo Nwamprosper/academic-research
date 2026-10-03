@@ -1,5 +1,7 @@
 import "server-only";
 import { normalizeDoi, paperKey } from "./doi";
+import { nigeriaStatesFor, studyLocationPlaces, type SearchFilters, type SortId } from "./filters";
+import { resolveNigeriaInstitutions } from "./regions";
 import { AcademicSearchError, type PaperDraft, type SearchInput, type SearchResult } from "./types";
 
 const OPENALEX_WORKS = "https://api.openalex.org/works";
@@ -55,11 +57,45 @@ function shortId(id: string) {
   return id.replace(/^https?:\/\/openalex\.org\//, "");
 }
 
-function buildFilter(input: SearchInput) {
+const SORT_PARAM: Record<SortId, string | null> = {
+  relevance: null,
+  newest: "publication_date:desc",
+  "most-cited": "cited_by_count:desc",
+};
+
+/**
+ * OpenAlex filter string. Values within one filter are OR-ed (`|`); different filters are AND-ed.
+ * Returns null when a sub-national selection matches no institutions, so nothing can match.
+ */
+export async function buildFilter(f: SearchFilters): Promise<string | null> {
   const parts: string[] = [];
-  if (input.openAccessOnly) parts.push("is_oa:true");
-  if (input.yearFrom) parts.push(`from_publication_date:${input.yearFrom}-01-01`);
-  if (input.yearTo) parts.push(`to_publication_date:${input.yearTo}-12-31`);
+  if (f.openAccessOnly) parts.push("is_oa:true");
+  if (f.yearFrom) parts.push(`from_publication_date:${f.yearFrom}-01-01`);
+  if (f.yearTo) parts.push(`to_publication_date:${f.yearTo}-12-31`);
+  if (f.continents.length) parts.push(`authorships.institutions.continent:${f.continents.join("|")}`);
+  if (f.countries.length) parts.push(`authorships.institutions.country_code:${f.countries.join("|")}`);
+
+  const states = nigeriaStatesFor(f);
+  if (states.length) {
+    let ids: string[];
+    try {
+      ({ ids } = await resolveNigeriaInstitutions(states));
+    } catch (error) {
+      throw new AcademicSearchError(`OpenAlex institutions could not be loaded: ${(error as Error).message}`);
+    }
+    if (ids.length === 0) return null;
+    parts.push(`authorships.institutions.lineage:${ids.join("|")}`);
+  }
+
+  const places = studyLocationPlaces(f.studyLocation);
+  if (places.length) {
+    const terms = places.map((p) => (p.includes(" ") ? `"${p}"` : p));
+    parts.push(`title_and_abstract.search:${terms.join("|")}`);
+  }
+  if (f.types.length) parts.push(`type:${f.types.join("|")}`);
+  if (f.languages.length) parts.push(`language:${f.languages.join("|")}`);
+  if (f.fields.length) parts.push(`primary_topic.field.id:${f.fields.map((id) => `fields/${id}`).join("|")}`);
+  if (f.minCitations && f.minCitations > 0) parts.push(`cited_by_count:>${f.minCitations - 1}`);
   return parts.join(",");
 }
 
@@ -107,8 +143,11 @@ export async function searchOpenAlex(input: SearchInput): Promise<SearchResult> 
     "per-page": String(input.perPage),
     select: SELECT_FIELDS,
   });
-  const filter = buildFilter(input);
+  const filter = await buildFilter(input.filters);
+  if (filter === null) return { drafts: [], totalResults: 0 };
   if (filter) params.set("filter", filter);
+  const sort = SORT_PARAM[input.filters.sort];
+  if (sort) params.set("sort", sort);
   if (process.env.OPENALEX_MAILTO) params.set("mailto", process.env.OPENALEX_MAILTO);
   if (process.env.OPENALEX_API_KEY) params.set("api_key", process.env.OPENALEX_API_KEY);
 

@@ -2,10 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { EmailDivider, RegisterForm, SocialButtons } from "@/components/auth-forms";
 import { AuthFooter, AuthHeading, AuthTabs } from "@/components/auth-layout";
+import { AUTH_COPY } from "@/lib/copy";
 import { providerAvailability } from "@/lib/oauth";
 import { getCurrentUser } from "@/lib/session";
 
-export const metadata = { title: "Create your account" };
+export const metadata = { title: AUTH_COPY.registerTitle };
 
 export default async function RegisterPage() {
   if (await getCurrentUser()) redirect("/");
@@ -14,7 +15,7 @@ export default async function RegisterPage() {
     <>
       <AuthTabs active="register" />
       <div className="mt-6">
-        <AuthHeading title="Create your account" subtitle="Start your first research project in a minute." />
+        <AuthHeading title={AUTH_COPY.registerTitle} subtitle={AUTH_COPY.registerSubtitle} />
       </div>
       <div className="mt-6">
         <SocialButtons available={providerAvailability()} />
@@ -22,8 +23,8 @@ export default async function RegisterPage() {
       <EmailDivider />
       <RegisterForm />
       <AuthFooter>
-        Already have an account?{" "}
-        <Link href="/login" className="font-semibold text-accent-ink hover:underline">Sign in</Link>
+        {AUTH_COPY.haveAccount}{" "}
+        <Link href="/login" className="font-semibold text-accent-ink hover:underline">{AUTH_COPY.signIn}</Link>
       </AuthFooter>
     </>
   );

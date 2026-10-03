@@ -6,19 +6,13 @@ import { useState, type MouseEvent, type ReactNode } from "react";
 import { DisplayMenu } from "./display-menu";
 import { HomeIcon, MenuIcon, PanelLeftIcon, PlusIcon, XIcon } from "./icons";
 import { Logo } from "./logo";
+import { ProjectMenuProvider } from "./project-menu";
+import { SidebarProjects, type SidebarProject } from "./sidebar-projects";
 import { ThemeToggle } from "./theme-toggle";
 import { cx } from "./ui";
 import { UserMenu, type MenuUser } from "./user-menu";
 
-export type SidebarProject = { id: string; title: string };
-
-const DOT_COLORS = ["bg-indigo-400", "bg-emerald-400", "bg-amber-400", "bg-rose-400", "bg-sky-400", "bg-violet-400"];
-
-function dotColor(id: string) {
-  let hash = 0;
-  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return DOT_COLORS[hash % DOT_COLORS.length];
-}
+export type { SidebarProject };
 
 function persistCollapsed(collapsed: boolean) {
   document.cookie = `sidebar=${collapsed ? "collapsed" : "open"}; path=/; max-age=31536000; samesite=lax`;
@@ -57,6 +51,7 @@ export function AppShell({
     );
 
   return (
+    <ProjectMenuProvider>
     <div className="flex min-h-dvh">
       {mobileOpen && (
         <div className="fixed inset-0 z-40 bg-overlay md:hidden" onClick={() => setMobileOpen(false)} aria-hidden="true" />
@@ -107,23 +102,7 @@ export function AppShell({
             <>
               <p className="mb-1 mt-6 px-2.5 text-xs font-semibold text-faint">Projects</p>
               <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-4">
-                {projects.length === 0 ? (
-                  <p className="px-2.5 py-1.5 text-xs leading-relaxed text-faint">Topics you search are saved here.</p>
-                ) : (
-                  <ul className="space-y-0.5">
-                    {projects.map((project) => {
-                      const active = pathname.startsWith(`/projects/${project.id}`);
-                      return (
-                        <li key={project.id}>
-                          <Link href={`/projects/${project.id}`} className={navItem(active)} title={project.title}>
-                            <span className={cx("size-2 shrink-0 rounded-full", dotColor(project.id))} />
-                            <span className="truncate">{project.title}</span>
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
+                <SidebarProjects projects={projects} pathname={pathname} />
               </div>
             </>
           )}
@@ -164,5 +143,6 @@ export function AppShell({
         <main className="flex-1">{children}</main>
       </div>
     </div>
+    </ProjectMenuProvider>
   );
 }

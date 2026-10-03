@@ -1,21 +1,19 @@
 import Link from "next/link";
 import { ForgotPasswordForm } from "@/components/auth-forms";
 import { AuthFooter, AuthHeading } from "@/components/auth-layout";
+import { AUTH_COPY } from "@/lib/copy";
 
-export const metadata = { title: "Reset password" };
+export const metadata = { title: AUTH_COPY.forgotTitle };
 
 export default function ForgotPasswordPage() {
   return (
     <>
-      <AuthHeading
-        title="Reset your password"
-        subtitle="Enter your account email and we'll send a link that's valid for one hour."
-      />
+      <AuthHeading title={AUTH_COPY.forgotTitle} subtitle={AUTH_COPY.forgotSubtitle} />
       <div className="mt-8">
         <ForgotPasswordForm />
       </div>
       <AuthFooter>
-        <Link href="/login" className="font-semibold text-accent-ink hover:underline">Back to sign in</Link>
+        <Link href="/login" className="font-semibold text-accent-ink hover:underline">{AUTH_COPY.backToSignIn}</Link>
       </AuthFooter>
     </>
   );

@@ -3,29 +3,49 @@
 import Link from "next/link";
 import { useState } from "react";
 import { PICKS_COPY } from "@/lib/copy";
+import { LOADING_COPY } from "@/lib/copy/loading";
 import { CheckIcon, ExternalIcon, PlusIcon } from "./icons";
+import { Loader } from "./loader";
 import { AccessBadge } from "./paper-meta";
 import { cx } from "./ui";
 import type { PaperItem } from "./project-workspace";
 
 const PREVIEW_CHARS = 260;
 
-export function PickButton({ picked, onClick, label }: { picked: boolean; onClick: () => void; label: string }) {
+export function PickButton({
+  picked,
+  saving = false,
+  onClick,
+  label,
+}: {
+  picked: boolean;
+  saving?: boolean;
+  onClick: () => void;
+  label: string;
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={saving}
+      aria-busy={saving}
       aria-pressed={picked}
       aria-label={`${picked ? PICKS_COPY.remove : PICKS_COPY.add}: ${label}`}
       title={picked ? PICKS_COPY.remove : PICKS_COPY.add}
       className={cx(
-        "grid size-9 shrink-0 place-items-center rounded-full transition-all active:scale-90",
+        "grid size-9 shrink-0 place-items-center rounded-full transition-all active:scale-90 disabled:cursor-wait",
         picked
           ? "bg-accent text-white shadow-sm hover:bg-accent-hover"
           : "border border-line-strong bg-surface text-muted hover:border-accent hover:text-accent",
       )}
     >
-      {picked ? <CheckIcon className="size-4" strokeWidth={2.4} /> : <PlusIcon className="size-4" strokeWidth={2.2} />}
+      {saving ? (
+        <Loader label={picked ? LOADING_COPY.addingPaper : LOADING_COPY.removingPaper} className="text-[0.8125rem]" />
+      ) : picked ? (
+        <CheckIcon className="size-4" strokeWidth={2.4} />
+      ) : (
+        <PlusIcon className="size-4" strokeWidth={2.2} />
+      )}
     </button>
   );
 }
@@ -34,11 +54,13 @@ export function PaperCard({
   paper,
   href,
   picked,
+  saving,
   onTogglePick,
 }: {
   paper: PaperItem;
   href: string;
   picked: boolean;
+  saving?: boolean;
   onTogglePick: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -82,12 +104,12 @@ export function PaperCard({
             )}
           </div>
         ) : (
-          <p className="mt-3 text-sm italic text-faint">No abstract from the source.</p>
+          <p className="mt-3 text-sm italic text-faint">The source did not provide an abstract.</p>
         )}
       </div>
 
       <div className="pt-0.5">
-        <PickButton picked={picked} onClick={onTogglePick} label={paper.title} />
+        <PickButton picked={picked} saving={saving} onClick={onTogglePick} label={paper.title} />
       </div>
     </article>
   );

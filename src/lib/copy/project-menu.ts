@@ -1,0 +1,27 @@
+/** Project context menu wording (sidebar and recent topics). Formal British English. */
+export const PROJECT_MENU_COPY = {
+  label: (title: string) => `Options for ${title}`,
+  moreOptions: "More options",
+  pin: "Pin",
+  unpin: "Unpin",
+  hide: "Hide",
+  unhide: "Unhide",
+  delete: "Delete",
+  pinned: "Pinned",
+  hiddenTitle: "Hidden",
+  hiddenToggle: (count: number) => `Hidden (${count})`,
+  deleteTitle: "Delete this project?",
+  deleteBody: "Its searches, selected papers and drafts will be permanently removed.",
+  deleteConfirm: "Delete",
+  deleting: "Deleting…",
+  cancel: "Cancel",
+  toast: {
+    pinned: "Project pinned.",
+    unpinned: "Project unpinned.",
+    hidden: "Project hidden.",
+    unhidden: "Project restored to the list.",
+    deleted: "Project deleted.",
+    failed: "The change could not be saved. Please try again.",
+    deleteFailed: "The project could not be deleted. Please try again.",
+  },
+} as const;

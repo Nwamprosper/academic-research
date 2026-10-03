@@ -1,3 +1,5 @@
+import type { SearchFilters } from "./filters";
+
 export type PaperSource = "openalex" | "semantic_scholar" | "unpaywall";
 
 export type PaperAuthor = {
@@ -25,9 +27,7 @@ export type PaperDraft = {
 
 export type SearchInput = {
   query: string;
-  yearFrom: number | null;
-  yearTo: number | null;
-  openAccessOnly: boolean;
+  filters: SearchFilters;
   perPage: number;
 };
 

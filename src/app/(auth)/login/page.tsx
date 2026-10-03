@@ -3,16 +3,11 @@ import { redirect } from "next/navigation";
 import { EmailDivider, LoginForm, SocialButtons } from "@/components/auth-forms";
 import { AuthFooter, AuthHeading, AuthTabs } from "@/components/auth-layout";
 import { FormMessage } from "@/components/ui";
+import { AUTH_COPY } from "@/lib/copy";
 import { providerAvailability } from "@/lib/oauth";
 import { getCurrentUser } from "@/lib/session";
 
-export const metadata = { title: "Sign in" };
-
-const OAUTH_ERRORS: Record<string, string> = {
-  OAuthAccountNotLinked: "That email already has an account. Sign in with email and password instead.",
-  AccessDenied: "Sign-in was cancelled or not allowed.",
-  Configuration: "That sign-in option isn't set up correctly yet. Use email for now.",
-};
+export const metadata = { title: AUTH_COPY.signIn };
 
 export default async function LoginPage({
   searchParams,
@@ -21,13 +16,13 @@ export default async function LoginPage({
 }) {
   if (await getCurrentUser()) redirect("/");
   const { callbackUrl, reset, error } = await searchParams;
-  const oauthError = error ? (OAUTH_ERRORS[error] ?? "Something went wrong signing in. Try again.") : undefined;
+  const oauthError = error ? (AUTH_COPY.oauthErrors[error] ?? AUTH_COPY.oauthFallback) : undefined;
 
   return (
     <>
       <AuthTabs active="login" />
       <div className="mt-6">
-        <AuthHeading title="Welcome back" subtitle="Sign in to pick up where you left off." />
+        <AuthHeading title={AUTH_COPY.loginTitle} subtitle={AUTH_COPY.loginSubtitle} />
       </div>
       {oauthError && (
         <div className="mt-5">
@@ -40,11 +35,11 @@ export default async function LoginPage({
       <EmailDivider />
       <LoginForm
         callbackUrl={callbackUrl}
-        notice={reset ? "Your password was updated. Sign in with the new password." : undefined}
+        notice={reset ? AUTH_COPY.passwordUpdated : undefined}
       />
       <AuthFooter>
-        New here?{" "}
-        <Link href="/register" className="font-semibold text-accent-ink hover:underline">Create an account</Link>
+        {AUTH_COPY.newHere}{" "}
+        <Link href="/register" className="font-semibold text-accent-ink hover:underline">{AUTH_COPY.createAccount}</Link>
       </AuthFooter>
     </>
   );

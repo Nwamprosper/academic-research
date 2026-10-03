@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { FormPending } from "@/components/form-pending";
 import { ArrowLeftIcon, CheckIcon, PlusIcon } from "@/components/icons";
 import { AccessBadge, formatAuthors, PaperLinkButtons, sourceLabel } from "@/components/paper-meta";
 import { SubmitButton } from "@/components/submit-button";
 import { cx, Textarea } from "@/components/ui";
 import { savePaperAction, unsavePaperAction, updateNotesAction } from "@/lib/actions/papers";
+import { LOADING_COPY } from "@/lib/copy/loading";
 import { db } from "@/lib/db";
 import { getCurrentUser, requireUser, visiblePaperWhere } from "@/lib/session";
 
@@ -115,7 +117,12 @@ export default async function PaperPage({ params, searchParams }: Props) {
                             : "border border-line-strong bg-surface text-muted hover:border-accent hover:text-accent",
                         )}
                       >
-                        {saved ? <CheckIcon className="size-3.5" strokeWidth={2.4} /> : <PlusIcon className="size-3.5" strokeWidth={2.2} />}
+                        <FormPending
+                          label={saved ? LOADING_COPY.removingFromProject : LOADING_COPY.addingToProject}
+                          className="text-xs"
+                        >
+                          {saved ? <CheckIcon className="size-3.5" strokeWidth={2.4} /> : <PlusIcon className="size-3.5" strokeWidth={2.2} />}
+                        </FormPending>
                       </button>
                     </form>
                   </div>
