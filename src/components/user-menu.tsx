@@ -1,15 +1,36 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { logoutAction } from "@/lib/actions/auth";
-import { LogOutIcon, UserIcon } from "./icons";
+import { PLANS_HREF } from "@/lib/billing/links";
+import { WALLET_EVENT, type WalletSummary } from "@/lib/billing/types";
+import { ACCOUNT_MENU_COPY } from "@/lib/copy/plans";
+import { CoinIcon, LogOutIcon, UserIcon } from "./icons";
+import { PlanBadge } from "./plan-badge";
 import { buttonClass } from "./ui";
 import { useDismiss } from "./use-dismiss";
 
-export type MenuUser = { image: string | null } | null;
+export type MenuUser = { image: string | null; name: string | null; plan: string } | null;
 
 export function UserMenu({ user }: { user: MenuUser }) {
   const { open, setOpen, ref } = useDismiss();
+  const [plan, setPlan] = useState(user?.plan ?? "free");
+  const [prevUserPlan, setPrevUserPlan] = useState(user?.plan);
+
+  // A plan switch reloads the layout with the new plan; wallet updates carry it too.
+  if (user?.plan !== prevUserPlan) {
+    setPrevUserPlan(user?.plan);
+    if (user?.plan) setPlan(user.plan);
+  }
+  useEffect(() => {
+    const onUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<WalletSummary | undefined>).detail;
+      if (detail?.plan) setPlan(detail.plan);
+    };
+    window.addEventListener(WALLET_EVENT, onUpdate);
+    return () => window.removeEventListener(WALLET_EVENT, onUpdate);
+  }, []);
 
   if (!user) {
     return (
@@ -30,30 +51,38 @@ export function UserMenu({ user }: { user: MenuUser }) {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="Account menu"
-        className="grid size-9 place-items-center overflow-hidden rounded-full bg-accent-soft text-accent-ink ring-1 ring-line transition hover:ring-line-strong"
+        aria-label={ACCOUNT_MENU_COPY.label(plan)}
+        className="flex w-full items-center gap-2.5 rounded-xl p-1 pr-2 text-left transition-colors hover:bg-sunken"
       >
-        {user.image ? (
-          // eslint-disable-next-line @next/next/no-img-element -- provider avatars come from arbitrary hosts
-          <img src={user.image} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
-        ) : (
-          <UserIcon className="size-4.5" />
-        )}
+        <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-accent-soft text-accent-ink ring-1 ring-line">
+          {user.image ? (
+            // eslint-disable-next-line @next/next/no-img-element -- provider avatars come from arbitrary hosts
+            <img src={user.image} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
+          ) : (
+            <UserIcon className="size-4.5" />
+          )}
+        </span>
+        {user.name && <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{user.name}</span>}
+        <PlanBadge plan={plan} className={user.name ? undefined : "ml-auto"} />
       </button>
 
       {open && (
         <div
           role="menu"
-          className="animate-fade-up absolute bottom-full left-0 z-50 mb-2 w-48 rounded-xl border border-line bg-surface p-1.5 shadow-pop"
+          className="animate-fade-up absolute bottom-full left-0 z-50 mb-2 w-52 rounded-xl border border-line bg-surface p-1.5 shadow-pop"
         >
           <Link href="/account" role="menuitem" className={item} onClick={() => setOpen(false)}>
             <UserIcon className="size-4 text-muted" />
-            Account
+            {ACCOUNT_MENU_COPY.account}
+          </Link>
+          <Link href={PLANS_HREF} role="menuitem" className={item} onClick={() => setOpen(false)}>
+            <CoinIcon className="size-4" />
+            {ACCOUNT_MENU_COPY.plans}
           </Link>
           <form action={logoutAction}>
             <button type="submit" role="menuitem" className={item}>
               <LogOutIcon className="size-4 text-muted" />
-              Sign out
+              {ACCOUNT_MENU_COPY.signOut}
             </button>
           </form>
         </div>

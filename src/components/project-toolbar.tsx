@@ -35,24 +35,24 @@ function filtersForm(filters: SearchFilters) {
   return data;
 }
 
-/** Chips above the results; removing one re-runs the topic without that filter. */
-export function ProjectActiveFilters({ projectId, filters }: { projectId: string; filters: SearchFilters }) {
+/**
+ * Sticky toolbar above the results: "Filters" and the active filter chips. Applying filters or removing a
+ * chip re-runs the topic as a new search (the earlier one stays in the history).
+ */
+export function ResultsToolbar({ projectId, filters }: { projectId: string; filters: SearchFilters }) {
   const [state, action] = useActionState(refineSearchAction.bind(null, projectId), initialFormState);
   const [pending, startTransition] = useTransition();
   const run = (next: SearchFilters) => startTransition(() => action(filtersForm(next)));
 
-  if (!hasFilters(filters)) return null;
   return (
-    <div className="space-y-2">
-      <ActiveFilterChips filters={filters} onRemove={run} onClear={() => run(EMPTY_FILTERS)} pending={pending} />
-      <FormMessage error={state.error} />
+    <div className="sticky top-16 z-10 -mx-2 mb-3 space-y-2 bg-canvas/90 px-2 py-2 backdrop-blur">
+      <div className="flex flex-wrap items-center gap-2">
+        <FiltersDropdown value={filters} action={action} error={state.error} align="left" />
+        {hasFilters(filters) && <ActiveFilterChips filters={filters} onRemove={run} onClear={() => run(EMPTY_FILTERS)} pending={pending} />}
+      </div>
+      {pending || !state.error ? null : <FormMessage error={state.error} />}
     </div>
   );
-}
-
-function ProjectFilters({ projectId, filters }: { projectId: string; filters: SearchFilters }) {
-  const [state, action] = useActionState(refineSearchAction.bind(null, projectId), initialFormState);
-  return <FiltersDropdown value={filters} action={action} error={state.error} />;
 }
 
 function ProjectMenu({
@@ -157,18 +157,18 @@ export function ProjectToolbar({
   title,
   history,
   currentSearchId,
-  filters,
+  children,
 }: {
   projectId: string;
   title: string;
   history: HistoryEntry[];
   currentSearchId: string | null;
-  /** Filters of the search on screen; null when the project has no search yet. */
-  filters: SearchFilters | null;
+  /** Shown before the menu (the work type). */
+  children?: React.ReactNode;
 }) {
   return (
     <div className="flex items-center gap-1">
-      {filters && <ProjectFilters projectId={projectId} filters={filters} />}
+      {children}
       <ProjectMenu projectId={projectId} title={title} history={history} currentSearchId={currentSearchId} />
     </div>
   );

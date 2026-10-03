@@ -10,10 +10,25 @@ export const getCurrentUser = cache(async () => {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return null;
-  return db.user.findUnique({
+  const row = await db.user.findUnique({
     where: { id: userId },
-    select: { id: true, email: true, name: true, image: true, plan: true, createdAt: true },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      image: true,
+      plan: true,
+      planStatus: true,
+      emailVerified: true,
+      createdAt: true,
+      passwordHash: true,
+    },
   });
+  if (!row) return null;
+  const { passwordHash, ...user } = row;
+  // The password was removed (e.g. a Google sign-in proved the address belongs to someone else).
+  if (session.authMethod === "credentials" && !passwordHash) return null;
+  return user;
 });
 
 export async function requireUser() {

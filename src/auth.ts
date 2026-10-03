@@ -62,6 +62,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return result.ok ? true : `/login?error=${result.error}`;
     },
     async jwt({ token, user, account }) {
+      // How this session began; a password session ends if the account's password is later removed.
+      if (account) token.method = account.type === "credentials" ? "credentials" : account.provider;
       if (account && account.type !== "credentials") {
         // token.sub must be our user id, not the provider's.
         const userId = await userIdForAccount(account.provider, account.providerAccountId);
@@ -79,6 +81,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
     session({ session, token }) {
       if (token.sub) session.user.id = token.sub;
+      if (typeof token.method === "string") session.authMethod = token.method;
       return session;
     },
   },

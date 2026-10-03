@@ -1,14 +1,28 @@
 import { redirect } from "next/navigation";
 import type { Paper } from "@/generated/prisma/client";
-import { filtersSummary, hasFilters, storedSearchFilters } from "@/lib/academic/filters";
+import { filtersSummary, storedSearchFilters } from "@/lib/academic/filters";
+import { nextStepActions, toNextStepPricing } from "@/lib/billing/actions";
+import { getPlanConfig } from "@/lib/billing/config";
+import { previewActions } from "@/lib/billing/gate";
+import { uploadState } from "@/lib/billing/locks";
+import { briefExtractionAvailable } from "@/lib/brief/extract";
+import { normaliseBrief, storedBrief } from "@/lib/brief/schema";
 import { OUTPUT_COPY, PROJECT_COPY } from "@/lib/copy";
 import { db } from "@/lib/db";
 import { relativeDay } from "@/lib/format";
-import { outputKindOf } from "@/lib/generation/types";
+import { expireStaleGenerations } from "@/lib/generation/stale";
+import { HIDDEN_TASKS, outputKindOf } from "@/lib/generation/types";
+import { isGuidedWorkType, normaliseWorkType } from "@/lib/work-types";
+import { GuidedProject } from "./guided-project";
+import type { ProjectPanelData } from "./next-step-bar";
+import { WorkTypeSelect } from "./work-type-select";
 import { requireUser } from "@/lib/session";
+import { storageMode } from "@/lib/uploads/blob";
+import { isUploadKind } from "@/lib/uploads/kinds";
+import { listProjectFiles, storageSummary } from "@/lib/uploads/service";
 import { formatAuthors } from "./paper-meta";
 import type { OutputItem } from "./project-outputs";
-import { ProjectActiveFilters, ProjectToolbar, type HistoryEntry } from "./project-toolbar";
+import { ProjectToolbar, type HistoryEntry } from "./project-toolbar";
 import { ProjectWorkspace, type PaperItem, type PickItem } from "./project-workspace";
 
 function toPaperItem(paper: Paper): PaperItem {
@@ -28,9 +42,15 @@ function toPickItem(paper: Paper): PickItem {
   return { id: paper.id, title: paper.title, authors: formatAuthors(paper.authors, 2), year: paper.year };
 }
 
+async function loadFilesSection(userId: string, projectId: string) {
+  const [initialFiles, initialStorage] = await Promise.all([listProjectFiles(userId, projectId), storageSummary(userId)]);
+  return { mode: storageMode(), initialFiles, initialStorage };
+}
+
 /** Shared by the project page (latest search) and the stored-search page (a specific one). */
 export async function ProjectView({ projectId, searchId }: { projectId: string; searchId?: string }) {
   const user = await requireUser();
+  await expireStaleGenerations(new Date(), { projectId, userId: user.id });
   const project = await db.project.findFirst({
     where: { id: projectId, userId: user.id },
     include: {
@@ -42,7 +62,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
       },
       savedPapers: { orderBy: { createdAt: "desc" }, include: { paper: true } },
       generations: {
-        where: { userId: user.id },
+        where: { userId: user.id, task: { notIn: HIDDEN_TASKS } },
         orderBy: { createdAt: "desc" },
         take: 30,
         select: { id: true, task: true, format: true, question: true, status: true, createdAt: true },
@@ -50,6 +70,12 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     },
   });
   if (!project) redirect("/");
+  const plan = await getPlanConfig(user.plan);
+  const prices = await previewActions(user.id, [...nextStepActions(plan), "brief"]);
+  const pricing = toNextStepPricing(plan, prices);
+  const brief = storedBrief(project);
+  const uploadKinds = plan.uploadKinds.filter(isUploadKind);
+  const filesSection = uploadState(plan) === "open" ? await loadFilesSection(user.id, project.id) : null;
   const { searches, savedPapers: saved, generations } = project;
   const outputs: OutputItem[] = generations.map((g) => {
     const kind = outputKindOf(g.task);
@@ -61,6 +87,44 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
       status: g.status,
     };
   });
+
+  const workType = normaliseWorkType(project.projectType);
+  const panelData: ProjectPanelData = {
+    brief: { initial: brief, raw: project.briefRaw, price: prices.brief, analysisAvailable: briefExtractionAvailable() },
+    uploads: {
+      state: uploadState(plan),
+      config: filesSection
+        ? { ...filesSection, kinds: uploadKinds, maxFileBytes: plan.maxFileBytes, maxImageBytes: plan.maxImageBytes }
+        : null,
+    },
+  };
+  const history: HistoryEntry[] = searches.map((s) => ({
+    id: s.id,
+    label: `${relativeDay(s.createdAt)}, ${s.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`,
+    filters: filtersSummary(storedSearchFilters(s)),
+  }));
+  const workTypeControl = <WorkTypeSelect key={workType} projectId={project.id} value={workType} />;
+
+  if (isGuidedWorkType(workType)) {
+    return (
+      <div className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:px-6 lg:px-10">
+        <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <h1 className="min-w-0 max-w-3xl text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">{project.title}</h1>
+          <ProjectToolbar projectId={project.id} title={project.title} history={[]} currentSearchId={null}>
+            {workTypeControl}
+          </ProjectToolbar>
+        </header>
+        <GuidedProject
+          projectId={project.id}
+          workType={workType}
+          pricing={pricing}
+          data={panelData}
+          prefill={!brief && project.briefJson ? normaliseBrief(project.briefJson) : null}
+          outputs={outputs}
+        />
+      </div>
+    );
+  }
 
   const currentId = searchId ?? searches[0]?.id;
   if (searchId && !searches.some((s) => s.id === searchId)) redirect(`/projects/${project.id}`);
@@ -75,11 +139,6 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
 
   const papers = search?.hits.map((hit) => toPaperItem(hit.paper)) ?? [];
   const openAccess = papers.filter((p) => p.isOpenAccess).length;
-  const history: HistoryEntry[] = searches.map((s) => ({
-    id: s.id,
-    label: `${relativeDay(s.createdAt)}, ${s.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`,
-    filters: filtersSummary(storedSearchFilters(s)),
-  }));
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:px-6 lg:px-10">
@@ -106,15 +165,10 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
           title={project.title}
           history={history}
           currentSearchId={search?.id ?? null}
-          filters={filters}
-        />
+        >
+          {workTypeControl}
+        </ProjectToolbar>
       </header>
-
-      {search && filters && hasFilters(filters) && (
-        <div className="mt-4">
-          <ProjectActiveFilters key={search.id} projectId={project.id} filters={filters} />
-        </div>
-      )}
 
       <ProjectWorkspace
         key={search?.id ?? "none"}
@@ -122,8 +176,10 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
         papers={papers}
         initialPicks={saved.map((s) => toPickItem(s.paper))}
         outputs={outputs}
+        pricing={pricing}
         state={!search ? "no-search" : papers.length === 0 ? "no-results" : "results"}
-        filtered={Boolean(filters && hasFilters(filters))}
+        filters={filters}
+        panelData={panelData}
       />
     </div>
   );

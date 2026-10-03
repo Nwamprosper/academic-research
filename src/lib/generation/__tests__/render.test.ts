@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { validateCitations } from "@/lib/ai/citations";
 import { AIConfigError, AIOutputError, AIProviderError } from "@/lib/ai/errors";
 import { OUTPUT_COPY } from "@/lib/copy";
@@ -72,7 +72,7 @@ describe("references and plain text", () => {
     expect(refs.find((r) => r.paperId === "pb")).toMatchObject({ inText: "Okafor and Eze, 2019", cited: false, basis: "abstract" });
 
     const plain = toPlainText("## Heading\n\n[[paper:pa]]\n\nA finding [[cite:pa@4|!1]].", refs, "References");
-    expect(plain).toContain(`A finding (Smith, 2021, p. 4) ${UNSUPPORTED_FLAG}.`);
+    expect(plain).toContain(`A finding (Smith, 2021) ${UNSUPPORTED_FLAG}.`);
     expect(plain).not.toContain("[[paper:");
     expect(plain).toContain("References\n\nSmith, J. (2021) Study pa.");
     expect(plain).not.toContain("Okafor, C.");
@@ -131,7 +131,15 @@ describe("config and errors", () => {
   });
 
   it("reports the first missing key without network calls", () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    expect(missingConfig("lit-review")).toMatchObject({ envVar: "ANTHROPIC_API_KEY" });
     expect(missingConfig("lit-review")).toBeInstanceOf(AIConfigError);
+  });
+
+  it("needs only the Anthropic key for drafting (embeddings are optional)", () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "set");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    for (const task of ["paper-summary-basic", "qa", "lit-review", "it-report"] as const) expect(missingConfig(task)).toBeNull();
   });
 
   it("never exposes provider details", () => {

@@ -65,7 +65,7 @@ export function useDictation({
   value: string;
   onChange: (next: string) => void;
   maxLength?: number;
-  inputRef?: RefObject<HTMLInputElement | null>;
+  inputRef?: RefObject<HTMLInputElement | HTMLTextAreaElement | null>;
 }) {
   /** null until hydrated, then whether the browser offers speech recognition. */
   const supported = useSyncExternalStore(noopSubscribe, () => recognitionConstructor() !== null, () => null);

@@ -1,27 +1,58 @@
 /** Client-safe types and constants shared by the generation routes, actions and output UI. */
+import type { ReasonCode, WalletSummary } from "@/lib/billing/types";
 
-export type OutputKind = "lit-review" | "background" | "summary" | "qa";
+export type OutputKind = "lit-review" | "background" | "summary" | "qa" | "it-report" | "presentation";
 export type SummaryFormat = "basic" | "detailed" | "academic";
 
 export const SUMMARY_FORMATS: SummaryFormat[] = ["basic", "detailed", "academic"];
 
-/** Minimum selected papers per output kind. */
-export const MIN_PAPERS: Record<OutputKind, number> = {
+/** Minimum sources per output kind: selected papers plus the project's ready uploaded files. */
+export const MIN_SOURCES: Record<OutputKind, number> = {
   "lit-review": 3,
   background: 1,
   summary: 1,
   qa: 1,
+  /** Built from the brief and uploads; papers are optional background. */
+  "it-report": 0,
+  /** Checked separately: at least one ready uploaded file. */
+  presentation: 0,
 };
+
+/** Whether `papers` selected papers plus `files` ready uploads meet the minimum for `kind`. */
+export function hasEnoughSources(kind: OutputKind, papers: number, files: number): boolean {
+  return papers + files >= MIN_SOURCES[kind];
+}
 
 /** Keeps ingestion and prompt size bounded; users are asked to narrow larger selections. */
 export const MAX_PAPERS = 20;
 
 export const MAX_QUESTION_LENGTH = 1000;
 
+/** Optional per-request instructions for a literature review or background. */
+export const MAX_INSTRUCTIONS_LENGTH = 1000;
+
+/**
+ * Generation rows that are never listed or opened as outputs: coin reservations for the project brief
+ * ("extract-fields") and chapter rewrites ("edit"), which live under their parent output.
+ */
+export const HIDDEN_TASKS = ["extract-fields", "edit"];
+
+/** Output kinds stored as a slide deck (JSON) rather than Markdown. */
+export const DECK_KINDS: ReadonlySet<OutputKind> = new Set<OutputKind>(["presentation"]);
+
+/** Output kinds that need a confirmed project brief. */
+export const BRIEF_REQUIRED: ReadonlySet<OutputKind> = new Set<OutputKind>(["it-report"]);
+
+/** Output kinds whose "## Chapter" sections can be rewritten one at a time. */
+export const CHAPTER_KINDS: ReadonlySet<OutputKind> = new Set<OutputKind>(["it-report"]);
+
+/** Optional per-request instructions for one chapter rewrite. */
+export const MAX_REWRITE_INSTRUCTIONS_LENGTH = 1000;
+
 /** Output kind of a stored `Generation.task`. */
 export function outputKindOf(task: string): OutputKind {
   if (task.startsWith("paper-summary-")) return "summary";
-  if (task === "lit-review" || task === "background") return task;
+  if (task === "lit-review" || task === "background" || task === "it-report" || task === "presentation") return task;
   return "qa";
 }
 
@@ -39,12 +70,27 @@ export type StreamEvent =
   | { type: "delta"; text: string }
   /** The draft is being rewritten (citation check asked for one regeneration). */
   | { type: "reset" }
-  | { type: "done"; id: string; status: GenerationStatus }
-  | { type: "error"; message: string };
+  /** `wallet` is the user's coins after the output was charged. */
+  | { type: "done"; id: string; status: GenerationStatus; wallet?: WalletSummary }
+  /** `reason` is set when the plan or coins did not allow the request. */
+  | { type: "error"; message: string; reason?: ReasonCode };
 
-export type SourceBasis = "pdf" | "abstract" | "none";
+/** "upload": a file the user uploaded into the project. */
+export type SourceBasis = "pdf" | "abstract" | "upload" | "none";
 
-/** One entry of the reference list, built only from stored Paper metadata. */
+/** Reference key of an uploaded file (`StoredReference.paperId` and cite tokens use it). */
+export function fileRefKey(fileId: string): string {
+  return `file:${fileId}`;
+}
+
+export function fileIdOfRef(key: string): string | null {
+  return key.startsWith("file:") ? key.slice(5) : null;
+}
+
+/**
+ * One entry of the reference list, built only from stored Paper metadata. Uploaded files are listed as
+ * "Unpublished document: <file name>" with `paperId = file:<projectFileId>` and `basis = "upload"`.
+ */
 export type StoredReference = {
   paperId: string;
   inText: string;
@@ -56,6 +102,12 @@ export type StoredReference = {
   basis: SourceBasis;
   cited: boolean;
 };
+
+/**
+ * Order of the sources offered to the writer (P1 = `paperIds[0]`, F1 = `fileIds[0]`), stored with the output
+ * so a chapter rewrite can rebuild the same source numbering even after picks or files change.
+ */
+export type SourceOrder = { paperIds: string[]; fileIds: string[] };
 
 export type StoredValidation = {
   ok: boolean;

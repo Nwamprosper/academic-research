@@ -1,7 +1,11 @@
 import { cookies } from "next/headers";
 import { auth } from "@/auth";
 import { AppShell } from "@/components/app-shell";
+import { getAllPlans } from "@/lib/billing/config";
+import { getWalletSummary } from "@/lib/billing/gate";
+import { upgradePlanCards } from "@/lib/billing/plan-features";
 import { db } from "@/lib/db";
+import { formatName } from "@/lib/format-name";
 import { getCurrentUser } from "@/lib/session";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -9,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const userId = session?.user?.id;
   // Projects are filtered by the session's user id, so they can load alongside the user lookup.
   const select = { id: true, title: true, pinnedAt: true, hiddenAt: true, updatedAt: true } as const;
-  const [user, projects, hiddenProjects, cookieStore] = await Promise.all([
+  const [user, projects, hiddenProjects, cookieStore, wallet, plans] = await Promise.all([
     getCurrentUser(),
     userId
       ? db.project.findMany({
@@ -23,13 +27,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       ? db.project.findMany({ where: { userId, hiddenAt: { not: null } }, orderBy: { hiddenAt: "desc" }, take: 50, select })
       : [],
     cookies(),
+    userId ? getWalletSummary(userId).catch(() => null) : null,
+    userId ? getAllPlans() : [],
   ]);
 
   return (
     <AppShell
-      user={user ? { image: user.image } : null}
+      user={user ? { image: user.image, name: formatName(user.name) || null, plan: user.plan } : null}
       projects={user ? [...projects, ...hiddenProjects] : []}
       initialCollapsed={cookieStore.get("sidebar")?.value === "collapsed"}
+      wallet={user ? wallet : null}
+      unverifiedEmail={user && !user.emailVerified ? user.email : null}
+      upgradePlans={user ? upgradePlanCards(plans) : []}
     >
       {children}
     </AppShell>

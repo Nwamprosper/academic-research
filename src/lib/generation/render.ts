@@ -1,7 +1,8 @@
 import { buildInTextLabels, formatReference, type CitationReport } from "@/lib/ai/citations";
 import type { AcademicSummary, DetailedSummary } from "@/lib/ai/prompts/schemas";
-import type { ContextPaper } from "@/lib/rag/context";
-import { formatCiteToken, type CiteToken, type StoredReference, type StoredValidation } from "./types";
+import { UPLOADS_COPY } from "@/lib/copy/uploads";
+import type { ContextFile, ContextPaper } from "@/lib/rag/context";
+import { fileRefKey, formatCiteToken, type CiteToken, type StoredReference, type StoredValidation } from "./types";
 
 const DETAILED_FIELDS: [keyof DetailedSummary, string][] = [
   ["objective", "Objective"],
@@ -63,25 +64,35 @@ export function toDisplayContent(text: string, report: CitationReport): string {
     const token: CiteToken = { refs: [], invalid: 0 };
     const seen = new Set<string>();
     for (const ref of marker.refs) {
-      if (ref.status === "invalid" || !ref.paperId) {
+      const sourceKey = ref.paperId ?? (ref.fileId ? fileRefKey(ref.fileId) : null);
+      if (ref.status === "invalid" || !sourceKey) {
         token.invalid++;
         continue;
       }
-      const key = `${ref.paperId}@${ref.resolvedPage ?? "-"}`;
+      const key = `${sourceKey}@${ref.resolvedPage ?? "-"}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      token.refs.push({ paperId: ref.paperId, page: ref.resolvedPage });
+      token.refs.push({ paperId: sourceKey, page: ref.resolvedPage });
     }
     out = out.slice(0, marker.start) + formatCiteToken(token) + out.slice(marker.end);
   }
   return out;
 }
 
-/** Reference list for every selected paper (flagged when cited), from stored metadata only. */
-export function buildReferences(papers: ContextPaper[], citedPaperIds: Iterable<string>): StoredReference[] {
+/**
+ * Reference list for every selected paper (flagged when cited), from stored metadata only, followed by
+ * the project's uploaded files as "Unpublished document: <file name>" (never as Harvard references).
+ */
+export function buildReferences(
+  papers: ContextPaper[],
+  citedPaperIds: Iterable<string>,
+  files: ContextFile[] = [],
+  citedFileIds: Iterable<string> = [],
+): StoredReference[] {
   const cited = new Set(citedPaperIds);
+  const citedFiles = new Set(citedFileIds);
   const labels = buildInTextLabels(papers);
-  return papers
+  const paperRefs = papers
     .map((p): StoredReference => {
       const inText = labels.get(p.number)!;
       return {
@@ -96,6 +107,21 @@ export function buildReferences(papers: ContextPaper[], citedPaperIds: Iterable<
       };
     })
     .sort((a, b) => a.text.localeCompare(b.text, "en-GB"));
+  const fileRefs = files
+    .map(
+      (f): StoredReference => ({
+        paperId: fileRefKey(f.file.id),
+        inText: f.file.name,
+        text: UPLOADS_COPY.unpublishedDocument(f.file.name),
+        title: f.file.name,
+        doi: null,
+        url: null,
+        basis: "upload",
+        cited: citedFiles.has(f.file.id),
+      }),
+    )
+    .sort((a, b) => a.text.localeCompare(b.text, "en-GB"));
+  return [...paperRefs, ...fileRefs];
 }
 
 export function summariseReport(

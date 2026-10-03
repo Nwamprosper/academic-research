@@ -1,6 +1,6 @@
 import "server-only";
 import { AIOutputError, toProviderError, type AIProvider } from "./errors";
-import { resolveRoute, supportsReasoningEffort, supportsTemperature } from "./models";
+import { resolveRoute, supportsEffort, supportsTemperature } from "./models";
 import { anthropicAdapter } from "./providers/anthropic";
 import { openaiAdapter } from "./providers/openai";
 import { parseStructuredOutput, toProviderJsonSchema } from "./schema";
@@ -26,16 +26,17 @@ const DEFAULT_ADAPTERS: Record<AIProvider, ProviderAdapter> = {
 export function buildProviderRequest(input: GenerateInput<unknown>): { provider: AIProvider; request: ProviderRequest } {
   const route = resolveRoute(input.task);
   const maxTokens = Math.max(1, Math.min(input.maxTokens ?? route.maxTokens, route.maxTokens * 2));
-  const effort =
-    route.provider === "openai" ? (supportsReasoningEffort("openai", route.model) ? route.effort : undefined) : route.effort;
+  const effort = route.effort && supportsEffort(route.provider, route.model) ? route.effort : undefined;
 
   return {
     provider: route.provider,
     request: {
       model: route.model,
       system: input.system,
+      ...(input.systemData ? { systemData: input.systemData } : {}),
       context: input.context,
       messages: input.messages,
+      ...(input.images?.length ? { images: input.images } : {}),
       maxTokens,
       temperature: supportsTemperature(route.provider, route.model) ? route.temperature : undefined,
       effort,
@@ -68,7 +69,7 @@ function finish<T>(
     provider,
     model: final.model,
     text: final.text,
-    data: input.schema ? parseStructuredOutput(final.text, input.schema.schema) : undefined,
+    data: input.schema && input.parseOutput !== false ? parseStructuredOutput(final.text, input.schema.schema) : undefined,
     usage: final.usage,
     stopReason: final.stopReason,
     latencyMs: Date.now() - startedAt,

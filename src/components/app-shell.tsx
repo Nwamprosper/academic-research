@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type MouseEvent, type ReactNode } from "react";
+import type { UpgradePlanCard } from "@/lib/billing/plan-features";
+import type { WalletSummary } from "@/lib/billing/types";
+import { CoinMeter } from "./coin-meter";
 import { DisplayMenu } from "./display-menu";
 import { HomeIcon, MenuIcon, PanelLeftIcon, PlusIcon, XIcon } from "./icons";
 import { Logo } from "./logo";
@@ -10,7 +13,9 @@ import { ProjectMenuProvider } from "./project-menu";
 import { SidebarProjects, type SidebarProject } from "./sidebar-projects";
 import { ThemeToggle } from "./theme-toggle";
 import { cx } from "./ui";
+import { UpgradeProvider } from "./upgrade-prompt";
 import { UserMenu, type MenuUser } from "./user-menu";
+import { VerifyEmailBanner } from "./verify-email-banner";
 
 export type { SidebarProject };
 
@@ -22,11 +27,19 @@ export function AppShell({
   user,
   projects,
   initialCollapsed,
+  wallet,
+  unverifiedEmail,
+  upgradePlans = [],
   children,
 }: {
   user: MenuUser;
   projects: SidebarProject[];
   initialCollapsed: boolean;
+  wallet: WalletSummary | null;
+  /** Set for signed-in users whose email address is not verified yet. */
+  unverifiedEmail: string | null;
+  /** Paid plans for the upgrade screen. */
+  upgradePlans?: UpgradePlanCard[];
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -51,6 +64,7 @@ export function AppShell({
     );
 
   return (
+    <UpgradeProvider plans={upgradePlans}>
     <ProjectMenuProvider>
     <div className="flex min-h-dvh">
       {mobileOpen && (
@@ -136,13 +150,16 @@ export function AppShell({
             )}
           </div>
           <div className="flex items-center gap-2">
+            {wallet && <CoinMeter initial={wallet} />}
             <DisplayMenu />
             <ThemeToggle />
           </div>
         </header>
+        {unverifiedEmail && <VerifyEmailBanner email={unverifiedEmail} />}
         <main className="flex-1">{children}</main>
       </div>
     </div>
     </ProjectMenuProvider>
+    </UpgradeProvider>
   );
 }

@@ -7,10 +7,17 @@ import { Prisma } from "@/generated/prisma/client";
 import { EMPTY_FILTERS, hasFilters, MIN_YEAR, parseFilters, type SearchFilters } from "@/lib/academic/filters";
 import { searchAcademicSources, upsertPapers } from "@/lib/academic/search";
 import { AcademicSearchError } from "@/lib/academic/types";
+import { getPlanConfig } from "@/lib/billing/config";
+import { canCreateTopic } from "@/lib/billing/gate";
+import { PLANS_HREF } from "@/lib/billing/links";
 import { SEARCH_COPY } from "@/lib/copy";
+import { COINS_COPY } from "@/lib/copy/coins";
+import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { db } from "@/lib/db";
+import { guidedProjectFields } from "@/lib/projects/guided";
 import { requireUser } from "@/lib/session";
 import { cleanTopic, normalizeTopic } from "@/lib/topic";
+import { homeRouteFor, normaliseWorkType, resolveProjectType } from "@/lib/work-types";
 import type { FormState } from "./state";
 
 const PAGE_SIZE = 20;
@@ -83,9 +90,40 @@ async function storeSearch(userId: string, projectId: string, run: SearchRun, re
   revalidatePath("/", "layout");
 }
 
-/** Home search: one topic per project. Reuses the user's project for the same normalized topic. */
+const guidedTextSchema = z.string().trim().max(200, SEARCH_COPY.guidedTooLong);
+
+/** IT report and presentation: always a new project, opened on its guided page (no search). */
+async function startGuidedProject(userId: string, plan: string, workType: "it-report" | "presentation", raw: FormDataEntryValue | null) {
+  const parsed = guidedTextSchema.safeParse(typeof raw === "string" ? raw : "");
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const limits = await getPlanConfig(plan);
+  if (!limits.documentKinds.includes(workType)) return { error: UPGRADE_COPY.reasons.NEED_UPGRADE, upgradeHref: PLANS_HREF };
+  const allowed = await canCreateTopic(userId);
+  if (!allowed.ok) return { error: COINS_COPY.topicLimit(allowed.limit), upgradeHref: PLANS_HREF };
+
+  let projectId: string;
+  try {
+    const fields = guidedProjectFields(workType, parsed.data);
+    const project = await db.project.create({ data: { userId, ...fields }, select: { id: true } });
+    projectId = project.id;
+  } catch (err) {
+    console.error("Creating the project failed:", err);
+    return { error: SEARCH_COPY.saveFailed };
+  }
+  revalidatePath("/", "layout");
+  redirect(`/projects/${projectId}`);
+}
+
+/**
+ * Home form. Research work types: one topic per project (the user's project for the same normalised topic is
+ * reused and its work type updated), then the search results. IT report and presentation: a new guided project.
+ */
 export async function startResearchAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
+  const workType = normaliseWorkType(String(formData.get("workType") ?? ""));
+  if (homeRouteFor(workType) === "guided") {
+    return startGuidedProject(user.id, user.plan, workType as "it-report" | "presentation", formData.get("query"));
+  }
   const parsed = topicSchema.safeParse(formData.get("query"));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   const read = readFilters(formData);
@@ -109,11 +147,26 @@ export async function startResearchAction(_prev: FormState, formData: FormData):
     },
   });
 
+  // Choosing a specific work type on home updates a matched project; "General research" leaves it as it is.
+  const nextType = existing && workType !== "general" ? resolveProjectType(existing.projectType, workType) : null;
+  if (existing && nextType && nextType !== existing.projectType) {
+    const brief = existing.briefJson && typeof existing.briefJson === "object" && !Array.isArray(existing.briefJson) ? existing.briefJson : null;
+    await db.project.update({
+      where: { id: existing.id },
+      data: { projectType: nextType, ...(brief ? { briefJson: { ...(brief as Prisma.JsonObject), project_type: nextType } } : {}) },
+    });
+  }
+
   const recent = existing?.searches[0];
   if (!filtered && existing && recent && Date.now() - recent.createdAt.getTime() < REUSE_SEARCH_MS) {
     await db.project.update({ where: { id: existing.id }, data: { updatedAt: new Date() } });
     revalidatePath("/", "layout");
     redirect(`/projects/${existing.id}`);
+  }
+
+  if (!existing) {
+    const allowed = await canCreateTopic(user.id);
+    if (!allowed.ok) return { error: COINS_COPY.topicLimit(allowed.limit), upgradeHref: PLANS_HREF };
   }
 
   const run = { query: existing?.topic ?? topic, filters };
@@ -122,7 +175,8 @@ export async function startResearchAction(_prev: FormState, formData: FormData):
 
   let projectId: string;
   try {
-    const project = existing ?? (await db.project.create({ data: { userId: user.id, title: topic, topic, topicKey } }));
+    const project =
+      existing ?? (await db.project.create({ data: { userId: user.id, title: topic, topic, topicKey, projectType: workType } }));
     projectId = project.id;
     await storeSearch(user.id, project.id, run, result);
   } catch (err) {

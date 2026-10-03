@@ -1,4 +1,4 @@
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -50,6 +50,31 @@ export const EyeIcon = (p: IconProps) => <Icon {...p}><path d="M2.5 12S6 5.5 12 
 export const EyeOffIcon = (p: IconProps) => <Icon {...p}><path d="M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.4M6.6 6.9C3.9 8.6 2.5 12 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.8-1.4M10 10.1a2.8 2.8 0 0 0 3.9 3.9M3.5 3.5l17 17" /></Icon>;
 export const TrendingIcon = (p: IconProps) => <Icon {...p}><path d="m3.5 17 6-6 4 4 7-7.5M15 7.5h5.5V13" /></Icon>;
 export const TypeIcon = (p: IconProps) => <Icon {...p}><path d="M4 19 9 5l5 14M5.8 14.5h6.4M15.5 19l3-8 3 8M16.4 16.8h4.2" /></Icon>;
+/** A gold coin (gradient face, darker rim, soft highlight); colours come from the --coin-* tokens. */
+export function CoinIcon(props: IconProps) {
+  const id = useId().replace(/:/g, "");
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
+      <defs>
+        <linearGradient id={`${id}-face`} x1="0.2" y1="0.1" x2="0.8" y2="0.95">
+          <stop offset="0" stopColor="var(--coin-gold)" />
+          <stop offset="1" stopColor="var(--coin-gold-deep)" />
+        </linearGradient>
+        <linearGradient id={`${id}-inner`} x1="0.8" y1="0.9" x2="0.2" y2="0.1">
+          <stop offset="0" stopColor="var(--coin-gold)" />
+          <stop offset="1" stopColor="var(--coin-gold-deep)" />
+        </linearGradient>
+      </defs>
+      <circle cx="12" cy="12" r="10" fill={`url(#${id}-face)`} stroke="var(--coin-rim)" strokeWidth="1.4" />
+      <circle cx="12" cy="12" r="6.6" fill={`url(#${id}-inner)`} stroke="var(--coin-rim)" strokeWidth="0.9" strokeOpacity="0.7" />
+      <path d="M6.4 9.2A6.3 6.3 0 0 1 10.6 5.4" fill="none" stroke="var(--coin-highlight)" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+export const MailIcon = (p: IconProps) => <Icon {...p}><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4 7 8 6 8-6" /></Icon>;
+export const LockIcon = (p: IconProps) => <Icon {...p}><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" /></Icon>;
+export const UploadIcon = (p: IconProps) => <Icon {...p}><path d="M12 15.5V4.5M7.5 9 12 4.5 16.5 9M5 15v3a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18v-3" /></Icon>;
+export const DownloadIcon = (p: IconProps) => <Icon {...p}><path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 15v3a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18v-3" /></Icon>;
 export const SlidersIcon = (p: IconProps) => <Icon {...p}><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></Icon>;
 
 export function GoogleIcon(props: IconProps) {

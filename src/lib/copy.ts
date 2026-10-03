@@ -23,6 +23,7 @@ export const HOME_COPY = {
 export const SEARCH_COPY = {
   topicTooShort: "Enter at least 3 characters.",
   topicTooLong: "Keep the topic under 300 characters.",
+  guidedTooLong: "Please keep this under 200 characters.",
   yearRange: (min: number, max: number) => `Years must be between ${min} and ${max}.`,
   yearOrder: "The start year must not be later than the end year.",
   citationsInvalid: "The minimum citation count must be a whole number of 0 or more.",
@@ -58,24 +59,23 @@ export const PROJECT_COPY = {
   noFilters: "No filters",
 };
 
-export type NextStepId = "lit-review" | "background" | "summary" | "save";
+export type NextStepId = "lit-review" | "background" | "summary";
 
 export const NEXT_STEP_COPY = {
   prompt: "Choose a next step",
-  inputLabel: "Ask a question about the selected papers",
+  /** Before any paper is selected or material is ready: only the input, "+" and the optional area are shown. */
+  promptEmpty: "Select papers or add your materials to choose a next step",
+  selectFirst: "Select at least one paper or add your materials first, then ask your question.",
+  inputLabel: "Ask a question about the selected papers and your materials",
   inputPlaceholder: "Ask a question about the selected papers, or choose an option below",
+  inputPlaceholderEmpty: "Ask a question once you have selected papers or added your materials",
   send: "Send",
   dismiss: "Dismiss",
   options: [
     { id: "lit-review", label: "Write a literature review" },
-    { id: "background", label: "Draft the background of the study" },
+    { id: "background", label: "Write the background of the study" },
     { id: "summary", label: "Summarise the selected papers" },
-    { id: "save", label: "Save and continue later" },
   ] satisfies { id: NextStepId; label: string }[],
-  replies: {
-    save: (count: number) =>
-      `Saved. ${count} ${count === 1 ? "paper is" : "papers are"} in this project; you can return to it at any time.`,
-  },
   starting: "Preparing…",
   formatTitle: "Choose a summary format",
   formats: {
@@ -84,13 +84,22 @@ export const NEXT_STEP_COPY = {
     academic: { label: "Academic", hint: "Structured like an abstract: introduction to conclusion." },
   },
   summarise: "Summarise",
-  questionHint: "Your question will be answered using only the selected papers.",
+  questionHint: "Your question will be answered using only the selected papers and your materials.",
   askTask: "Asking a question",
   tooFew: (needed: number, have: number, task: string) =>
-    `${task} requires at least ${needed} selected ${needed === 1 ? "paper" : "papers"}. You have selected ${have}. Add more papers with the + button.`,
+    `${task} requires at least ${needed} ${needed === 1 ? "source" : "sources"} (selected papers and your ready files together). You have ${have}. Add more papers with the + button or upload your materials.`,
   tooMany: (max: number) => `Please select no more than ${max} papers for one output.`,
   questionTooLong: (max: number) => `Please keep the question under ${max} characters.`,
   questionEmpty: "Enter a question about the selected papers.",
+  instructionsToggle: "Optional instructions",
+  instructionsHide: "Hide optional instructions",
+  instructionsClose: "Close",
+  instructionsAdded: "Instructions added",
+  instructionsLabel: "Instructions for this document",
+  instructionsPlaceholder: "For example: focus on studies from West Africa, and keep a formal tone.",
+  instructionsHint:
+    "Used for the literature review or background you start next. Your sources and details are never replaced.",
+  instructionsTooLong: (max: number) => `Please keep the instructions under ${max.toLocaleString("en-GB")} characters.`,
 };
 
 export const OUTPUT_COPY = {
@@ -99,36 +108,41 @@ export const OUTPUT_COPY = {
     background: "Background of the study",
     summary: "Summaries of the selected papers",
     qa: "Answer from the selected papers",
+    "it-report": "Industrial training report",
+    presentation: "Presentation",
   },
   formatLabel: { basic: "Basic", detailed: "Detailed", academic: "Academic" } as Record<string, string>,
   metaTitle: "Output",
   backToProject: "Back to project",
-  listTitle: "Outputs",
+  listTitle: "Documents",
   listEmpty: "Literature reviews, summaries and answers you create will appear here.",
   papersUsed: (count: number) => `Based on ${count} selected ${count === 1 ? "paper" : "papers"}`,
+  yourInstructions: "Your instructions:",
   stages: {
     preparing: "Preparing your sources",
     reading: "Reading the selected papers",
-    writing: "Drafting",
+    writing: "Writing",
     checking: "Checking citations",
   },
   readingDetail: (done: number, total: number) => `Reading paper ${Math.min(done + 1, total)} of ${total}`,
-  summarisingDetail: (index: number, total: number) => `Summarising paper ${index} of ${total}`,
-  regenerating: "Some citations could not be verified, so the draft is being revised once.",
+  summarisingDetail: (index: number, total: number) => `Summarising source ${index} of ${total}`,
+  regenerating: "Some citations could not be verified, so the document is being revised once.",
   liveCitation: "source",
-  inProgress: "This output is still being drafted. The page will update when it is ready.",
-  draftLabel: "Draft",
-  /** Required: the one disclosure on finished drafts, shown on the output page and appended to copied text. */
-  disclosure: "Drafted automatically from your selected sources. Review before use.",
-  draftNotice: "Each citation links to the source it relies on. Please check important claims against the original papers.",
+  inProgress: "This document is still being written. The page will update when it is ready.",
+  documentLabel: "Document",
+  /** Required: the one disclosure on finished documents, shown on the output page and appended to copied text. */
+  disclosure: "Prepared automatically from your selected sources. Review before use.",
+  documentNotice: "Each citation links to the source it relies on. Please check important claims against the original papers.",
   sourcesLabel: "Sources",
   sourcesNotice: "Reference list built from stored paper metadata (OpenAlex, Semantic Scholar, Unpaywall).",
   referencesHeading: "References",
   notCited: "Selected but not cited",
+  styleLabel: "Reference style",
+  styles: { apa: "APA", harvard: "Harvard" },
+  styleFailed: "The reference style could not be changed. Please try again.",
   abstractOnly: "Based on abstract only",
   fullText: "Full text (open-access PDF)",
   noText: "No abstract or full text available",
-  page: (page: number) => `p. ${page}`,
   unsupported: "Unsupported citation",
   unsupportedHint: "This citation pointed to a source that was not among the selected papers or retrieved passages, so it was removed.",
   openPaper: "Open paper details",
@@ -140,7 +154,7 @@ export const OUTPUT_COPY = {
     flagged: "Needs review",
     failed: "Not completed",
     pending: "Waiting to start",
-    streaming: "Drafting",
+    streaming: "Writing",
     validating: "Checking citations",
   } as Record<string, string>,
   flags: {
@@ -151,7 +165,7 @@ export const OUTPUT_COPY = {
       `${count} of ${total} substantive sentences carry no citation. Treat them as unsupported until checked against the sources.`,
     freeform: "The text contains author–year citations that were not produced from verified sources.",
     unknownDois: "The text mentions DOIs that do not belong to any selected paper.",
-    regenerated: "The first draft failed the citation check and was revised once.",
+    regenerated: "The first version failed the citation check and was revised once.",
     noText: (count: number) =>
       `${count} selected ${count === 1 ? "paper has" : "papers have"} no abstract or open-access text, so ${count === 1 ? "it" : "they"} could not be used as evidence.`,
     lowRelevance: "The selected papers appear to contain little that is directly relevant to this request.",
@@ -159,7 +173,11 @@ export const OUTPUT_COPY = {
   verified: (valid: number) =>
     `All ${valid} ${valid === 1 ? "citation resolves" : "citations resolve"} to the selected papers.`,
   failedTitle: "The output could not be completed",
-  tryAgain: "Return to the project to try again.",
+  tryAgain: "Return to the project",
+  retry: "Try again",
+  retrying: "Starting again…",
+  /** Shown for an output that stayed unfinished for more than 15 minutes. */
+  stale: "This document could not be completed. Please try again.",
   errors: {
     notConfigured: "This feature is temporarily unavailable. Please try again later.",
     busy: "The service is busy at the moment. Please try again in a few minutes.",
@@ -185,6 +203,10 @@ export const PICKS_COPY = {
   remove: "Remove from project",
   failed: "The change could not be saved. Please try again.",
   close: "Close",
+  materialsTitle: "Your materials",
+  removeMaterial: "Remove",
+  removeMaterialLabel: (name: string) => `Remove file: ${name}`,
+  materialsCount: (count: number) => `${count} ${count === 1 ? "file" : "files"}`,
 };
 
 export const FILTER_COPY = {

@@ -1,8 +1,10 @@
-import type { BuiltContext, ContextPaper, SourceRef } from "@/lib/rag/context";
+import type { BuiltContext, ContextFile, ContextPaper, SourcePrefix, SourceRef } from "@/lib/rag/context";
 import { splitSentences } from "@/lib/rag/chunk";
 
 export type ParsedRef = {
   raw: string;
+  /** "P" for a selected paper, "F" for an uploaded file. */
+  prefix: SourcePrefix;
   paperNumber: number;
   chunkIndex: number | null;
   page: number | null;
@@ -18,16 +20,21 @@ export type ParsedMarker = {
   malformed: string[];
 };
 
-const MARKER_RE = /\[\s*(P\d+\b[^\]\n]{0,240})\]/g;
-const REF_RE = /^P(\d+)(?:\s*:\s*c(\d+))?(?:\s*,?\s*pp?\.\s*(\d+)(?:\s*[-\u2013]\s*(\d+))?)?$/i;
+const MARKER_RE = /\[\s*([PF]\d+\b[^\]\n]{0,240})\]/g;
+const REF_RE = /^([PF])(\d+)(?:\s*:\s*c(\d+))?(?:\s*,?\s*pp?\.\s*(\d+)(?:\s*[-\u2013]\s*(\d+))?)?$/i;
+/** A marker anywhere in a sentence (paper or uploaded file). */
+const HAS_MARKER_RE = /\[\s*[PF]\d/;
 
-/** Finds `[P3:c12 p.5]`, `[P3:c12]`, `[P3]` and grouped `[P1:c2 p.3; P4:c1]` markers. */
+/**
+ * Finds `[P3:c12 p.5]`, `[P3:c12]`, `[P3]`, uploaded-file markers such as `[F2:c3 p.1]`, and grouped
+ * `[P1:c2 p.3; F1:c1]` markers.
+ */
 export function parseCitations(text: string): ParsedMarker[] {
   const markers: ParsedMarker[] = [];
   for (const match of text.matchAll(MARKER_RE)) {
     const refs: ParsedRef[] = [];
     const malformed: string[] = [];
-    for (const piece of match[1].split(/\s*[;,]\s*(?=P\d)/i)) {
+    for (const piece of match[1].split(/\s*[;,]\s*(?=[PF]\d)/i)) {
       const trimmed = piece.trim().replace(/[;,]$/, "");
       const m = REF_RE.exec(trimmed);
       if (!m) {
@@ -36,10 +43,11 @@ export function parseCitations(text: string): ParsedMarker[] {
       }
       refs.push({
         raw: trimmed,
-        paperNumber: Number(m[1]),
-        chunkIndex: m[2] != null ? Number(m[2]) : null,
-        page: m[3] != null ? Number(m[3]) : null,
-        pageEnd: m[4] != null ? Number(m[4]) : null,
+        prefix: m[1].toUpperCase() as SourcePrefix,
+        paperNumber: Number(m[2]),
+        chunkIndex: m[3] != null ? Number(m[3]) : null,
+        page: m[4] != null ? Number(m[4]) : null,
+        pageEnd: m[5] != null ? Number(m[5]) : null,
       });
     }
     markers.push({ raw: match[0], start: match.index!, end: match.index! + match[0].length, refs, malformed });
@@ -52,7 +60,10 @@ export type InvalidReason = "unknown_paper" | "unknown_chunk" | "page_mismatch" 
 export type CheckedRef = ParsedRef & {
   status: "valid" | "repaired" | "invalid";
   reason: InvalidReason | null;
+  /** Set for paper refs only. */
   paperId: string | null;
+  /** Set for uploaded-file refs only (the ProjectFile id). */
+  fileId: string | null;
   chunkId: string | null;
   /** Page to display (the chunk's real page when the model's page was repaired). */
   resolvedPage: number | null;
@@ -78,6 +89,8 @@ export type CitationReport = {
   paperLevelRefs: number;
   invalidRatio: number;
   citedPaperIds: string[];
+  /** Uploaded files cited at least once (ProjectFile ids). */
+  citedFileIds: string[];
   uncitedPaperIds: string[];
   /** Substantive sentences with no marker (first 20). */
   uncitedSentences: string[];
@@ -98,9 +111,9 @@ export type CitationReport = {
 export type ValidateOptions = {
   /** Fix a wrong page when paper + chunk are right (default true). */
   repairPages?: boolean;
-  /** Regenerate when more than this share of refs is invalid (default 0.2). */
+  /** Regenerate once when more than this share of refs is invalid (default 0.25); fewer invalid refs only flag the output. */
   maxInvalidRatio?: number;
-  /** Regenerate when more than this share of substantive sentences is uncited (default 0.5). */
+  /** Flag the output when more than this share of substantive sentences is uncited (default 0.5). */
   maxUncitedRatio?: number;
   /** Q&A may legitimately answer "not addressed" without citations (default true). */
   requireCitations?: boolean;
@@ -110,16 +123,28 @@ const HEDGE_RE =
   /not reported in the source|not reported|do(?:es)? not (?:report|address|provide|state|mention)|insufficient|cannot be determined|no (?:information|evidence) (?:is|was) (?:provided|available)|based on (?:the )?abstract only|beyond the scope/i;
 
 function checkRef(ref: ParsedRef, ctx: BuiltContext, repairPages: boolean): CheckedRef {
-  const paper: ContextPaper | undefined = ctx.papers.find((p) => p.number === ref.paperNumber);
-  const base = { ...ref, paperId: paper?.paper.id ?? null, chunkId: null, resolvedPage: null, source: null };
-  if (!paper) return { ...base, status: "invalid", reason: "unknown_paper" };
+  const isFile = ref.prefix === "F";
+  const paper: ContextPaper | undefined = isFile ? undefined : ctx.papers.find((p) => p.number === ref.paperNumber);
+  const file: ContextFile | undefined = isFile ? (ctx.files ?? []).find((f) => f.number === ref.paperNumber) : undefined;
+  const base = {
+    ...ref,
+    paperId: paper?.paper.id ?? null,
+    fileId: file?.file.id ?? null,
+    chunkId: null,
+    resolvedPage: null,
+    source: null,
+  };
+  if (!paper && !file) return { ...base, status: "invalid", reason: "unknown_paper" };
 
   if (ref.chunkIndex == null) {
-    if (paper.basis === "none") return { ...base, status: "invalid", reason: "no_source_text" };
+    if (paper?.basis === "none" || (file && file.chunkCount === 0)) return { ...base, status: "invalid", reason: "no_source_text" };
     return { ...base, status: "valid", reason: null, resolvedPage: ref.page };
   }
 
-  const source = ctx.sources.find((s) => s.paperNumber === ref.paperNumber && s.chunkIndex === ref.chunkIndex);
+  const prefix = isFile ? "F" : "P";
+  const source = ctx.sources.find(
+    (s) => (s.prefix ?? "P") === prefix && s.paperNumber === ref.paperNumber && s.chunkIndex === ref.chunkIndex,
+  );
   if (!source) return { ...base, status: "invalid", reason: "unknown_chunk" };
 
   const withSource = { ...base, chunkId: source.chunkId, source };
@@ -142,7 +167,7 @@ function normaliseDoi(doi: string): string {
 
 /** Moves a marker written after the full stop back before it, so it stays with its sentence. */
 function attachTrailingMarkers(text: string): string {
-  return text.replace(/([.!?])\s*((?:\[\s*P\d[^\]\n]*\]\s*)+)/g, (_, stop: string, markers: string) => ` ${markers.trim()}${stop} `);
+  return text.replace(/([.!?])\s*((?:\[\s*[PF]\d[^\]\n]*\]\s*)+)/g, (_, stop: string, markers: string) => ` ${markers.trim()}${stop} `);
 }
 
 /**
@@ -173,7 +198,7 @@ function substantiveSentences(text: string): { sentences: string[]; paragraphs: 
 /** Parses and checks every citation in model output against the sources actually provided. */
 export function validateCitations(text: string, ctx: BuiltContext, options: ValidateOptions = {}): CitationReport {
   const repairPages = options.repairPages ?? true;
-  const maxInvalidRatio = options.maxInvalidRatio ?? 0.2;
+  const maxInvalidRatio = options.maxInvalidRatio ?? 0.25;
   const maxUncitedRatio = options.maxUncitedRatio ?? 0.5;
   const requireCitations = options.requireCitations ?? true;
 
@@ -184,6 +209,7 @@ export function validateCitations(text: string, ctx: BuiltContext, options: Vali
       ...marker.malformed.map(
         (raw): CheckedRef => ({
           raw,
+          prefix: "P",
           paperNumber: 0,
           chunkIndex: null,
           page: null,
@@ -191,6 +217,7 @@ export function validateCitations(text: string, ctx: BuiltContext, options: Vali
           status: "invalid",
           reason: "malformed",
           paperId: null,
+          fileId: null,
           chunkId: null,
           resolvedPage: null,
           source: null,
@@ -202,12 +229,13 @@ export function validateCitations(text: string, ctx: BuiltContext, options: Vali
   const refs = markers.flatMap((m) => m.refs);
   const invalidRefs = refs.filter((r) => r.status === "invalid").length;
   const cited = new Set(refs.filter((r) => r.status !== "invalid" && r.paperId).map((r) => r.paperId!));
+  const citedFiles = new Set(refs.filter((r) => r.status !== "invalid" && r.fileId).map((r) => r.fileId!));
 
   const { sentences, paragraphs } = substantiveSentences(text);
   const needsCitation = sentences.filter((s) => s.split(/\s+/).length >= 8 && !HEDGE_RE.test(s));
-  const uncited = needsCitation.filter((s) => !/\[\s*P\d/.test(s));
+  const uncited = needsCitation.filter((s) => !HAS_MARKER_RE.test(s));
   const uncitedParagraphCount = paragraphs.filter(
-    (p) => p.split(/\s+/).length >= 25 && !/\[\s*P\d/.test(p) && !HEDGE_RE.test(p),
+    (p) => p.split(/\s+/).length >= 25 && !HAS_MARKER_RE.test(p) && !HEDGE_RE.test(p),
   ).length;
 
   const knownDois = new Set(ctx.papers.map((p) => p.paper.doi).filter(Boolean).map((d) => normaliseDoi(d!)));
@@ -229,6 +257,7 @@ export function validateCitations(text: string, ctx: BuiltContext, options: Vali
     paperLevelRefs: refs.filter((r) => r.status !== "invalid" && r.chunkIndex == null).length,
     invalidRatio,
     citedPaperIds: [...cited],
+    citedFileIds: [...citedFiles],
     uncitedPaperIds: ctx.papers.map((p) => p.paper.id).filter((id) => !cited.has(id)),
     uncitedSentences: uncited.slice(0, 20),
     uncitedSentenceCount: uncited.length,
@@ -249,7 +278,8 @@ export function validateCitations(text: string, ctx: BuiltContext, options: Vali
       freeformCitations.length === 0 &&
       unknownDois.length === 0 &&
       uncitedRatio <= maxUncitedRatio,
-    shouldRegenerate: missingAll || invalidRatio > maxInvalidRatio || uncitedRatio > maxUncitedRatio,
+    // Regenerating costs a full second pass, so it is kept for outputs that are largely unverifiable.
+    shouldRegenerate: missingAll || invalidRatio > maxInvalidRatio,
   };
 }
 
@@ -337,7 +367,32 @@ export type ReferenceEntry = {
 };
 
 export function formatReference(p: ContextPaper, inText: string): string {
-  const { paper } = p;
+  return joinReferenceParts(harvardReferenceParts(p.paper, inText));
+}
+
+/** Stored Paper metadata a reference entry is built from (never model text). */
+export type ReferencePaper = Pick<ContextPaper["paper"], "authors" | "year" | "title" | "venue" | "doi" | "landingUrl">;
+
+export type CitationStyleId = "harvard" | "apa";
+
+/** A formatted reference split around the venue, so a renderer can set the venue in italics. */
+export type ReferenceParts = { lead: string; venue: string | null; tail: string };
+
+export function joinReferenceParts(parts: ReferenceParts): string {
+  return `${parts.lead}${parts.venue ? ` ${parts.venue}.` : ""}${parts.tail}`.trim();
+}
+
+/** The a/b suffix of an in-text label such as "Smith, 2021a". */
+function yearSuffix(inText: string): string {
+  return /\d[a-z]$|n\.d\.[a-z]$/.test(inText) ? inText.slice(-1) : "";
+}
+
+function cleanTitle(title: string): string {
+  return title.replace(/\s+/g, " ").trim().replace(/[.]$/, "");
+}
+
+/** Harvard: Surname, I. and Surname, I. (2021) Title. Venue. https://doi.org/… */
+export function harvardReferenceParts(paper: ReferencePaper, inText: string): ReferenceParts {
   const names = paper.authors.map((a) => {
     const { surname, initials } = splitName(a.name);
     return initials ? `${surname}, ${initials}` : surname;
@@ -349,12 +404,45 @@ export function formatReference(p: ContextPaper, inText: string): string {
       : shown.length === 1
         ? shown[0]
         : `${shown.slice(0, -1).join(", ")}${shown[shown.length - 1] === "et al." ? ", " : " and "}${shown[shown.length - 1]}`;
-  const suffix = /[a-z]$/.exec(inText)?.[0] ?? "";
-  const year = `${paper.year ?? "n.d."}${suffix}`;
-  const title = paper.title.replace(/\s+/g, " ").trim().replace(/[.]$/, "");
-  const venue = paper.venue ? ` ${paper.venue}.` : "";
+  const year = `${paper.year ?? "n.d."}${yearSuffix(inText)}`;
   const link = paper.doi ? ` https://doi.org/${paper.doi}` : paper.landingUrl ? ` Available at: ${paper.landingUrl}` : "";
-  return `${authors} (${year}) ${title}.${venue}${link}`.trim();
+  return { lead: `${authors} (${year}) ${cleanTitle(paper.title)}.`, venue: paper.venue || null, tail: link };
+}
+
+/** APA initials are spaced: "J. K." (hyphenated given names keep "J.-P."). */
+function apaInitials(initials: string): string {
+  return initials.replace(/\.(?=[A-Z])/g, ". ");
+}
+
+/**
+ * APA 7th edition: Surname, I. I., Surname, I., & Surname, I. (2021). Title. Venue. https://doi.org/…
+ * Up to 20 authors are listed; from 21, the first 19, an ellipsis and the last. Without authors the title
+ * moves to the author position.
+ */
+export function apaReferenceParts(paper: ReferencePaper, inText: string): ReferenceParts {
+  const names = paper.authors.map((a) => {
+    const { surname, initials } = splitName(a.name);
+    return initials ? `${surname}, ${apaInitials(initials)}` : surname;
+  });
+  let authors = "";
+  if (names.length === 1) authors = names[0];
+  else if (names.length >= 2 && names.length <= 20) authors = `${names.slice(0, -1).join(", ")}, & ${names[names.length - 1]}`;
+  else if (names.length > 20) authors = `${names.slice(0, 19).join(", ")}, . . . ${names[names.length - 1]}`;
+  const year = `(${paper.year ?? "n.d."}${yearSuffix(inText)}).`;
+  const rawTitle = cleanTitle(paper.title);
+  const title = /[?!]$/.test(rawTitle) ? rawTitle : `${rawTitle}.`;
+  const link = paper.doi ? ` https://doi.org/${paper.doi}` : paper.landingUrl ? ` ${paper.landingUrl}` : "";
+  const lead = authors ? `${authors}${authors.endsWith(".") ? "" : "."} ${year} ${title}` : `${title} ${year}`;
+  return { lead, venue: paper.venue || null, tail: link };
+}
+
+export function formatApaReference(paper: ReferencePaper, inText: string): string {
+  return joinReferenceParts(apaReferenceParts(paper, inText));
+}
+
+/** APA in-text labels join two authors with "&" ("Smith & Jones, 2021"); "et al." labels are unchanged. */
+export function apaInTextLabel(harvardInText: string): string {
+  return harvardInText.replace(/^(.+?) and (.+?), ((?:\d{4}|n\.d\.)[a-z]?)$/, "$1 & $2, $3");
 }
 
 export type RenderOptions = {
@@ -369,19 +457,18 @@ export type RenderResult = {
   report: CitationReport;
 };
 
-function formatGroup(refs: CheckedRef[], labels: Map<number, string>): string {
-  const byPaper = new Map<number, Set<number>>();
-  for (const ref of refs) {
-    const pages = byPaper.get(ref.paperNumber) ?? new Set<number>();
-    if (ref.resolvedPage != null) pages.add(ref.resolvedPage);
-    byPaper.set(ref.paperNumber, pages);
-  }
-  const parts = [...byPaper].map(([n, pages]) => {
-    const sorted = [...pages].sort((a, b) => a - b);
-    const pageText = sorted.length === 0 ? "" : sorted.length === 1 ? `, p. ${sorted[0]}` : `, pp. ${sorted.join(", ")}`;
-    return `${labels.get(n)}${pageText}`;
-  });
-  return `(${parts.join("; ")})`;
+/** In-text labels keyed "P3" / "F1": author-year for papers, the file name for uploaded files. */
+function sourceLabels(ctx: BuiltContext): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const [n, label] of buildInTextLabels(ctx.papers)) labels.set(`P${n}`, label);
+  for (const f of ctx.files ?? []) labels.set(`F${f.number}`, f.file.name);
+  return labels;
+}
+
+/** "(Smith et al., 2021; Okafor, 2019)": each source once; pages are kept for validation but not displayed. */
+function formatGroup(refs: CheckedRef[], labels: Map<string, string>): string {
+  const keys = [...new Set(refs.map((ref) => `${ref.prefix}${ref.paperNumber}`))];
+  return `(${keys.map((key) => labels.get(key)).join("; ")})`;
 }
 
 /**
@@ -395,6 +482,7 @@ export function renderCitations(
 ): RenderResult {
   const report = validateCitations(text, ctx, options);
   const labels = buildInTextLabels(ctx.papers);
+  const groupLabels = sourceLabels(ctx);
   const flag = options.flagText ?? "[unsupported citation]";
   const mode = options.invalid ?? "flag";
 
@@ -403,7 +491,7 @@ export function renderCitations(
     const good = marker.refs.filter((r) => r.status !== "invalid");
     const bad = marker.refs.length - good.length;
     const pieces: string[] = [];
-    if (good.length) pieces.push(formatGroup(good, labels));
+    if (good.length) pieces.push(formatGroup(good, groupLabels));
     if (bad && mode === "flag") pieces.push(flag);
     let start = marker.start;
     if (!pieces.length) while (start > 0 && out[start - 1] === " ") start--;

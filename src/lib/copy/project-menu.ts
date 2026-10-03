@@ -11,7 +11,7 @@ export const PROJECT_MENU_COPY = {
   hiddenTitle: "Hidden",
   hiddenToggle: (count: number) => `Hidden (${count})`,
   deleteTitle: "Delete this project?",
-  deleteBody: "Its searches, selected papers and drafts will be permanently removed.",
+  deleteBody: "Its searches, selected papers and documents will be permanently removed.",
   deleteConfirm: "Delete",
   deleting: "Deleting…",
   cancel: "Cancel",

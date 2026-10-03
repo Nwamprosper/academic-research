@@ -14,6 +14,11 @@ vi.mock("@/lib/db", () => ({
   db: { project: { findFirst: mocks.findFirst, updateMany: mocks.updateMany, deleteMany: mocks.deleteMany } },
 }));
 
+// Stored files are covered in uploads/__tests__/service.test.ts; here only the ownership scoping matters.
+vi.mock("@/lib/uploads/service", () => ({
+  deleteProjectWithFiles: async (userId: string, id: string) => (await mocks.deleteMany({ where: { id, userId } })).count,
+}));
+
 import { deleteProjectFromMenuAction, setProjectHiddenAction, setProjectPinnedAction } from "../project-menu";
 
 const OWNER = "user-owner";

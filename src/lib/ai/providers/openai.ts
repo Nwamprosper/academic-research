@@ -19,6 +19,7 @@ export function getOpenAIClient(): OpenAI {
 
 /** OpenAI caches stable prompt prefixes automatically, so the source context goes first. */
 export function buildOpenAIParams(request: ProviderRequest): CreateParams {
+  if (request.images?.length) throw new AIProviderError("openai", "image input is not routed to openai");
   const rest = [...request.messages];
   const input: { role: "user" | "assistant"; content: string }[] = [];
   if (request.context) {
@@ -29,7 +30,7 @@ export function buildOpenAIParams(request: ProviderRequest): CreateParams {
 
   return {
     model: request.model,
-    instructions: request.system,
+    instructions: request.systemData ? `${request.system}\n\n${request.systemData}` : request.system,
     input,
     max_output_tokens: request.maxTokens,
     store: false,

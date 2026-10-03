@@ -27,7 +27,15 @@ describe("formatName", () => {
     expect(formatName("McDonald")).toBe("McDonald");
     expect(formatName("DeShawn")).toBe("DeShawn");
     expect(formatName("Pieter van der Berg")).toBe("Pieter van der Berg");
+    expect(formatName("Ludwig van Beethoven")).toBe("Ludwig van Beethoven");
+    expect(formatName("Mary-Kate O'Brien")).toBe("Mary-Kate O'Brien");
     expect(formatName("  Ada   Lovelace ")).toBe("Ada Lovelace");
+  });
+
+  it("fixes single-case words inside an otherwise mixed name", () => {
+    expect(formatName("adaeze OKAFOR")).toBe("Adaeze Okafor");
+    expect(formatName("prosper Nwam")).toBe("Prosper Nwam");
+    expect(formatName("john McDONALD")).toBe("John McDONALD");
   });
 
   it("handles accented and non-Latin letters", () => {

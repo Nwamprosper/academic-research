@@ -1,0 +1,180 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { resolveRoute, TASK_ROUTES } from "@/lib/ai/models";
+import { PROMPT_VERSION } from "@/lib/ai/prompts";
+import { estimateCostUsd, roundUsd } from "@/lib/billing/cost";
+import { GateError } from "@/lib/billing/errors";
+import { chargeAction, reserveAction } from "@/lib/billing/gate";
+import type { ReasonCode, WalletSummary } from "@/lib/billing/types";
+import { BRIEF_TASK, extractBrief } from "@/lib/brief/extract";
+import {
+  briefConflicts,
+  MAX_BRIEF_TEXT,
+  mergeBriefs,
+  MIN_BRIEF_TEXT,
+  storedBrief,
+  validateBrief,
+  type Brief,
+  type BriefConflict,
+  type BriefField,
+  type BriefWarning,
+} from "@/lib/brief/schema";
+import { BRIEF_COPY } from "@/lib/copy/brief";
+import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/session";
+import { resolveProjectType } from "@/lib/work-types";
+
+export type AnalyseBriefResult =
+  | {
+      ok: true;
+      /** Read values merged over the saved brief, ready for the confirmation card. */
+      proposed: Brief;
+      warnings: BriefWarning[];
+      conflicts: BriefConflict[];
+      wallet?: WalletSummary;
+    }
+  | {
+      ok: false;
+      message: string;
+      reason?: ReasonCode;
+      wallet?: WalletSummary;
+      /** Open the structured form instead (reading is unavailable or failed); no coins were used. */
+      fallback?: boolean;
+    };
+
+async function ownedProject(projectId: unknown, userId: string) {
+  if (typeof projectId !== "string" || !projectId || projectId.length > 64) return null;
+  return db.project.findFirst({
+    where: { id: projectId, userId },
+    select: { id: true, briefJson: true, briefConfirmedAt: true, projectType: true },
+  });
+}
+
+/**
+ * Reads the user's description into project details (2 coins, charged only when reading succeeds).
+ * Nothing is saved as confirmed here: the user checks every field on the confirmation card first.
+ */
+export async function analyseBriefAction(projectId: string, text: string): Promise<AnalyseBriefResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: BRIEF_COPY.notFound };
+  const project = await ownedProject(projectId, user.id);
+  if (!project) return { ok: false, message: BRIEF_COPY.notFound };
+
+  const description = typeof text === "string" ? text.trim() : "";
+  if (description.length < MIN_BRIEF_TEXT) return { ok: false, message: BRIEF_COPY.tooShort };
+  if (description.length > MAX_BRIEF_TEXT) return { ok: false, message: BRIEF_COPY.tooLong(MAX_BRIEF_TEXT) };
+
+  // The reservation row holds the coins while reading, so two concurrent requests cannot both pass
+  // the balance check; it is never shown as an output (see HIDDEN_TASKS).
+  const route = resolveRoute(BRIEF_TASK);
+  let reservation: { id: string; coinCost: number | null };
+  try {
+    reservation = await reserveAction(user.id, "brief", (tx, cost) =>
+      tx.generation.create({
+        data: {
+          userId: user.id,
+          projectId: project.id,
+          task: BRIEF_TASK,
+          provider: route.provider,
+          model: route.model,
+          promptVersion: PROMPT_VERSION,
+          status: "validating",
+          inputPaperIds: [],
+          coinAction: "brief",
+          coinCost: cost,
+        },
+        select: { id: true, coinCost: true },
+      }),
+    );
+  } catch (error) {
+    if (error instanceof GateError) return { ok: false, message: error.message, reason: error.reason, wallet: error.wallet ?? undefined };
+    throw error;
+  }
+  const release = (status: "complete" | "failed") =>
+    db.generation.updateMany({ where: { id: reservation.id, status: "validating" }, data: { status } }).catch(() => {});
+
+  let result: Awaited<ReturnType<typeof extractBrief>>;
+  try {
+    await db.project.update({ where: { id: project.id }, data: { briefRaw: description } });
+    result = await extractBrief(description);
+  } catch (error) {
+    await release("failed");
+    throw error;
+  }
+  if (!result.ok) {
+    await release("failed");
+    return {
+      ok: false,
+      fallback: true,
+      message: result.reason === "unavailable" ? BRIEF_COPY.unavailable : BRIEF_COPY.unreadable,
+    };
+  }
+
+  const costUsd = roundUsd(estimateCostUsd(TASK_ROUTES[BRIEF_TASK].tier, result.usage));
+  let wallet: WalletSummary | undefined;
+  try {
+    const usage = await db.usageEvent.create({
+      data: {
+        userId: user.id,
+        task: "brief",
+        provider: result.provider,
+        model: result.model,
+        inputTokens: result.usage.inputTokens,
+        outputTokens: result.usage.outputTokens,
+        cacheReadTokens: result.usage.cacheReadTokens,
+        costUsd: costUsd.toFixed(6),
+        generationId: reservation.id,
+      },
+      select: { id: true },
+    });
+    wallet = await chargeAction(user.id, "brief", {
+      generationId: reservation.id,
+      usageEventId: usage.id,
+      apiCostUsd: costUsd,
+      coins: reservation.coinCost ?? undefined,
+    });
+  } catch (error) {
+    console.error(JSON.stringify({ event: "billing.charge_failed", action: "brief", error: error instanceof Error ? error.name : "UnknownError" }));
+  } finally {
+    await release("complete");
+  }
+
+  const current = storedBrief(project);
+  return {
+    ok: true,
+    proposed: mergeBriefs(current, result.brief),
+    warnings: result.warnings,
+    conflicts: briefConflicts(current, result.brief),
+    wallet,
+  };
+}
+
+export type SaveBriefResult =
+  | { ok: true; brief: Brief; warnings: BriefWarning[] }
+  | { ok: false; message: string; errors?: Partial<Record<BriefField, string>> };
+
+/** Saves confirmed details (free: manual edits never cost coins). */
+export async function saveBriefAction(projectId: string, input: unknown): Promise<SaveBriefResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: BRIEF_COPY.notFound };
+  const project = await ownedProject(projectId, user.id);
+  if (!project) return { ok: false, message: BRIEF_COPY.notFound };
+
+  const checked = validateBrief(input);
+  if (!checked.ok) return { ok: false, message: BRIEF_COPY.saveFailed, errors: checked.errors };
+
+  const projectType = resolveProjectType(project.projectType, checked.brief.project_type);
+  const brief = { ...checked.brief, project_type: projectType };
+  await db.project.updateMany({
+    where: { id: project.id, userId: user.id },
+    data: {
+      briefJson: brief,
+      briefConfirmedAt: new Date(),
+      projectType,
+      citationStyle: brief.citation_style || "apa",
+    },
+  });
+  revalidatePath(`/projects/${project.id}`);
+  return { ok: true, brief, warnings: checked.warnings };
+}

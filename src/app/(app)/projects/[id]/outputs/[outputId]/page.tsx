@@ -1,14 +1,44 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeftIcon, CheckIcon, FileTextIcon, AlertIcon, BookmarkIcon } from "@/components/icons";
+import { ArrowLeftIcon, CheckIcon, DownloadIcon, FileTextIcon, AlertIcon, BookmarkIcon } from "@/components/icons";
 import { OutputDocument, ReferenceList } from "@/components/output-document";
-import { CopyButton, FailureCard, OutputStream, StillWriting } from "@/components/output-stream";
+import { ExportButton } from "@/components/export-button";
+import { FreeDocumentUpgrade } from "@/components/free-document-upgrade";
+import { CopyButton, FailureCard, OutputStream, StillWriting, type RetryRequest } from "@/components/output-stream";
 import { Badge } from "@/components/ui";
+import { RecentExports } from "@/components/recent-exports";
+import { ReportChapters } from "@/components/report-chapters";
+import { CitationStyleToggle } from "@/components/citation-style-toggle";
+import { EXPORT_COPY } from "@/lib/copy/export";
+import { listExports, loadReferencePapers } from "@/lib/export/queries";
+import { citationStyleOf, styleReferences } from "@/lib/export/references";
+import { getPlanConfig } from "@/lib/billing/config";
+import { previewActions } from "@/lib/billing/gate";
+import { IT_REPORT_COPY } from "@/lib/copy/it-report";
+import { chapterVersions } from "@/lib/it-report/rewrite";
+import { DOCUMENT_ACTIONS, type ActionId } from "@/lib/billing/defaults";
+import { exportState, freeDocumentPromptDue } from "@/lib/billing/locks";
+import { isPaidPlan } from "@/lib/billing/logic";
 import { OUTPUT_COPY } from "@/lib/copy";
+import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { db } from "@/lib/db";
 import { relativeDay } from "@/lib/format";
-import { outputKindOf, type OutputKind, type StoredReference, type StoredValidation } from "@/lib/generation/types";
+import {
+  CHAPTER_KINDS,
+  DECK_KINDS,
+  HIDDEN_TASKS,
+  outputKindOf,
+  type OutputKind,
+  type StoredReference,
+  type StoredValidation,
+  type SummaryFormat,
+} from "@/lib/generation/types";
+import { expireStaleGenerations } from "@/lib/generation/stale";
+import { PRESENTATION_COPY } from "@/lib/copy/presentation";
+import { parseDeck } from "@/lib/presentation/schema";
+import { PresentationPreview } from "@/components/presentation-preview";
+import { buttonClass } from "@/components/ui";
 import { getCurrentUser, requireUser } from "@/lib/session";
 
 const ENDPOINT: Record<OutputKind, string> = {
@@ -16,21 +46,16 @@ const ENDPOINT: Record<OutputKind, string> = {
   background: "background",
   summary: "summaries",
   qa: "questions",
+  "it-report": "it-report",
+  presentation: "presentation",
 };
-
-/** A row stuck in "streaming" this long was interrupted (for example by a server restart). */
-const STALE_MS = 15 * 60 * 1000;
-
-function isStale(updatedAt: Date) {
-  return Date.now() - updatedAt.getTime() > STALE_MS;
-}
 
 type Params = { params: Promise<{ id: string; outputId: string }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const [{ id, outputId }, user] = await Promise.all([params, getCurrentUser()]);
   const output = user
-    ? await db.generation.findFirst({ where: { id: outputId, projectId: id, userId: user.id }, select: { task: true } })
+    ? await db.generation.findFirst({ where: { id: outputId, projectId: id, userId: user.id, task: { notIn: HIDDEN_TASKS } }, select: { task: true } })
     : null;
   return { title: output ? OUTPUT_COPY.titles[outputKindOf(output.task)] : OUTPUT_COPY.metaTitle };
 }
@@ -38,18 +63,47 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 export default async function OutputPage({ params }: Params) {
   const { id: projectId, outputId } = await params;
   const user = await requireUser();
-  const output = await db.generation.findFirst({
-    where: { id: outputId, projectId, userId: user.id },
-    include: { project: { select: { id: true, title: true } } },
-  });
+  await expireStaleGenerations(new Date(), { id: outputId, userId: user.id });
+  const [output, plan, account] = await Promise.all([
+    db.generation.findFirst({
+      where: { id: outputId, projectId, userId: user.id, task: { notIn: HIDDEN_TASKS } },
+      include: { project: { select: { id: true, title: true, citationStyle: true } } },
+    }),
+    getPlanConfig(user.plan),
+    db.user.findUnique({ where: { id: user.id }, select: { freeUpgradePromptAt: true } }),
+  ]);
+  const exportLock = exportState(plan, user.planStatus);
+  const exports = output && exportLock === "open" ? await listExports(user.id, output.id) : [];
   if (!output) notFound();
+  const paid = isPaidPlan(plan);
+  const showFreePrompt = freeDocumentPromptDue({
+    paid,
+    promptShownAt: account?.freeUpgradePromptAt ?? null,
+    coinAction: output.coinAction,
+    status: output.status,
+  });
 
   const kind = outputKindOf(output.task);
-  const stale = isStale(output.updatedAt);
   const inProgress = output.status === "streaming" || output.status === "validating";
-  const refs = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
+  const deck = DECK_KINDS.has(kind) ? parseDeck(output.content) : null;
+  const retry: RetryRequest = {
+    kind,
+    format: (output.format as SummaryFormat | null) ?? undefined,
+    question: output.question ?? undefined,
+    instructions: output.instructions ?? undefined,
+  };
+  const style = citationStyleOf(output.project.citationStyle);
+  const storedRefs = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
+  const refs = style === "harvard" ? storedRefs : styleReferences(storedRefs, await loadReferencePapers(storedRefs), style);
   const validation = output.validation as StoredValidation | null;
   const finished = (output.status === "complete" || output.status === "flagged") && output.content;
+  const chaptered = CHAPTER_KINDS.has(kind);
+  // A chaptered report lists only the sources it actually cites.
+  const sourceRefs = chaptered ? refs.filter((r) => r.cited) : refs;
+  const [versions, prices] =
+    chaptered && finished
+      ? await Promise.all([chapterVersions(user.id, output.id), previewActions(user.id, ["rewrite"])])
+      : [[], null];
   const when = `${relativeDay(output.createdAt)}, ${output.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 
   return (
@@ -72,44 +126,73 @@ export default async function OutputPage({ params }: Params) {
             {kind === "qa" && <span className="text-faint">·</span>}
             {output.format && <span>{OUTPUT_COPY.formatLabel[output.format]}</span>}
             {output.format && <span className="text-faint">·</span>}
-            <span>{OUTPUT_COPY.papersUsed(output.inputPaperIds.length)}</span>
-            <span className="text-faint">·</span>
+            {!DECK_KINDS.has(kind) && (!chaptered || output.inputPaperIds.length > 0) && (
+              <>
+                <span>{OUTPUT_COPY.papersUsed(output.inputPaperIds.length)}</span>
+                <span className="text-faint">·</span>
+              </>
+            )}
             <span>{when}</span>
             {finished && (
               <Badge tone={output.status === "complete" ? "oa" : "paywall"}>{OUTPUT_COPY.status[output.status]}</Badge>
             )}
           </div>
+          {output.instructions && (
+            <p className="mt-2 max-w-2xl whitespace-pre-line break-words text-sm text-muted">
+              <span className="font-semibold text-ink">{OUTPUT_COPY.yourInstructions}</span> {output.instructions}
+            </p>
+          )}
         </div>
-        {finished && <CopyButton content={output.content!} references={refs} />}
+        {finished && deck && !plan.documentKinds.includes("presentation") && (
+          <p className="text-sm text-muted">{PRESENTATION_COPY.downloadLocked}</p>
+        )}
+        {finished && deck && plan.documentKinds.includes("presentation") && (
+          <a href={`/api/projects/${projectId}/outputs/${output.id}/pptx`} download className={buttonClass("primary", "md")}>
+            <DownloadIcon className="size-4" />
+            {PRESENTATION_COPY.download}
+          </a>
+        )}
+        {finished && !DECK_KINDS.has(kind) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyButton content={output.content!} references={refs} />
+            <ExportButton
+              outputId={output.id}
+              projectId={projectId}
+              state={exportLock}
+              projectStyle={style}
+              lockedMessage={plan.canExport && user.planStatus === "lapsed" ? EXPORT_COPY.lapsed : undefined}
+            />
+          </div>
+        )}
       </header>
+      {finished && !DECK_KINDS.has(kind) && exports.length > 0 && (
+        <div className="mt-4">
+          <RecentExports exports={exports} />
+        </div>
+      )}
+      {finished && showFreePrompt && <FreeDocumentUpgrade documentKind={DOCUMENT_ACTIONS[output.coinAction as ActionId] ?? "lit-review"} />}
 
       <div className="mt-6">
         {output.status === "pending" && (
           <OutputStream endpoint={`/api/projects/${projectId}/${ENDPOINT[kind]}`} outputId={output.id} projectId={projectId} />
         )}
-        {inProgress && !stale && <StillWriting />}
-        {(output.status === "failed" || (inProgress && stale) || ((output.status === "complete" || output.status === "flagged") && !output.content)) && (
-          <FailureCard message={output.error ?? OUTPUT_COPY.errors.failed} projectId={projectId} />
+        {inProgress && <StillWriting />}
+        {(output.status === "failed" || ((output.status === "complete" || output.status === "flagged") && !output.content)) && (
+          <FailureCard message={output.error ?? OUTPUT_COPY.errors.failed} projectId={projectId} retry={retry} />
+        )}
+        {finished && DECK_KINDS.has(kind) && !deck && (
+          <FailureCard message={PRESENTATION_COPY.unreadable} projectId={projectId} retry={retry} />
         )}
 
-        {finished && (
+        {finished && deck && (
           <div className="space-y-6">
-            <ValidationNotice validation={validation} status={output.status} />
-
-            <section aria-labelledby="draft-text" className="rounded-2xl border border-line bg-surface shadow-soft">
-              <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-8">
-                <FileTextIcon className="size-4 text-accent" />
-                <h2 id="draft-text" className="text-xs font-semibold uppercase tracking-wide text-accent-ink">
-                  {OUTPUT_COPY.draftLabel}
-                </h2>
-                <p className="w-full text-xs leading-relaxed text-muted">{OUTPUT_COPY.draftNotice}</p>
-              </div>
-              <article className="px-5 py-6 sm:px-8">
-                <OutputDocument markdown={output.content!} references={refs} />
-              </article>
-              <p className="border-t border-line px-5 py-3 text-xs text-faint sm:px-8">{OUTPUT_COPY.disclosure}</p>
+            <section aria-labelledby="slides" className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-8">
+              <h2 id="slides" className="sr-only">
+                {PRESENTATION_COPY.outputTitle}
+              </h2>
+              <PresentationPreview deck={deck} />
+              <p className="mt-6 border-t border-line pt-3 text-xs text-faint">{OUTPUT_COPY.disclosure}</p>
             </section>
-
             {refs.length > 0 && (
               <section aria-labelledby="sources" className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-8">
                 <div className="flex items-center gap-2">
@@ -118,10 +201,69 @@ export default async function OutputPage({ params }: Params) {
                     {OUTPUT_COPY.sourcesLabel}
                   </h2>
                 </div>
-                <p className="mt-1 text-xs leading-relaxed text-muted">{OUTPUT_COPY.sourcesNotice}</p>
-                <h3 className="mt-5 text-lg font-bold tracking-tight text-ink">{OUTPUT_COPY.referencesHeading}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted">{PRESENTATION_COPY.sourcesNotice}</p>
                 <div className="mt-3">
                   <ReferenceList references={refs} projectId={projectId} />
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+
+        {finished && !DECK_KINDS.has(kind) && (
+          <div className="space-y-6">
+            <ValidationNotice validation={validation} status={output.status} />
+
+            <section aria-labelledby="document-text" className="rounded-2xl border border-line bg-surface shadow-soft">
+              <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-8">
+                <FileTextIcon className="size-4 text-accent" />
+                <h2 id="document-text" className="text-xs font-semibold uppercase tracking-wide text-accent-ink">
+                  {OUTPUT_COPY.documentLabel}
+                </h2>
+                {refs.length > 0 && (
+                  <div className="ml-auto">
+                    <CitationStyleToggle projectId={projectId} style={style} />
+                  </div>
+                )}
+                {!plan.canExport && (
+                  <span className="select-none rounded-full bg-sunken px-2 py-0.5 text-[0.6875rem] font-medium text-faint">
+                    {UPGRADE_COPY.watermark}
+                  </span>
+                )}
+                <p className="w-full text-xs leading-relaxed text-muted">{OUTPUT_COPY.documentNotice}</p>
+              </div>
+              <article className="px-5 py-6 sm:px-8">
+                {chaptered && prices ? (
+                  <ReportChapters
+                    markdown={output.content!}
+                    references={refs}
+                    projectId={projectId}
+                    outputId={output.id}
+                    versions={versions}
+                    rewritePrice={prices.rewrite}
+                    plan={plan.id}
+                  />
+                ) : (
+                  <OutputDocument markdown={output.content!} references={refs} />
+                )}
+              </article>
+              <p className="border-t border-line px-5 py-3 text-xs text-faint sm:px-8">{OUTPUT_COPY.disclosure}</p>
+            </section>
+
+            {sourceRefs.length > 0 && (
+              <section aria-labelledby="sources" className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-8">
+                <div className="flex items-center gap-2">
+                  <BookmarkIcon className="size-4 text-oa" />
+                  <h2 id="sources" className="text-xs font-semibold uppercase tracking-wide text-oa">
+                    {OUTPUT_COPY.sourcesLabel}
+                  </h2>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-muted">
+                  {chaptered ? IT_REPORT_COPY.sourcesNotice : OUTPUT_COPY.sourcesNotice}
+                </p>
+                <h3 className="mt-5 text-lg font-bold tracking-tight text-ink">{OUTPUT_COPY.referencesHeading}</h3>
+                <div className="mt-3">
+                  <ReferenceList references={sourceRefs} projectId={projectId} />
                 </div>
               </section>
             )}

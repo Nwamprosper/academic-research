@@ -24,15 +24,15 @@ export function HomeGreeting({ name, recentTopic }: { name: string | null; recen
   return (
     <div className="text-center">
       <h1
-        className={`text-balance text-3xl font-bold tracking-tight text-ink sm:text-[2.5rem] sm:leading-tight ${
+        className={`flex min-h-[2lh] flex-col justify-end text-balance text-3xl font-bold tracking-tight text-ink sm:block sm:min-h-0 sm:text-[2.5rem] sm:leading-tight ${
           ready ? "animate-fade-up" : "invisible"
         }`}
         style={ready ? { animationDuration: "520ms" } : undefined}
       >
-        {ready ? welcome.greeting : WELCOME_COPY.placeholder(name)}
+        <span>{ready ? welcome.greeting : WELCOME_COPY.placeholder(name)}</span>
       </h1>
       <p
-        className={`mt-3 min-h-[2lh] text-balance text-lg text-muted sm:min-h-[1lh] sm:text-xl ${
+        className={`mt-3 min-h-[2lh] text-balance text-lg text-muted sm:text-xl ${
           ready ? "animate-fade-up" : "invisible"
         }`}
         style={ready ? { animationDuration: "520ms", animationDelay: "120ms" } : undefined}

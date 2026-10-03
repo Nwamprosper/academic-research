@@ -1,0 +1,45 @@
+"use server";
+
+import { after } from "next/server";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { UPLOADS_COPY } from "@/lib/copy/uploads";
+import { getCurrentUser } from "@/lib/session";
+import { blobConfigured } from "@/lib/uploads/blob";
+import { deleteProjectFile, processProjectFile, retryProjectFile, setTextConfirmed } from "@/lib/uploads/service";
+
+export type FileActionResult = { ok: true } | { ok: false; message: string };
+
+const idSchema = z.string().min(1).max(64);
+
+async function ownerId(): Promise<string | null> {
+  const user = await getCurrentUser();
+  return user?.id ?? null;
+}
+
+export async function retryFileAction(fileId: string): Promise<FileActionResult> {
+  const userId = await ownerId();
+  const id = idSchema.safeParse(fileId);
+  if (!userId || !id.success) return { ok: false, message: UPLOADS_COPY.retryFailed };
+  if (!blobConfigured()) return { ok: false, message: UPLOADS_COPY.errors.notSetUp };
+  if (!(await retryProjectFile(userId, id.data))) return { ok: false, message: UPLOADS_COPY.retryFailed };
+  after(() => processProjectFile(id.data));
+  return { ok: true };
+}
+
+export async function confirmFileTextAction(fileId: string, confirmed: boolean): Promise<FileActionResult> {
+  const userId = await ownerId();
+  const id = idSchema.safeParse(fileId);
+  if (!userId || !id.success || typeof confirmed !== "boolean") return { ok: false, message: UPLOADS_COPY.confirmFailed };
+  if (!(await setTextConfirmed(userId, id.data, confirmed))) return { ok: false, message: UPLOADS_COPY.confirmFailed };
+  return { ok: true };
+}
+
+export async function deleteFileAction(fileId: string): Promise<FileActionResult> {
+  const userId = await ownerId();
+  const id = idSchema.safeParse(fileId);
+  if (!userId || !id.success) return { ok: false, message: UPLOADS_COPY.removeFailed };
+  if (!(await deleteProjectFile(userId, id.data))) return { ok: false, message: UPLOADS_COPY.removeFailed };
+  revalidatePath("/account");
+  return { ok: true };
+}

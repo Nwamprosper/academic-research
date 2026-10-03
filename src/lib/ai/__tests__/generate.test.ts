@@ -62,24 +62,30 @@ describe("generate", () => {
   });
 
   it("streams text deltas and resolves the final result", async () => {
-    const openai = fakeAdapter("openai", ["a", "b", "c"]);
+    const anthropic = fakeAdapter("anthropic", ["a", "b", "c"]);
     const stream = generate(
       { task: "paper-summary-basic", system: "s", messages: [{ role: "user", content: "x" }], stream: true },
-      { adapters: { openai: openai.adapter } },
+      { adapters: { anthropic: anthropic.adapter } },
     );
     const seen: string[] = [];
     for await (const delta of stream) seen.push(delta);
     expect(seen).toEqual(["a", "b", "c"]);
     const result = await stream.result;
-    expect(result).toMatchObject({ provider: "openai", model: "gpt-5.4-mini", text: "abc" });
-    expect(openai.calls[0]).toMatchObject({ effort: "low", temperature: undefined });
+    expect(result).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5", text: "abc" });
+    expect(anthropic.calls[0]).toMatchObject({ effort: "low", temperature: undefined, maxTokens: 900 });
+  });
+
+  it("drops effort for models that do not accept it", () => {
+    vi.stubEnv("ANTHROPIC_MODEL_SONNET", "claude-sonnet-4-5-20250929");
+    const { request } = buildProviderRequest({ task: "paper-summary-basic", system: "s", messages: [] });
+    expect(request).toMatchObject({ model: "claude-sonnet-4-5-20250929", effort: undefined, temperature: 0.2 });
   });
 
   it("exposes a ReadableStream for route handlers", async () => {
-    const openai = fakeAdapter("openai", ["x", "y"]);
+    const anthropic = fakeAdapter("anthropic", ["x", "y"]);
     const stream = generate(
       { task: "topic-label", system: "s", messages: [{ role: "user", content: "t" }], stream: true },
-      { adapters: { openai: openai.adapter } },
+      { adapters: { anthropic: anthropic.adapter } },
     );
     expect(await new Response(stream.toReadableStream()).text()).toBe("xy");
   });
@@ -157,7 +163,7 @@ describe("generate", () => {
     );
     await expect(
       generate({ task: "topic-label", system: "s", messages: [{ role: "user", content: "x" }] }),
-    ).rejects.toMatchObject({ envVar: "OPENAI_API_KEY" });
+    ).rejects.toMatchObject({ envVar: "ANTHROPIC_API_KEY" });
   });
 
   it("caps per-call maxTokens at twice the route", () => {

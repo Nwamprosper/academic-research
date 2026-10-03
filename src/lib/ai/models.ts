@@ -4,10 +4,16 @@ import type { AIProvider } from "./errors";
 /**
  * Every AI call names a task, never a model id. Change routing here only.
  *
- * - opus: accuracy-critical synthesis and interpretation.
- * - sonnet: other accuracy-sensitive work (structured summaries, extraction, Q&A, checks, edits).
- * - openai-light: low-cost, low-stakes helpers.
- * - openai-embedding: vectors for the search index.
+ * Drafting runs on Anthropic Claude only, split by workload:
+ * - opus: accuracy-critical, long synthesis across many sources (literature review, background,
+ *   discussion, results interpretation, gap analysis). Few calls per user, large outputs, and errors
+ *   here are the most costly to the student, so the strongest model is worth its price.
+ * - sonnet: structured, high-volume or latency-sensitive work (summaries, extraction, Q&A, edits,
+ *   citation checks, reading images, IT reports, presentations, short helpers). Basic summaries and the tiny helpers
+ *   also run at low effort with small output caps to keep them fast and cheap.
+ *
+ * `embed` is an optional capability: OpenAI embeddings are used only when `OPENAI_API_KEY` is set
+ * (see `embeddingsEnabled`). Without it, retrieval uses Postgres full-text search alone.
  */
 export const TASK_KINDS = [
   "paper-summary-basic",
@@ -22,24 +28,27 @@ export const TASK_KINDS = [
   "discussion",
   "results-interpretation",
   "gap-analysis",
+  "it-report",
+  "presentation",
   "query-rewrite",
   "topic-label",
+  "image-read",
   "embed",
 ] as const;
 
 export type TaskKind = (typeof TASK_KINDS)[number];
 export type GenerationTask = Exclude<TaskKind, "embed">;
-export type ModelTier = "opus" | "sonnet" | "openai-light" | "openai-embedding";
+export type ModelTier = "opus" | "sonnet" | "openai-embedding";
 export type Effort = "low" | "medium" | "high";
 
 export type TaskRoute = {
   provider: AIProvider;
   tier: ModelTier;
-  /** Output token cap (`max_tokens` / `max_output_tokens`). */
+  /** Output token cap (`max_tokens`). */
   maxTokens: number;
   /** Sent only to models that still accept it; see `supportsTemperature`. */
   temperature: number;
-  /** Reasoning effort. Omitted for Anthropic unless set (the API default is high). */
+  /** Effort (`output_config.effort`). Omitted unless set (the API default is high); see `supportsEffort`. */
   effort?: Effort;
   /** Budget for the retrieved-sources block in the prompt. */
   contextTokens: number;
@@ -48,14 +57,12 @@ export type TaskRoute = {
 export const DEFAULT_MODELS: Record<ModelTier, string> = {
   opus: "claude-opus-5-5",
   sonnet: "claude-sonnet-5-5",
-  "openai-light": "gpt-5.4-mini",
   "openai-embedding": "text-embedding-3-small",
 };
 
 export const MODEL_ENV: Record<ModelTier, string> = {
   opus: "ANTHROPIC_MODEL_OPUS",
   sonnet: "ANTHROPIC_MODEL_SONNET",
-  "openai-light": "OPENAI_MODEL",
   "openai-embedding": "OPENAI_EMBEDDING_MODEL",
 };
 
@@ -74,28 +81,20 @@ const opus = (maxTokens: number, contextTokens: number): TaskRoute => ({
   contextTokens,
 });
 
-const sonnet = (maxTokens: number, contextTokens: number, temperature = 0.2): TaskRoute => ({
+const sonnet = (maxTokens: number, contextTokens: number, temperature = 0.2, effort?: Effort): TaskRoute => ({
   provider: "anthropic",
   tier: "sonnet",
   maxTokens,
   temperature,
-  contextTokens,
-});
-
-const light = (maxTokens: number, contextTokens: number, temperature = 0.2): TaskRoute => ({
-  provider: "openai",
-  tier: "openai-light",
-  maxTokens,
-  temperature,
-  effort: "low",
+  ...(effort ? { effort } : {}),
   contextTokens,
 });
 
 export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
-  "paper-summary-basic": light(800, 12_000),
+  "paper-summary-basic": sonnet(900, 12_000, 0.2, "low"),
   "paper-summary-detailed": sonnet(4_000, 40_000),
   "paper-summary-academic": sonnet(4_000, 40_000),
-  "extract-fields": sonnet(3_000, 40_000, 0),
+  "extract-fields": sonnet(3_000, 40_000, 0, "medium"),
   qa: sonnet(2_000, 16_000),
   edit: sonnet(6_000, 24_000, 0.3),
   "validate-citations": sonnet(3_000, 24_000, 0),
@@ -104,8 +103,14 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   discussion: opus(8_000, 60_000),
   "results-interpretation": opus(6_000, 40_000),
   "gap-analysis": opus(5_000, 60_000),
-  "query-rewrite": light(400, 1_000),
-  "topic-label": light(100, 2_000, 0),
+  /** Industrial training report: long, built mostly from the brief and the user's uploads. */
+  "it-report": sonnet(12_000, 40_000, 0.3),
+  /** Slides (structured JSON) built only from the user's uploaded documents. */
+  presentation: sonnet(8_000, 40_000, 0.2),
+  "query-rewrite": sonnet(200, 1_000, 0.2, "low"),
+  "topic-label": sonnet(60, 2_000, 0, "low"),
+  /** Uploaded images: transcription and factual description (vision input). */
+  "image-read": sonnet(6_000, 0, 0),
   embed: { provider: "openai", tier: "openai-embedding", maxTokens: 0, temperature: 0, contextTokens: 0 },
 };
 
@@ -116,8 +121,12 @@ function envValue(name: string): string | undefined {
   return value ? value : undefined;
 }
 
+/** Plausible model id; rejects API keys pasted into a model variable so they are never sent or stored as a model. */
+const MODEL_ID_RE = /^(?!sk-)[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+
 export function modelForTier(tier: ModelTier): string {
-  return envValue(MODEL_ENV[tier]) ?? DEFAULT_MODELS[tier];
+  const override = envValue(MODEL_ENV[tier]);
+  return override && MODEL_ID_RE.test(override) ? override : DEFAULT_MODELS[tier];
 }
 
 /** Route + model id for a task, with env overrides applied at call time. */
@@ -127,12 +136,24 @@ export function resolveRoute(task: TaskKind): ResolvedRoute {
   return { ...route, task, model: modelForTier(route.tier) };
 }
 
+/** Whether a provider key is configured (never reads or returns the value itself). */
+export function hasApiKey(provider: AIProvider): boolean {
+  return Boolean(envValue(API_KEY_ENV[provider]));
+}
+
+/** Vector embeddings are optional: on only when the embedding provider's key is set. */
+export function embeddingsEnabled(): boolean {
+  return hasApiKey(TASK_ROUTES.embed.provider);
+}
+
 export function embeddingDimensions(): number {
   const raw = envValue("OPENAI_EMBEDDING_DIMENSIONS");
   if (!raw) return DEFAULT_EMBEDDING_DIMENSIONS;
   const parsed = Number.parseInt(raw, 10);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_EMBEDDING_DIMENSIONS;
 }
+
+const LEGACY_CLAUDE = /^claude-(3|instant|2)/;
 
 /**
  * Claude models released after Opus 4.6 reject any temperature other than 1, and OpenAI
@@ -141,13 +162,20 @@ export function embeddingDimensions(): number {
 export function supportsTemperature(provider: AIProvider, model: string): boolean {
   const id = model.toLowerCase();
   if (provider === "anthropic") {
-    return /^claude-(3|instant|2)/.test(id) || /^claude-(opus|sonnet|haiku)-4(-[0-6])?(-\d{8})?$/.test(id);
+    return LEGACY_CLAUDE.test(id) || /^claude-(opus|sonnet|haiku)-4(-[0-6])?(-\d{8})?$/.test(id);
   }
   return /^(gpt-4|gpt-3\.5|chatgpt-4o)/.test(id);
 }
 
-/** OpenAI reasoning models accept `reasoning.effort`; older chat models do not. */
-export function supportsReasoningEffort(provider: AIProvider, model: string): boolean {
-  if (provider !== "openai") return false;
-  return /^(o\d|gpt-[5-9])/.test(model.toLowerCase());
+/**
+ * Effort is accepted by Claude Opus 4.5+ and Sonnet 4.6+ (`output_config.effort`) and by OpenAI
+ * reasoning models (`reasoning.effort`). Older models reject it, so it is dropped for them.
+ */
+export function supportsEffort(provider: AIProvider, model: string): boolean {
+  const id = model.toLowerCase();
+  if (provider === "openai") return /^(o\d|gpt-[5-9])/.test(id);
+  if (LEGACY_CLAUDE.test(id) || id.startsWith("claude-haiku")) return false;
+  if (/^claude-opus-4(-[0-4])?(-\d{8})?$/.test(id)) return false;
+  if (/^claude-sonnet-4(-[0-5])?(-\d{8})?$/.test(id)) return false;
+  return id.startsWith("claude-");
 }

@@ -6,7 +6,10 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { signIn, signOut } from "@/auth";
+import { isDisposableEmail } from "@/lib/auth/disposable-domains";
+import { sendVerificationLink } from "@/lib/auth/verification";
 import { AUTH_COPY } from "@/lib/copy";
+import { VERIFY_EMAIL_COPY } from "@/lib/copy/verify-email";
 import { db } from "@/lib/db";
 import { emailConfigured, sendPasswordResetEmail } from "@/lib/email";
 import { formatName } from "@/lib/format-name";
@@ -50,16 +53,20 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
   const parsed = registerSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
+  if (isDisposableEmail(parsed.data.email)) return { error: VERIFY_EMAIL_COPY.disposable };
+
   const existing = await db.user.findUnique({ where: { email: parsed.data.email } });
   if (existing) return { error: ERR.emailTaken };
 
-  await db.user.create({
+  const user = await db.user.create({
     data: {
       name: formatName(parsed.data.name),
       email: parsed.data.email,
       passwordHash: await bcrypt.hash(parsed.data.password, 12),
     },
   });
+  // Sign-in continues even if the email fails; the app-shell banner offers "Resend link".
+  await sendVerificationLink(user.id).catch((error) => console.error(error));
 
   await signIn("credentials", {
     email: parsed.data.email,

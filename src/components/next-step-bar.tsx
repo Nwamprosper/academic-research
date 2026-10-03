@@ -1,26 +1,100 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { startGenerationAction } from "@/lib/actions/generations";
+import { PLANS_HREF } from "@/lib/billing/links";
+import { isDocumentUsed, isPlanLocked, opensUpgradeScreen, type LockState } from "@/lib/billing/locks";
+import { WALLET_EVENT, type ActionPrice, type NextStepPricing, type ReasonCode } from "@/lib/billing/types";
+import type { Brief } from "@/lib/brief/schema";
 import { NEXT_STEP_COPY, OUTPUT_COPY, PICKS_COPY, type NextStepId } from "@/lib/copy";
-import { MAX_QUESTION_LENGTH, MIN_PAPERS, SUMMARY_FORMATS, type OutputKind, type SummaryFormat } from "@/lib/generation/types";
-import { AlertIcon, ArrowRightIcon, BookmarkIcon, FileTextIcon, XIcon } from "./icons";
+import { COINS_COPY, suggestsUpgrade } from "@/lib/copy/coins";
+import { UPGRADE_COPY } from "@/lib/copy/upgrade";
+import { UPLOADS_COPY } from "@/lib/copy/uploads";
+import {
+  hasEnoughSources,
+  MAX_INSTRUCTIONS_LENGTH,
+  MAX_QUESTION_LENGTH,
+  MIN_SOURCES,
+  SUMMARY_FORMATS,
+  type OutputKind,
+  type SummaryFormat,
+} from "@/lib/generation/types";
+import { AddMaterialsButton, AddMaterialsDialog } from "./add-materials-dialog";
+import { AlertIcon, ArrowRightIcon, BookmarkIcon, ChevronDownIcon, FileTextIcon, LockIcon, XIcon } from "./icons";
 import { Loader } from "./loader";
+import { closesOnKey, closesOnPointer } from "./panel-dismiss";
+import { ProjectBrief } from "./project-brief";
+import { ProjectFiles, type FilesConfig, type ProjectUploads } from "./project-files";
 import { cx } from "./ui";
 import { useDictation } from "./use-dictation";
+import { useUpgradePrompt } from "./upgrade-prompt";
+import { UploadEntry } from "./upload-entry";
 import { VoiceInputButton } from "./voice-input-button";
 
-type Reply = { text: string; tone: "info" | "error" };
+type Reply = { text: string; tone: "info" | "error"; upgrade?: boolean };
 
+/** Sections of the optional area under the bar. */
+export type PanelSection = "instructions" | "details" | "files";
+export type PanelState = { open: boolean; focus: PanelSection | null };
+
+/** Server data for the optional area: the project brief and the plan's uploads. */
+export type ProjectPanelData = {
+  brief: { initial: Brief | null; raw: string | null; price: ActionPrice; analysisAvailable: boolean };
+  uploads: { state: LockState; config: FilesConfig | null };
+};
+
+const SECTION_ID: Record<PanelSection, string> = {
+  instructions: "next-step-instructions",
+  details: "next-step-details",
+  files: "next-step-files",
+};
+
+const WIDE_QUERY = "(min-width: 40rem)";
+
+function subscribeWide(onChange: () => void) {
+  const query = window.matchMedia(WIDE_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+/** True from the `sm` breakpoint up; the optional area is inline there and a bottom sheet below it. */
+function useWide(): boolean {
+  return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_QUERY).matches, () => true);
+}
+
+function priceFor(pricing: NextStepPricing, kind: OutputKind, format: SummaryFormat): ActionPrice {
+  if (kind === "summary") return pricing.summary[format];
+  return pricing[kind];
+}
+
+/**
+ * "Choose a next step": question input with "+" (add materials) and voice input, the three next-step options
+ * once a paper is selected or a file is ready, and a closable "Optional instructions" area with the
+ * per-request instructions, Project details and Files.
+ */
 export function NextStepBar({
   projectId,
   count,
+  pricing,
   onOpenPicks,
+  data,
+  uploads,
+  panel,
+  onPanelChange,
 }: {
   projectId: string;
+  /** Selected papers. */
   count: number;
+  pricing: NextStepPricing;
   onOpenPicks: () => void;
+  data: ProjectPanelData;
+  /** The project's uploads (ready files count as sources together with the selected papers). */
+  uploads: ProjectUploads;
+  panel: PanelState;
+  onPanelChange: (next: PanelState) => void;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<NextStepId | null>(null);
@@ -28,40 +102,96 @@ export function NextStepBar({
   const [reply, setReply] = useState<Reply | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<NextStepId | "qa" | null>(null);
+  const [instructions, setInstructions] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [, startTransition] = useTransition();
+  const { openUpgrade } = useUpgradePrompt();
   const inputRef = useRef<HTMLInputElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const dictation = useDictation({ value: text, onChange: setText, maxLength: MAX_QUESTION_LENGTH * 2, inputRef });
+  const wide = useWide();
+  const readyFiles = uploads.files.filter((f) => f.status === "ready").length;
+  const sources = count + readyFiles;
+  const hasSources = sources > 0;
+
+  const openPanel = useCallback((focus: PanelSection | null = null) => onPanelChange({ open: true, focus }), [onPanelChange]);
+  const closePanel = useCallback(() => onPanelChange({ open: false, focus: null }), [onPanelChange]);
+
+  // Inline area (wide screens): Esc and a press outside the bar close it; the bottom sheet handles its own.
+  useEffect(() => {
+    if (!panel.open || !wide) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.defaultPrevented && closesOnKey(true, event.key)) closePanel();
+    };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const insideBar = Boolean(target && barRef.current?.contains(target));
+      const insideDialog = Boolean(target?.closest('[role="dialog"], [role="alertdialog"]'));
+      if (closesOnPointer({ open: true, wide, insidePanel: insideBar, insideToggle: insideBar, insideDialog })) closePanel();
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [panel.open, wide, closePanel]);
+
+  /** Explains a blocked option; plan locks and empty coins also open the upgrade screen. */
+  function explainBlocked(reason: ReasonCode, message: string) {
+    const documentUsed = reason === "DOC_LOCKED";
+    setReply({ text: documentUsed ? UPGRADE_COPY.documentUsed : message, tone: "info", upgrade: suggestsUpgrade(reason, pricing.plan) });
+    if (opensUpgradeScreen(reason, pricing.plan)) openUpgrade({ reason });
+  }
 
   function start(kind: OutputKind, id: NextStepId | "qa", options: { format?: SummaryFormat; question?: string } = {}) {
     if (busy) return;
-    const needed = MIN_PAPERS[kind];
-    if (count < needed) {
+    if (!hasEnoughSources(kind, count, readyFiles)) {
       const label = kind === "qa" ? NEXT_STEP_COPY.askTask : OUTPUT_COPY.titles[kind];
-      setReply({ text: NEXT_STEP_COPY.tooFew(needed, count, label), tone: "info" });
+      setReply({ text: NEXT_STEP_COPY.tooFew(MIN_SOURCES[kind], sources, label), tone: "info" });
+      return;
+    }
+    const blocked = priceFor(pricing, kind, options.format ?? format).blocked;
+    if (blocked) {
+      explainBlocked(blocked.reason, blocked.message);
+      return;
+    }
+    const extra = kind === "lit-review" || kind === "background" ? instructions.trim() : "";
+    if (extra.length > MAX_INSTRUCTIONS_LENGTH) {
+      setReply({ text: NEXT_STEP_COPY.instructionsTooLong(MAX_INSTRUCTIONS_LENGTH), tone: "info" });
       return;
     }
     setBusy(id);
     setReply(null);
     startTransition(async () => {
-      const result = await startGenerationAction(projectId, kind, options);
+      const result = await startGenerationAction(projectId, kind, extra ? { ...options, instructions: extra } : options);
       if (result.ok) {
         router.push(`/projects/${projectId}/outputs/${result.outputId}`);
         return;
       }
       setBusy(null);
-      setReply({ text: result.message, tone: "error" });
+      if (result.wallet) window.dispatchEvent(new CustomEvent(WALLET_EVENT, { detail: result.wallet }));
+      if (result.reason) {
+        explainBlocked(result.reason, result.message);
+        router.refresh();
+      } else {
+        setReply({ text: result.message, tone: "error" });
+      }
     });
   }
 
+  function isBlocked(id: NextStepId): boolean {
+    if (id === "summary") return SUMMARY_FORMATS.every((f) => pricing.summary[f].blocked);
+    return Boolean(pricing[id].blocked);
+  }
+
   function pick(id: NextStepId) {
-    if (id === "save") {
-      setSelected(null);
-      setReply({ text: NEXT_STEP_COPY.replies.save(count), tone: "info" });
-      return;
-    }
     if (id === "summary") {
-      setReply(null);
-      setSelected((v) => (v === "summary" ? null : "summary"));
+      const blocked = isBlocked("summary") ? pricing.summary.basic.blocked : null;
+      if (blocked) explainBlocked(blocked.reason, blocked.message);
+      else setReply(null);
+      setSelected((v) => (v === "summary" || blocked ? null : "summary"));
       return;
     }
     setSelected(id);
@@ -74,7 +204,7 @@ export function NextStepBar({
     const question = text.trim();
     if (!question) {
       if (selected === "summary") start("summary", "summary", { format });
-      else setReply({ text: NEXT_STEP_COPY.questionEmpty, tone: "info" });
+      else setReply({ text: hasSources ? NEXT_STEP_COPY.questionEmpty : NEXT_STEP_COPY.selectFirst, tone: "info" });
       return;
     }
     if (question.length > MAX_QUESTION_LENGTH) {
@@ -84,8 +214,58 @@ export function NextStepBar({
     start("qa", "qa", { question });
   }
 
+  /** "+": Free sees the upgrade screen (uploads are locked); paid plans get the add-materials dialog. */
+  function addMaterials() {
+    if (!uploads.enabled) {
+      openUpgrade({ reason: "NEED_UPGRADE" });
+      return;
+    }
+    setDialogOpen(true);
+  }
+
+  function addChosen(files: File[]) {
+    setDialogOpen(false);
+    uploads.addFiles(files);
+    openPanel("files");
+  }
+
+  function onDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    setDragging(true);
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.files.length) return;
+    event.preventDefault();
+    setDragging(false);
+    if (!uploads.enabled) {
+      openUpgrade({ reason: "NEED_UPGRADE" });
+      return;
+    }
+    if (!uploads.configured) {
+      setDialogOpen(true);
+      return;
+    }
+    addChosen(Array.from(event.dataTransfer.files));
+  }
+
+  const hasInstructions = instructions.trim().length > 0;
+  const panelContent = (
+    <OptionsPanel
+      projectId={projectId}
+      plan={pricing.plan}
+      data={data}
+      uploads={uploads}
+      instructions={instructions}
+      onInstructions={setInstructions}
+      disabled={busy !== null}
+      onBriefSaved={() => router.refresh()}
+    />
+  );
+
   return (
-    <div className="animate-fade-up sticky bottom-4 z-20 mt-8">
+    <div ref={barRef} className="animate-fade-up sticky bottom-4 z-20 mt-8">
       {reply && (
         <div
           role={reply.tone === "error" ? "alert" : "status"}
@@ -99,7 +279,17 @@ export function NextStepBar({
           ) : (
             <FileTextIcon className="mt-0.5 size-4 shrink-0 text-accent" />
           )}
-          <p className="flex-1 leading-relaxed">{reply.text}</p>
+          <p className="flex-1 leading-relaxed">
+            {reply.text}
+            {reply.upgrade && (
+              <>
+                {" "}
+                <Link href={PLANS_HREF} className="font-semibold text-accent-ink underline-offset-2 hover:underline">
+                  {COINS_COPY.upgradeLink}
+                </Link>
+              </>
+            )}
+          </p>
           <button
             type="button"
             onClick={() => setReply(null)}
@@ -111,106 +301,347 @@ export function NextStepBar({
         </div>
       )}
 
-      <form onSubmit={submit} className="rounded-3xl border border-line bg-surface/95 p-3 shadow-pop backdrop-blur">
-        <div className="flex items-center justify-between gap-3 px-2 pt-0.5">
-          <p className="text-sm font-semibold text-ink">{NEXT_STEP_COPY.prompt}</p>
-          <button
-            type="button"
-            onClick={onOpenPicks}
-            className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-ink @4xl:hidden"
-          >
-            <BookmarkIcon className="size-3.5" />
-            {PICKS_COPY.count(count)}
-          </button>
-        </div>
-
-        <div className="mt-2 flex items-center gap-2 rounded-2xl bg-sunken py-1.5 pl-4 pr-1.5">
-          <input
-            ref={inputRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={NEXT_STEP_COPY.inputPlaceholder}
-            aria-label={NEXT_STEP_COPY.inputLabel}
-            aria-describedby="next-step-hint"
-            maxLength={MAX_QUESTION_LENGTH * 2}
-            disabled={busy !== null}
-            readOnly={dictation.listening}
-            className="h-9 min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-faint focus:outline-none disabled:opacity-60"
-          />
-          <VoiceInputButton dictation={dictation} placement="above" disabled={busy !== null} />
-          <button
-            type="submit"
-            aria-label={NEXT_STEP_COPY.send}
-            disabled={busy !== null}
-            className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-white transition-colors hover:bg-accent-hover disabled:opacity-60"
-          >
-            {busy === "qa" ? <Loader label={NEXT_STEP_COPY.starting} /> : <ArrowRightIcon className="size-4" strokeWidth={2.2} />}
-          </button>
-        </div>
-        <p id="next-step-hint" className="sr-only">
-          {NEXT_STEP_COPY.questionHint}
-        </p>
-
-        <div className="mt-2.5 flex flex-wrap gap-1.5 px-1 pb-0.5">
-          {NEXT_STEP_COPY.options.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => pick(option.id)}
-              aria-pressed={selected === option.id}
-              aria-expanded={option.id === "summary" ? selected === "summary" : undefined}
-              disabled={busy !== null}
-              className={cx(
-                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
-                selected === option.id
-                  ? "border-accent bg-accent text-white"
-                  : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink disabled:opacity-60",
-              )}
-            >
-              {busy === option.id && <Loader label={NEXT_STEP_COPY.starting} />}
-              {option.label}
-            </button>
-          ))}
-        </div>
-
-        {selected === "summary" && (
-          <div className="animate-fade-up mt-3 rounded-2xl border border-line bg-canvas/60 p-3">
-            <p className="px-1 text-xs font-semibold text-ink" id="summary-format-label">
-              {NEXT_STEP_COPY.formatTitle}
+      <div
+        onDragOver={onDragOver}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={onDrop}
+        className={cx(
+          "rounded-3xl border bg-surface/95 p-3 shadow-pop backdrop-blur transition-colors motion-reduce:transition-none",
+          dragging ? "border-accent ring-4 ring-accent/15" : "border-line",
+        )}
+      >
+        <form onSubmit={submit}>
+          <div className="flex items-center justify-between gap-3 px-2 pt-0.5">
+            <p className={cx("text-sm font-semibold", hasSources ? "text-ink" : "text-muted")}>
+              {dragging ? UPLOADS_COPY.dropOnBar : hasSources ? NEXT_STEP_COPY.prompt : NEXT_STEP_COPY.promptEmpty}
             </p>
-            <div role="radiogroup" aria-labelledby="summary-format-label" className="mt-2 grid gap-1.5 sm:grid-cols-3">
-              {SUMMARY_FORMATS.map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  role="radio"
-                  aria-checked={format === f}
-                  onClick={() => setFormat(f)}
-                  className={cx(
-                    "rounded-xl border px-3 py-2 text-left transition-colors",
-                    format === f ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong",
-                  )}
-                >
-                  <span className={cx("block text-xs font-semibold", format === f ? "text-accent-ink" : "text-ink")}>
-                    {NEXT_STEP_COPY.formats[f].label}
-                  </span>
-                  <span className="mt-0.5 block text-[0.6875rem] leading-snug text-muted">{NEXT_STEP_COPY.formats[f].hint}</span>
-                </button>
-              ))}
-            </div>
-            <div className="mt-2.5 flex justify-end">
+            {hasSources && (
               <button
                 type="button"
-                onClick={() => start("summary", "summary", { format })}
-                disabled={busy !== null}
-                className="inline-flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-60"
+                onClick={onOpenPicks}
+                className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-ink @4xl:hidden"
               >
-                {busy === "summary" ? <Loader label={NEXT_STEP_COPY.starting} showLabel /> : NEXT_STEP_COPY.summarise}
+                <BookmarkIcon className="size-3.5" />
+                {PICKS_COPY.count(sources)}
               </button>
-            </div>
+            )}
           </div>
+
+          <div className="mt-2 flex items-center gap-1.5 rounded-2xl bg-sunken py-1.5 pl-1.5 pr-1.5">
+            <AddMaterialsButton enabled={uploads.enabled} disabled={busy !== null} onClick={addMaterials} />
+
+            <input
+              ref={inputRef}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder={hasSources ? NEXT_STEP_COPY.inputPlaceholder : NEXT_STEP_COPY.inputPlaceholderEmpty}
+              aria-label={NEXT_STEP_COPY.inputLabel}
+              aria-describedby="next-step-hint"
+              maxLength={MAX_QUESTION_LENGTH * 2}
+              disabled={busy !== null}
+              readOnly={dictation.listening}
+              className="h-9 min-w-0 flex-1 bg-transparent pl-1 text-sm text-ink placeholder:text-faint focus:outline-none disabled:opacity-60"
+            />
+            <VoiceInputButton dictation={dictation} placement="above" disabled={busy !== null} />
+            <button
+              type="submit"
+              aria-label={NEXT_STEP_COPY.send}
+              disabled={busy !== null}
+              className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-white transition-colors hover:bg-accent-hover disabled:opacity-60"
+            >
+              {busy === "qa" ? <Loader label={NEXT_STEP_COPY.starting} /> : <ArrowRightIcon className="size-4" strokeWidth={2.2} />}
+            </button>
+          </div>
+          <p id="next-step-hint" className="sr-only">
+            {NEXT_STEP_COPY.questionHint}
+          </p>
+
+          {hasSources && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5 px-1 pb-0.5">
+              {NEXT_STEP_COPY.options.map((option) => {
+                const blocked = isBlocked(option.id);
+                const active = selected === option.id && !blocked;
+                const price = option.id === "lit-review" || option.id === "background" ? pricing[option.id] : undefined;
+                const locked = isPlanLocked(price);
+                const used = isDocumentUsed(price);
+                const note = used ? UPGRADE_COPY.documentUsed : blocked ? COINS_COPY.reasonShort : null;
+                return (
+                  <OptionChip
+                    key={option.id}
+                    label={option.label}
+                    note={note}
+                    active={active}
+                    blocked={blocked}
+                    locked={locked}
+                    busy={busy === option.id}
+                    disabled={busy !== null}
+                    expanded={option.id === "summary" ? selected === "summary" : undefined}
+                    onClick={() => pick(option.id)}
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {selected === "summary" && hasSources && (
+            <div className="animate-fade-up mt-3 rounded-2xl border border-line bg-canvas/60 p-3">
+              <p className="px-1 text-xs font-semibold text-ink" id="summary-format-label">
+                {NEXT_STEP_COPY.formatTitle}
+              </p>
+              <div role="radiogroup" aria-labelledby="summary-format-label" className="mt-2 grid gap-1.5 sm:grid-cols-3">
+                {SUMMARY_FORMATS.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    role="radio"
+                    aria-checked={format === f}
+                    onClick={() => setFormat(f)}
+                    className={cx(
+                      "rounded-xl border px-3 py-2 text-left transition-colors",
+                      format === f ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong",
+                    )}
+                  >
+                    <span className={cx("block text-xs font-semibold", format === f ? "text-accent-ink" : "text-ink")}>
+                      {NEXT_STEP_COPY.formats[f].label}
+                    </span>
+                    <span className="mt-0.5 block text-[0.6875rem] leading-snug text-muted">{NEXT_STEP_COPY.formats[f].hint}</span>
+                    {pricing.summary[f].blocked && (
+                      <span className="mt-1 block text-[0.6875rem] font-medium text-faint">{COINS_COPY.reasonShort}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2.5 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => start("summary", "summary", { format })}
+                  disabled={busy !== null}
+                  className="inline-flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-60"
+                >
+                  {busy === "summary" ? <Loader label={NEXT_STEP_COPY.starting} showLabel /> : NEXT_STEP_COPY.summarise}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
+            <button
+              type="button"
+              onClick={() => (panel.open ? closePanel() : openPanel())}
+              aria-expanded={panel.open}
+              aria-controls="next-step-options"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-accent-ink hover:underline"
+            >
+              {panel.open ? NEXT_STEP_COPY.instructionsHide : NEXT_STEP_COPY.instructionsToggle}
+              <ChevronDownIcon className={cx("size-3.5 transition-transform motion-reduce:transition-none", panel.open && "rotate-180")} />
+            </button>
+            {!panel.open && hasInstructions && <span className="text-[0.6875rem] text-faint">{NEXT_STEP_COPY.instructionsAdded}</span>}
+          </div>
+        </form>
+
+        {wide ? (
+          <div
+            id="next-step-options"
+            role="region"
+            aria-labelledby="next-step-options-title"
+            hidden={!panel.open}
+            className="animate-fade-up mt-3 max-h-[min(60dvh,40rem)] overflow-y-auto rounded-2xl border border-line bg-canvas/60 p-3 sm:p-4"
+          >
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h2 id="next-step-options-title" className="text-sm font-semibold text-ink">
+                {NEXT_STEP_COPY.instructionsToggle}
+              </h2>
+              <CloseButton onClick={closePanel} />
+            </div>
+            <PanelScroller open={panel.open} focus={panel.focus} />
+            {panelContent}
+          </div>
+        ) : (
+          <OptionsSheet open={panel.open} onClose={closePanel}>
+            <PanelScroller open={panel.open} focus={panel.focus} />
+            {panelContent}
+          </OptionsSheet>
         )}
-      </form>
+      </div>
+
+      {uploads.enabled && (
+        <AddMaterialsDialog
+          open={dialogOpen}
+          config={uploads.config}
+          configured={uploads.configured}
+          onClose={() => setDialogOpen(false)}
+          onFiles={addChosen}
+        />
+      )}
+    </div>
+  );
+}
+
+function CloseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-sunken hover:text-ink"
+      aria-label={NEXT_STEP_COPY.instructionsClose}
+    >
+      <XIcon className="size-4" />
+    </button>
+  );
+}
+
+function OptionChip({
+  label,
+  note,
+  active,
+  blocked,
+  locked,
+  busy,
+  disabled,
+  expanded,
+  onClick,
+}: {
+  label: string;
+  note: string | null;
+  active: boolean;
+  blocked: boolean;
+  locked: boolean;
+  busy: boolean;
+  disabled: boolean;
+  expanded?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-expanded={expanded}
+      aria-disabled={blocked || undefined}
+      disabled={disabled}
+      className={cx(
+        "inline-flex items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed",
+        active
+          ? "border-accent bg-accent text-white"
+          : blocked
+            ? "border-dashed border-line bg-surface text-faint hover:border-line-strong"
+            : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink disabled:opacity-60",
+      )}
+    >
+      {busy && <Loader label={NEXT_STEP_COPY.starting} />}
+      {locked && !busy && <LockIcon className="size-3.5 shrink-0" />}
+      <span>
+        <span className="block">{label}</span>
+        {note && <span className={cx("block text-[0.6875rem] font-normal", active ? "text-white/80" : "text-faint")}>{note}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** Brings the requested section into view when the area opens (e.g. "Files" after adding materials). */
+function PanelScroller({ open, focus }: { open: boolean; focus: PanelSection | null }) {
+  useEffect(() => {
+    if (!open || !focus) return;
+    const id = window.setTimeout(() => {
+      document.getElementById(SECTION_ID[focus])?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }, 50);
+    return () => window.clearTimeout(id);
+  }, [open, focus]);
+  return null;
+}
+
+/** Bottom sheet for the optional area on narrow screens (portal, so the sticky bar does not clip it). */
+function OptionsSheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (closesOnKey(open, e.key)) onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className="fixed inset-0 z-50" hidden={!open}>
+      <div className="absolute inset-0 bg-overlay" onClick={onClose} aria-hidden="true" />
+      <div
+        id="next-step-options"
+        role="dialog"
+        aria-modal="true"
+        aria-label={NEXT_STEP_COPY.instructionsToggle}
+        className="animate-fade-up absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-surface p-4 pb-8 shadow-pop"
+      >
+        <div className="mb-3 flex items-center justify-between px-1">
+          <h2 className="text-sm font-semibold text-ink">{NEXT_STEP_COPY.instructionsToggle}</h2>
+          <CloseButton onClick={onClose} />
+        </div>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** Per-request instructions, Project details and Files. */
+function OptionsPanel({
+  projectId,
+  plan,
+  data,
+  uploads,
+  instructions,
+  onInstructions,
+  disabled,
+  onBriefSaved,
+}: {
+  projectId: string;
+  plan: string;
+  data: ProjectPanelData;
+  uploads: ProjectUploads;
+  instructions: string;
+  onInstructions: (value: string) => void;
+  disabled: boolean;
+  onBriefSaved: (brief: Brief) => void;
+}) {
+  return (
+    <div className="divide-y divide-line">
+      <section id={SECTION_ID.instructions} className="scroll-mt-4 pb-4">
+        <label htmlFor="next-step-instructions-input" className="block text-sm font-semibold text-ink">
+          {NEXT_STEP_COPY.instructionsLabel}
+        </label>
+        <textarea
+          id="next-step-instructions-input"
+          value={instructions}
+          onChange={(e) => onInstructions(e.target.value)}
+          placeholder={NEXT_STEP_COPY.instructionsPlaceholder}
+          maxLength={MAX_INSTRUCTIONS_LENGTH}
+          rows={2}
+          disabled={disabled}
+          aria-describedby="next-step-instructions-hint"
+          className="mt-1.5 w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15 disabled:opacity-60"
+        />
+        <p id="next-step-instructions-hint" className="mt-1 text-[0.6875rem] leading-snug text-faint">
+          {NEXT_STEP_COPY.instructionsHint}
+        </p>
+      </section>
+
+      <div id={SECTION_ID.details} className="scroll-mt-4 py-4">
+        <ProjectBrief
+          projectId={projectId}
+          initialBrief={data.brief.initial}
+          briefRaw={data.brief.raw}
+          price={data.brief.price}
+          analysisAvailable={data.brief.analysisAvailable}
+          plan={plan}
+          onSaved={onBriefSaved}
+        />
+      </div>
+
+      <div id={SECTION_ID.files} className="scroll-mt-4 pt-4">
+        {uploads.enabled ? <ProjectFiles uploads={uploads} /> : <UploadEntry projectId={projectId} state={data.uploads.state} />}
+      </div>
     </div>
   );
 }

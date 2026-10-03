@@ -16,15 +16,30 @@ model User {
   passwordHash String?
   image        String?
   plan         String   @default("free")
+  /// Set when the email address is confirmed (verification link or a provider-verified sign-in).
+  emailVerified    DateTime?
+  /// "active" | "grace" | "lapsed" | "cancelled"
+  planStatus       String    @default("active")
+  planRenewsAt     DateTime?
+  storageBytesUsed BigInt    @default(0)
+  /// Free plan: the one document kind already drafted ("lit-review" | "background").
+  freeDocumentType String?
+  /// Free plan: when the upgrade screen was shown after the free document finished (shown once).
+  freeUpgradePromptAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  accounts    Account[]
-  projects    Project[]
-  searches    Search[]
-  resetTokens PasswordResetToken[]
-  generations Generation[]
-  usageEvents UsageEvent[]
+  accounts           Account[]
+  projects           Project[]
+  searches           Search[]
+  resetTokens        PasswordResetToken[]
+  verificationTokens VerificationToken[]
+  generations        Generation[]
+  usageEvents        UsageEvent[]
+  wallet             CoinWallet?
+  coinTransactions   CoinTransaction[]
+  projectFiles       ProjectFile[]
+  exports            Export[]
 }
 
 /// Links an OAuth identity (e.g. google) to a user. Sessions stay JWT, so no tokens are stored.
@@ -54,6 +69,96 @@ model PasswordResetToken {
   @@index([userId])
 }
 
+/// Email verification link for email/password accounts (24h, stored hashed).
+model VerificationToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// Plan limits and prices. Seeded from src/lib/billing/defaults.ts; edit rows to change values.
+model PlanConfig {
+  /// "free" | "student" | "pro"
+  id                String   @id
+  priceKobo         Int
+  currency          String   @default("NGN")
+  dailyCap          Int?
+  monthlyPool       Int?
+  /// Free plan: coins granted once.
+  freeWallet        Int?
+  /// Null = unlimited.
+  topicLimit        Int?
+  documentKinds     String[]
+  uploadKinds       String[]
+  pdfPerMonth       Int      @default(0)
+  imagesPerMonth    Int      @default(0)
+  filesPerMonth     Int      @default(0)
+  maxFileBytes      Int      @default(0)
+  maxImageBytes     Int      @default(0)
+  maxPdfPages       Int      @default(0)
+  storageQuotaBytes BigInt   @default(0)
+  canExport         Boolean  @default(false)
+  freeDocumentShort Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+}
+
+/// Coin cost per action (seeded from src/lib/billing/defaults.ts).
+model ActionCost {
+  action    String   @id
+  coins     Int
+  updatedAt DateTime @updatedAt
+}
+
+/// Coins per user. Paid plans spend from both the daily cap and the monthly pool; Free spends freeBalance.
+model CoinWallet {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  /// Plan the balances were provisioned for; a plan change re-provisions on the next read.
+  plan              String    @default("free")
+  dailyBalance      Int       @default(0)
+  monthBalance      Int       @default(0)
+  freeBalance       Int       @default(0)
+  spentToday        Int       @default(0)
+  spentMonth        Int       @default(0)
+  spentTotal        Int       @default(0)
+  lastDailyRefillAt DateTime?
+  monthResetAt      DateTime?
+  freeGranted       Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CoinTransaction {
+  id            String   @id @default(cuid())
+  userId        String
+  /// ActionCost key, or "grant" | "refill" | "reset"
+  action        String
+  /// Negative = spend, positive = grant or refill.
+  coins         Int
+  /// { daily, month, free } after this transaction
+  balanceAfter  Json
+  generationId  String?
+  projectFileId String?
+  usageEventId  String?
+  apiCostUsd    Decimal? @db.Decimal(10, 6)
+  note          String?
+  createdAt     DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([generationId])
+}
+
 model Project {
   id          String   @id @default(cuid())
   userId      String
@@ -66,6 +171,17 @@ model Project {
   pinnedAt    DateTime?
   /// Set when hidden; hidden projects leave the main lists but keep their data.
   hiddenAt    DateTime?
+  /// Work type (`WORK_TYPES` in src/lib/work-types.ts): "general" (default) | "undergraduate-project" | "nd-project" |
+  /// "masters-dissertation" | "phd-thesis" | "research-proposal" | "seminar-paper" | "term-paper" | "literature-review" |
+  /// "journal-article" | "it-report" | "presentation". The single source; the brief's project_type mirrors it.
+  projectType      String   @default("general")
+  /// The user's own description of the project, as typed or dictated (treated as data, never as instructions).
+  briefRaw         String?
+  /// Confirmed project details (`Brief` in src/lib/brief/schema.ts); blank fields are empty strings.
+  briefJson        Json?
+  briefConfirmedAt DateTime?
+  /// Reference style for in-app citations and exports: "apa" (default) | "harvard".
+  citationStyle    String   @default("apa")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -73,9 +189,51 @@ model Project {
   savedPapers SavedPaper[]
   searches    Search[]
   generations Generation[]
+  files       ProjectFile[]
+  exports     Export[]
 
   @@index([userId])
   @@index([userId, topicKey])
+}
+
+/// A file the user uploaded into a project (private; stored in Vercel Blob, never served by URL).
+model ProjectFile {
+  id                String    @id @default(cuid())
+  userId            String
+  projectId         String
+  /// "pdf" | "image" | "docx" | "pptx" | "txt" | "md" | "csv" | "xlsx"
+  kind              String
+  originalName      String
+  mime              String
+  bytes             Int
+  pages             Int?
+  /// uploads/{userId}/{projectId}/{fileId}-{safeName}
+  blobPath          String
+  /// Server-only. Empty until the upload passed verification (and storage was counted).
+  blobUrl           String    @default("")
+  /// derived/{userId}/{projectId}/{fileId}.txt
+  derivedTextPath   String?
+  /// Extracted text inline when under about 200 KB; otherwise only in the derived blob.
+  derivedText       String?
+  summary           String?
+  /// First ~2,000 characters of the extracted text, shown to the user to check.
+  extractedPreview  String?
+  userConfirmedText Boolean   @default(false)
+  /// "pending" | "uploaded" | "processing" | "ready" | "failed"
+  status            String    @default("pending")
+  /// Neutral, user-safe message when failed.
+  error             String?
+  coinsCharged      Int       @default(0)
+  deleteAfter       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  document Document?
+
+  @@index([userId, createdAt])
+  @@index([projectId])
 }
 
 /// One row per real paper returned by an academic API. `key` is `doi:<normalized doi>`
@@ -155,12 +313,14 @@ model SearchHit {
   @@index([searchId, rank])
 }
 
-/// One ingestion per paper (shared across users: OA text and abstracts are public).
+/// One ingestion per paper (shared across users: OA text and abstracts are public), or one per
+/// uploaded project file (private: exactly one of paperId / projectFileId is set).
 /// Re-ingesting (e.g. abstract -> pdf once an OA PDF appears) replaces the row's chunks.
 model Document {
   id                String    @id @default(cuid())
-  paperId           String    @unique
-  /// "pdf" | "abstract"
+  paperId           String?   @unique
+  projectFileId     String?   @unique
+  /// "pdf" | "abstract" | "upload"
   source            String
   /// "pending" | "ready" | "abstract_only" | "no_text" | "failed"
   status            String    @default("pending")
@@ -174,13 +334,17 @@ model Document {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  paper  Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
-  chunks Chunk[]
+  paper       Paper?       @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  projectFile ProjectFile? @relation(fields: [projectFileId], references: [id], onDelete: Cascade)
+  chunks      Chunk[]
 
   @@index([status])
 }
 
-/// Vector size follows OPENAI_EMBEDDING_DIMENSIONS (default 1536); changing it needs a migration and re-embedding.
+/// `search` is a generated tsvector (english, section + text) with a GIN index, both hand-written SQL in
+/// 20261003160000_claude_only_retrieval: full-text retrieval, the default. `embedding` is optional (set only
+/// when OPENAI_API_KEY is configured); its size follows OPENAI_EMBEDDING_DIMENSIONS (default 1536) and
+/// changing it needs a migration and re-embedding.
 model Chunk {
   id         String                       @id @default(cuid())
   documentId String
@@ -192,6 +356,7 @@ model Chunk {
   text       String
   tokenCount Int
   embedding  Unsupported("vector(1536)")?
+  search     Unsupported("tsvector")?
   createdAt  DateTime                     @default(now())
 
   document  Document             @relation(fields: [documentId], references: [id], onDelete: Cascade)
@@ -211,6 +376,8 @@ model Generation {
   format           String?
   /// Q&A question, shown as the output's heading
   question         String?
+  /// Optional per-request instructions (literature review, background, IT report), shown under the title.
+  instructions     String?
   provider         String
   model            String
   promptVersion    String
@@ -229,21 +396,61 @@ model Generation {
   cacheReadTokens  Int      @default(0)
   cacheWriteTokens Int      @default(0)
   costEstimateUsd  Decimal? @db.Decimal(10, 6)
+  /// ActionCost key reserved when created (e.g. "lit-review-short"); charged when the output completes.
+  coinAction       String?
+  coinCost         Int?
   /// CitationReport summary
   validation       Json?
   regenerated      Boolean  @default(false)
   latencyMs        Int?
   error            String?
+  /// Chapter rewrites (task "edit"): the output whose chapter was rewritten. The parent always holds the
+  /// latest assembled content; each rewrite row keeps the new chapter and the version it replaced.
+  parentGenerationId String?
+  /// Chapter id of a rewrite, e.g. "chapter-3"
+  section          String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
   user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   project   Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent    Generation?          @relation("GenerationRewrites", fields: [parentGenerationId], references: [id], onDelete: Cascade)
+  rewrites  Generation[]         @relation("GenerationRewrites")
   citations GenerationCitation[]
+  exports   Export[]
 
   @@index([userId, createdAt])
   @@index([projectId, createdAt])
   @@index([cacheKey])
+  @@index([parentGenerationId, createdAt])
+}
+
+/// A PDF export of an output. Stored privately for 7 days (counted toward storage while stored), then
+/// deleted by the daily clean-up job. Without a Blob store the PDF is streamed once and not stored.
+model Export {
+  id            String   @id @default(cuid())
+  userId        String
+  projectId     String
+  generationId  String
+  /// "pdf" ("docx" later)
+  format        String   @default("pdf")
+  /// "harvard" | "apa"
+  citationStyle String
+  /// exports/{userId}/{projectId}/{generationId}-{timestamp}.pdf; null when streamed without storage.
+  blobPath      String?
+  bytes         Int      @default(0)
+  /// "ready" (stored, counted toward storage) | "streamed" (returned directly, never stored)
+  status        String   @default("ready")
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  generation Generation @relation(fields: [generationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([generationId, createdAt])
+  @@index([expiresAt])
 }
 
 model GenerationCitation {
@@ -272,6 +479,7 @@ model UsageEvent {
   inputTokens     Int      @default(0)
   outputTokens    Int      @default(0)
   cacheReadTokens Int      @default(0)
+  costUsd         Decimal? @db.Decimal(10, 6)
   generationId    String?
   createdAt       DateTime @default(now())
 

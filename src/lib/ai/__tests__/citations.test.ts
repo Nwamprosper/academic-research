@@ -72,6 +72,22 @@ describe("validateCitations", () => {
     expect(report.shouldRegenerate).toBe(true);
   });
 
+  it("regenerates only when more than a quarter of refs are invalid; otherwise it flags", () => {
+    const quarter = validateCitations("A [P1:c3]. B [P1:c3]. C [P1:c3]. D [P9:c1].", ctx);
+    expect([quarter.ok, quarter.shouldRegenerate]).toEqual([false, false]);
+    const half = validateCitations("A [P1:c3]. B [P1:c3]. C [P9:c1]. D [P9:c2].", ctx);
+    expect(half.shouldRegenerate).toBe(true);
+    const uncited = validateCitations(
+      [
+        "Phonics instruction improved decoding accuracy among early readers in the trial [P1:c3].",
+        "Teachers in every school reported that the programme was easy to deliver and popular.",
+        "Parents in the second cohort said that their children read more often at home after school.",
+      ].join(" "),
+      ctx,
+    );
+    expect([uncited.ok, uncited.shouldRegenerate]).toEqual([false, false]);
+  });
+
   it("repairs a wrong page on a correct chunk, or rejects it when repair is off", () => {
     const text = "Decoding improved [P1:c3 p.8].";
     expect(validateCitations(text, ctx).markers[0].refs[0]).toMatchObject({ status: "repaired", resolvedPage: 4 });
@@ -137,15 +153,15 @@ describe("author-year rendering", () => {
     expect(labels.get(4)).toBe("Smith, 2021");
   });
 
-  it("replaces markers, merges pages, flags or strips invalid refs, and builds references from metadata", () => {
+  it("replaces markers without page numbers, lists each source once, flags or strips invalid refs, and builds references from metadata", () => {
     const text = "Decoding improved [P1:c3 p.4; P1:c7 p.9; P2:c0]. Fabricated [P9:c1]. Mixed [P3:c2 p.3; P8].";
     const flagged = renderCitations(text, ctx);
     expect(flagged.text).toBe(
-      "Decoding improved (Smith et al., 2021a, pp. 4, 9; van der Berg and Jones, 2019). Fabricated [unsupported citation]. Mixed (Smith et al., 2021b, p. 3) [unsupported citation].",
+      "Decoding improved (Smith et al., 2021a; van der Berg and Jones, 2019). Fabricated [unsupported citation]. Mixed (Smith et al., 2021b) [unsupported citation].",
     );
     const stripped = renderCitations(text, ctx, { invalid: "strip" });
     expect(stripped.text).toBe(
-      "Decoding improved (Smith et al., 2021a, pp. 4, 9; van der Berg and Jones, 2019). Fabricated. Mixed (Smith et al., 2021b, p. 3).",
+      "Decoding improved (Smith et al., 2021a; van der Berg and Jones, 2019). Fabricated. Mixed (Smith et al., 2021b).",
     );
 
     expect(flagged.references.map((r) => r.text)).toEqual([
@@ -163,8 +179,8 @@ describe("author-year rendering", () => {
       ctx,
     );
     expect(out.data).toEqual({
-      objective: "To test phonics (Smith et al., 2021a, p. 4).",
-      keyFindings: ["Gains (Smith et al., 2021b, p. 3).", "Not reported in the source."],
+      objective: "To test phonics (Smith et al., 2021a).",
+      keyFindings: ["Gains (Smith et al., 2021b).", "Not reported in the source."],
     });
     expect(out.references.map((r) => r.paperId)).toEqual(["a", "c"]);
     expect(out.report.invalidRefs).toBe(0);

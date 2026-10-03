@@ -10,7 +10,8 @@ import remarkMath from "remark-math";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { prepareMarkdown, remarkSlots, type Slot } from "@/lib/generation/markdown";
 import { UNSUPPORTED_FLAG } from "@/lib/generation/plain";
-import { parseCiteToken, type SourceBasis, type StoredReference } from "@/lib/generation/types";
+import { UPLOADS_COPY } from "@/lib/copy/uploads";
+import { fileIdOfRef, parseCiteToken, type SourceBasis, type StoredReference } from "@/lib/generation/types";
 import { ExternalIcon } from "./icons";
 import { Badge, cx } from "./ui";
 
@@ -19,15 +20,17 @@ type RefMap = Map<string, StoredReference>;
 const KATEX_OPTIONS = { throwOnError: false, strict: "ignore", errorColor: "var(--danger)" } as const;
 
 function basisLabel(basis: SourceBasis) {
+  if (basis === "upload") return UPLOADS_COPY.yourFile;
   return basis === "pdf" ? OUTPUT_COPY.fullText : basis === "abstract" ? OUTPUT_COPY.abstractOnly : OUTPUT_COPY.noText;
 }
 
 export function BasisBadge({ basis }: { basis: SourceBasis }) {
-  return <Badge tone={basis === "pdf" ? "oa" : basis === "abstract" ? "paywall" : "neutral"}>{basisLabel(basis)}</Badge>;
+  const tone = basis === "pdf" ? "oa" : basis === "abstract" ? "paywall" : basis === "upload" ? "accent" : "neutral";
+  return <Badge tone={tone}>{basisLabel(basis)}</Badge>;
 }
 
-function CitePart({ reference, page }: { reference: StoredReference; page: number | null }) {
-  const label = `${reference.inText}${page != null ? `, ${OUTPUT_COPY.page(page)}` : ""}`;
+function CitePart({ reference }: { reference: StoredReference }) {
+  const label = reference.inText;
   return (
     <span className="group/cite relative">
       <a
@@ -41,10 +44,7 @@ function CitePart({ reference, page }: { reference: StoredReference; page: numbe
         className="pointer-events-none invisible absolute bottom-full left-0 z-30 mb-1.5 w-72 max-w-[80vw] rounded-xl border border-line bg-surface p-3 text-left text-xs font-normal not-italic leading-snug text-ink opacity-0 shadow-pop transition-opacity group-focus-within/cite:visible group-focus-within/cite:opacity-100 group-hover/cite:visible group-hover/cite:opacity-100"
       >
         <span className="block font-semibold">{reference.title}</span>
-        <span className="mt-1 block text-muted">
-          {reference.inText}
-          {page != null && ` · ${OUTPUT_COPY.page(page)}`}
-        </span>
+        <span className="mt-1 block text-muted">{reference.inText}</span>
         <span className="mt-2 block">
           <BasisBadge basis={reference.basis} />
         </span>
@@ -67,17 +67,19 @@ function Unsupported() {
 
 function Cite({ body, refs }: { body: string; refs: RefMap }) {
   const token = parseCiteToken(body);
-  const known = token.refs.filter((r) => refs.has(r.paperId));
-  const invalid = token.invalid + token.refs.length - known.length;
+  // Pages stay in the token for traceability; each source is shown once, without page numbers.
+  const ids = [...new Set(token.refs.map((r) => r.paperId))];
+  const known = ids.filter((id) => refs.has(id));
+  const invalid = token.invalid + ids.length - known.length;
   return (
     <>
       {known.length > 0 && (
         <span className="whitespace-normal">
           (
-          {known.map((r, i) => (
-            <Fragment key={`${r.paperId}-${r.page ?? "x"}-${i}`}>
+          {known.map((id, i) => (
+            <Fragment key={id}>
               {i > 0 && "; "}
-              <CitePart reference={refs.get(r.paperId)!} page={r.page} />
+              <CitePart reference={refs.get(id)!} />
             </Fragment>
           ))}
           )
@@ -182,7 +184,7 @@ function buildComponents(slots: Slot[], refs: RefMap, live: boolean): Components
 
 /**
  * Renders generated Markdown (GFM tables included) with LaTeX via KaTeX and cite tokens as
- * linked Harvard citations. Raw source markers (live stream) show as a neutral placeholder until
+ * linked author-year citations in the references' style (APA by default). Raw source markers (live stream) show as a neutral placeholder until
  * the citation check has resolved them; unfinished equations wait for their closing delimiter.
  */
 export function OutputDocument({
@@ -247,14 +249,21 @@ function hostOf(url: string) {
 }
 
 function ReferenceItem({ reference, projectId }: { reference: StoredReference; projectId: string }) {
+  const fileId = fileIdOfRef(reference.paperId);
   return (
     <li id={`ref-${reference.paperId}`} className="scroll-mt-24 rounded-xl px-3 py-2.5 ring-1 ring-line target:bg-accent-soft target:ring-accent">
       <p className="text-sm leading-relaxed text-ink">{reference.text}</p>
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <BasisBadge basis={reference.basis} />
-        <Link href={`/papers/${reference.paperId}?project=${projectId}`} className="text-xs font-semibold text-accent hover:underline">
-          {OUTPUT_COPY.openPaper}
-        </Link>
+        {fileId ? (
+          <a href={`/api/files/${encodeURIComponent(fileId)}`} className="text-xs font-semibold text-accent hover:underline">
+            {UPLOADS_COPY.download}
+          </a>
+        ) : (
+          <Link href={`/papers/${reference.paperId}?project=${projectId}`} className="text-xs font-semibold text-accent hover:underline">
+            {OUTPUT_COPY.openPaper}
+          </Link>
+        )}
         {reference.url && (
           <a
             href={reference.url}

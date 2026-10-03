@@ -82,7 +82,8 @@ describe("markdown with math", () => {
   });
 
   it("keeps citation links and the unsupported flag alongside math", () => {
-    expect(html).toMatch(/<a href="#ref-pa"[^>]*>Smith, 2021, p\. 4<\/a>/);
+    expect(html).toMatch(/<a href="#ref-pa"[^>]*>Smith, 2021<\/a>/);
+    expect(html).not.toMatch(/p\. 4/);
     expect(html).toMatch(/<a href="#ref-pb"[^>]*>Okafor and Eze, 2019<\/a>/);
     expect(html).toContain("[unsupported citation]");
     expect(html).not.toContain("[[cite:");
@@ -130,7 +131,7 @@ describe("clipboard text", () => {
     const plain = toPlainText(SAMPLE, refs, OUTPUT_COPY.referencesHeading, OUTPUT_COPY.disclosure);
     expect(plain).toContain("$d = 0.42$");
     expect(plain).toContain("\\begin{aligned}");
-    expect(plain).toContain("(Smith, 2021, p. 4; Okafor and Eze, 2019)");
+    expect(plain).toContain("(Smith, 2021; Okafor and Eze, 2019)");
     expect(plain.endsWith(OUTPUT_COPY.disclosure)).toBe(true);
   });
 });

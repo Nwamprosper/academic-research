@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { WALLET_EVENT } from "@/lib/billing/types";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { toPlainText } from "@/lib/generation/plain";
-import { STAGES, type Stage, type StoredReference, type StreamEvent } from "@/lib/generation/types";
+import { startGenerationAction } from "@/lib/actions/generations";
+import { STAGES, type OutputKind, type Stage, type StoredReference, type StreamEvent, type SummaryFormat } from "@/lib/generation/types";
 import { AlertIcon, CheckIcon, CopyIcon } from "./icons";
 import { OutputDocument } from "./output-document";
 import { Loader } from "./loader";
@@ -90,6 +92,7 @@ export function OutputStream({ endpoint, outputId, projectId }: { endpoint: stri
           });
           break;
         case "done":
+          if (event.wallet) window.dispatchEvent(new CustomEvent(WALLET_EVENT, { detail: event.wallet }));
           router.refresh();
           break;
         case "error":
@@ -144,7 +147,33 @@ export function OutputStream({ endpoint, outputId, projectId }: { endpoint: stri
   );
 }
 
-export function FailureCard({ message, projectId }: { message: string; projectId: string }) {
+/** The request of a failed output, so it can be started again as it was. */
+export type RetryRequest = {
+  kind: OutputKind;
+  format?: SummaryFormat;
+  question?: string;
+  instructions?: string;
+};
+
+export function FailureCard({ message, projectId, retry }: { message: string; projectId: string; retry?: RetryRequest }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onRetry() {
+    if (!retry || pending) return;
+    setPending(true);
+    setError(null);
+    const { kind, ...options } = retry;
+    const result = await startGenerationAction(projectId, kind, options);
+    if (result.ok) {
+      router.push(`/projects/${projectId}/outputs/${result.outputId}`);
+      return;
+    }
+    setPending(false);
+    setError(result.message);
+  }
+
   return (
     <div role="alert" className="rounded-2xl border border-danger/30 bg-danger-bg p-5">
       <div className="flex items-start gap-3">
@@ -152,9 +181,17 @@ export function FailureCard({ message, projectId }: { message: string; projectId
         <div>
           <p className="text-sm font-semibold text-danger">{OUTPUT_COPY.failedTitle}</p>
           <p className="mt-1 text-sm leading-relaxed text-ink">{message}</p>
-          <Link href={`/projects/${projectId}`} className="mt-3 inline-block text-sm font-semibold text-accent hover:underline">
-            {OUTPUT_COPY.tryAgain}
-          </Link>
+          {error && <p className="mt-2 text-sm leading-relaxed text-danger">{error}</p>}
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            {retry && (
+              <button type="button" onClick={onRetry} disabled={pending} className={buttonClass("primary", "sm")}>
+                {pending ? OUTPUT_COPY.retrying : OUTPUT_COPY.retry}
+              </button>
+            )}
+            <Link href={`/projects/${projectId}`} className="text-sm font-semibold text-accent hover:underline">
+              {OUTPUT_COPY.tryAgain}
+            </Link>
+          </div>
         </div>
       </div>
     </div>

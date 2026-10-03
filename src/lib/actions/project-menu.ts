@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
+import { deleteProjectWithFiles } from "@/lib/uploads/service";
 
 export type ProjectMenuResult = { ok: boolean };
 
@@ -39,12 +40,12 @@ export async function setProjectHiddenAction(projectId: string, hidden: boolean)
   return setFlag(projectId, "hiddenAt", hidden);
 }
 
-/** Searches, selected papers and drafts go with the project through the schema's cascades. */
+/** Stored files are deleted first; searches, papers, drafts and file rows go through the schema's cascades. */
 export async function deleteProjectFromMenuAction(projectId: string): Promise<ProjectMenuResult> {
   const userId = await ownerId();
   const id = idSchema.safeParse(projectId);
   if (!userId || !id.success) return { ok: false };
-  const { count } = await db.project.deleteMany({ where: { id: id.data, userId } });
+  const count = await deleteProjectWithFiles(userId, id.data);
   if (count === 0) return { ok: false };
   revalidatePath("/", "layout");
   return { ok: true };

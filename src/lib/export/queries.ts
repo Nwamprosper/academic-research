@@ -1,0 +1,62 @@
+import "server-only";
+import type { CitationStyleId, ReferencePaper } from "@/lib/ai/citations";
+import { storedBrief } from "@/lib/brief/schema";
+import { db } from "@/lib/db";
+import { outputKindOf, type OutputKind, type StoredReference } from "@/lib/generation/types";
+import { sanitiseName } from "@/lib/uploads/kinds";
+import { buildCover } from "./cover";
+import { isCitationStyle } from "./references";
+
+/** Paper metadata for the papers among stored references (uploaded files are skipped). */
+export async function loadReferencePapers(stored: StoredReference[]): Promise<Map<string, ReferencePaper>> {
+  const ids = stored.filter((r) => r.basis !== "upload").map((r) => r.paperId);
+  if (!ids.length) return new Map();
+  const papers = await db.paper.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, authors: true, year: true, title: true, venue: true, doi: true, landingUrl: true },
+  });
+  return new Map(papers.map((p) => [p.id, { ...p, authors: Array.isArray(p.authors) ? (p.authors as { name: string }[]) : [] }]));
+}
+
+/** Download name from the title and document type, ASCII only (e.g. "Microfinance-in-Lagos-Literature-review.pdf"). */
+export function exportFileName(title: string, documentType: string): string {
+  const clean = (s: string) => s.replace(/^\[|\]$/g, "").replace(/[\\/]/g, " ");
+  return sanitiseName(`${clean(title)} ${documentType}.pdf`.replace(/\s+/g, "-"));
+}
+
+export type ProjectInfo = { topic: string; title: string; briefJson: unknown; briefConfirmedAt: Date | null };
+
+export function coverFor(project: ProjectInfo, kind: OutputKind, question: string | null, now: Date) {
+  const brief = storedBrief(project);
+  return { brief, cover: buildCover({ brief, project, kind, question, now }) };
+}
+
+/** A stored, unexpired export of the user, with its download name; null otherwise. */
+export async function findDownloadableExport(userId: string, exportId: string, now = new Date()) {
+  const row = await db.export.findFirst({
+    where: { id: exportId, userId, status: "ready", NOT: { blobPath: null }, expiresAt: { gt: now } },
+    select: {
+      blobPath: true,
+      bytes: true,
+      createdAt: true,
+      generation: { select: { task: true, question: true } },
+      project: { select: { topic: true, title: true, briefJson: true, briefConfirmedAt: true } },
+    },
+  });
+  if (!row?.blobPath) return null;
+  const { cover } = coverFor(row.project, outputKindOf(row.generation.task), row.generation.question, row.createdAt);
+  return { blobPath: row.blobPath, bytes: row.bytes, filename: exportFileName(cover.title, cover.documentType) };
+}
+
+export type ExportListItem = { id: string; citationStyle: CitationStyleId; bytes: number; createdAt: Date; expiresAt: Date };
+
+/** Stored, unexpired exports of one output, newest first (for the output page). */
+export async function listExports(userId: string, generationId: string, now = new Date()): Promise<ExportListItem[]> {
+  const rows = await db.export.findMany({
+    where: { userId, generationId, status: "ready", NOT: { blobPath: null }, expiresAt: { gt: now } },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+    select: { id: true, citationStyle: true, bytes: true, createdAt: true, expiresAt: true },
+  });
+  return rows.map((r) => ({ ...r, citationStyle: isCitationStyle(r.citationStyle) ? r.citationStyle : "apa" }));
+}

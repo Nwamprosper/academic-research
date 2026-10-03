@@ -6,29 +6,22 @@ export const UNSUPPORTED_FLAG = "[unsupported citation]";
 export const PAPER_TOKEN_RE = /^\[\[paper:([^\]]+)\]\]$/;
 const PAPER_TOKEN_LINE_RE = /^\[\[paper:[^\]]+\]\][ \t]*(?:\r?\n)+/gm;
 
-/** Harvard in-text citation for a token, e.g. "(Smith et al., 2021, p. 4; Okafor, 2019)". */
+/**
+ * In-text citation for a token in the references' style, e.g. "(Smith et al., 2021; Okafor, 2019)". Pages
+ * stay in the token for traceability but are not displayed; each source appears once.
+ */
 export function citeText(token: CiteToken, refs: Map<string, StoredReference>): string {
-  const byPaper = new Map<string, number[]>();
-  for (const r of token.refs) {
-    const pages = byPaper.get(r.paperId) ?? [];
-    if (r.page != null && !pages.includes(r.page)) pages.push(r.page);
-    byPaper.set(r.paperId, pages);
-  }
-  const parts = [...byPaper]
-    .filter(([id]) => refs.has(id))
-    .map(([id, pages]) => {
-      const sorted = pages.sort((a, b) => a - b);
-      const pageText = sorted.length === 0 ? "" : sorted.length === 1 ? `, p. ${sorted[0]}` : `, pp. ${sorted.join(", ")}`;
-      return `${refs.get(id)!.inText}${pageText}`;
-    });
+  const ids = [...new Set(token.refs.map((r) => r.paperId))];
+  const parts = ids.filter((id) => refs.has(id)).map((id) => refs.get(id)!.inText);
   const pieces: string[] = [];
   if (parts.length) pieces.push(`(${parts.join("; ")})`);
-  if (token.invalid || parts.length < byPaper.size) pieces.push(UNSUPPORTED_FLAG);
+  if (token.invalid || parts.length < ids.length) pieces.push(UNSUPPORTED_FLAG);
   return pieces.join(" ");
 }
 
 /**
- * Plain text for the clipboard: Harvard citations in the text plus the cited reference list.
+ * Plain text for the clipboard: citations in the text plus the cited reference list (in the style the
+ * references were rendered in).
  * Markdown and LaTeX sources (`$...$`, `$$...$$`) are kept as written so they can be pasted into editors.
  */
 export function toPlainText(content: string, references: StoredReference[], referencesHeading: string, footer?: string): string {
@@ -43,5 +36,5 @@ export function toPlainText(content: string, references: StoredReference[], refe
   return parts.join("\n\n");
 }
 
-/** Live (streaming) text still carries raw `[P1:c3 p.4]` markers; they are shown as a neutral placeholder. */
-export const RAW_MARKER_RE = /\[\s*P\d+\b[^\]\n]{0,240}\]/g;
+/** Live (streaming) text still carries raw `[P1:c3 p.4]` / `[F1:c2]` markers; they are shown as a neutral placeholder. */
+export const RAW_MARKER_RE = /\[\s*[PF]\d+\b[^\]\n]{0,240}\]/g;

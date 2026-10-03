@@ -23,6 +23,15 @@
   --paywall-bg: #fdf4e3;
   --danger: #c62828;
   --danger-bg: #fdeeee;
+  --meter-good: #16a34a;
+  --meter-warn: #d97706;
+  --meter-low: #dc2626;
+  --coin-gold: #f5c542;
+  --coin-gold-deep: #d4a017;
+  --coin-rim: #b8860b;
+  --coin-highlight: rgb(255 255 255 / 0.65);
+  --coin-tint: #fdf3d6;
+  --coin-ink: #8a6100;
   --overlay: rgb(15 15 20 / 0.35);
   --shadow-soft: 0 1px 2px rgb(16 16 24 / 0.04), 0 6px 20px rgb(16 16 24 / 0.06);
   --shadow-pop: 0 2px 6px rgb(16 16 24 / 0.06), 0 16px 40px rgb(16 16 24 / 0.12);
@@ -49,6 +58,15 @@
   --paywall-bg: rgb(240 184 90 / 0.12);
   --danger: #f27a7a;
   --danger-bg: rgb(242 122 122 / 0.12);
+  --meter-good: #4ade80;
+  --meter-warn: #fbbf24;
+  --meter-low: #f87171;
+  --coin-gold: #f7cf5a;
+  --coin-gold-deep: #d9a82a;
+  --coin-rim: #a87a0c;
+  --coin-highlight: rgb(255 255 255 / 0.5);
+  --coin-tint: rgb(245 197 66 / 0.16);
+  --coin-ink: #f5c542;
   --overlay: rgb(0 0 0 / 0.55);
   --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 2px 8px rgb(0 0 0 / 0.4), 0 20px 48px rgb(0 0 0 / 0.5);
@@ -103,6 +121,14 @@ html[data-size="xl"] {
   --color-paywall-bg: var(--paywall-bg);
   --color-danger: var(--danger);
   --color-danger-bg: var(--danger-bg);
+  --color-meter-good: var(--meter-good);
+  --color-meter-warn: var(--meter-warn);
+  --color-meter-low: var(--meter-low);
+  --color-coin-gold: var(--coin-gold);
+  --color-coin-gold-deep: var(--coin-gold-deep);
+  --color-coin-rim: var(--coin-rim);
+  --color-coin-tint: var(--coin-tint);
+  --color-coin-ink: var(--coin-ink);
   --color-overlay: var(--overlay);
 
   --shadow-soft: var(--shadow-soft);
@@ -150,8 +176,38 @@ textarea:focus-visible {
   animation: fade-up 180ms ease-out both;
 }
 
+/* Coin meter: a "−35" chip drops and fades after coins are spent. */
+@keyframes coin-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-0.5rem) scale(0.9);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(1.25rem) scale(0.95);
+  }
+}
+
+.animate-coin-drop {
+  animation: coin-drop 1400ms ease-out both;
+}
+
+.meter-fill {
+  transition: width 500ms ease-out, background-color 300ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up {
     animation: none;
+  }
+  .animate-coin-drop {
+    display: none;
+  }
+  .meter-fill {
+    transition: none;
   }
 }

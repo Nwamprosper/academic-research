@@ -2,6 +2,8 @@ import { HomeGreeting } from "@/components/home-greeting";
 import { HomeSearch } from "@/components/home-search";
 import { RecentTopics, type RecentTopic } from "@/components/recent-topics";
 import { getTrendingByCountry } from "@/lib/academic/trending";
+import { getPlanConfig } from "@/lib/billing/config";
+import type { WorkType } from "@/lib/work-types";
 import { HOME_COPY } from "@/lib/copy";
 import { TRENDING_COPY } from "@/lib/copy/trending";
 import { db } from "@/lib/db";
@@ -12,6 +14,7 @@ import { firstName } from "@/lib/welcome";
 export const metadata = { title: "Home" };
 
 const RECENT_LIMIT = 6;
+const GUIDED_TYPES: WorkType[] = ["it-report", "presentation"];
 
 export default async function HomePage() {
   // Not awaited: the chips stream in, so a slow or failed OpenAlex call never blocks the page.
@@ -42,6 +45,8 @@ export default async function HomePage() {
         }),
       ])
     : [[], []];
+  const plan = user ? await getPlanConfig(user.plan) : null;
+  const lockedTypes = plan ? GUIDED_TYPES.filter((type) => !plan.documentKinds.includes(type)) : [];
   const recentTopics: RecentTopic[] = [...pinned, ...recent.filter((p) => !p.pinnedAt)].map(({ _count, ...project }) => ({
     ...project,
     sources: HOME_COPY.recentSources(_count.savedPapers),
@@ -59,7 +64,7 @@ export default async function HomePage() {
       )}
 
       <div className="mt-9">
-        <HomeSearch trending={trending} />
+        <HomeSearch trending={trending} lockedTypes={lockedTypes} />
       </div>
 
       {user && (

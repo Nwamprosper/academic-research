@@ -4,8 +4,9 @@ import {
   TASK_KINDS,
   TASK_ROUTES,
   embeddingDimensions,
+  embeddingsEnabled,
   resolveRoute,
-  supportsReasoningEffort,
+  supportsEffort,
   supportsTemperature,
 } from "../models";
 
@@ -24,20 +25,34 @@ describe("task routing", () => {
     ["discussion", "opus"],
     ["results-interpretation", "opus"],
     ["gap-analysis", "opus"],
+    ["paper-summary-basic", "sonnet"],
     ["paper-summary-detailed", "sonnet"],
     ["paper-summary-academic", "sonnet"],
     ["extract-fields", "sonnet"],
     ["qa", "sonnet"],
-    ["validate-citations", "sonnet"],
     ["edit", "sonnet"],
-    ["paper-summary-basic", "openai-light"],
-    ["query-rewrite", "openai-light"],
-    ["topic-label", "openai-light"],
-    ["embed", "openai-embedding"],
+    ["validate-citations", "sonnet"],
+    ["image-read", "sonnet"],
+    ["it-report", "sonnet"],
+    ["query-rewrite", "sonnet"],
+    ["topic-label", "sonnet"],
   ] as const)("%s -> %s", (task, tier) => {
     const route = resolveRoute(task);
     expect(route.tier).toBe(tier);
-    expect(route.provider).toBe(tier.startsWith("openai") ? "openai" : "anthropic");
+    expect(route.provider).toBe("anthropic");
+  });
+
+  it("sends no drafting task to OpenAI; only the optional embedding capability uses it", () => {
+    const openai = TASK_KINDS.filter((task) => TASK_ROUTES[task].provider === "openai");
+    expect(openai).toEqual(["embed"]);
+    expect(TASK_ROUTES.embed.tier).toBe("openai-embedding");
+  });
+
+  it("keeps the fast Sonnet tasks small and low effort", () => {
+    expect(TASK_ROUTES["paper-summary-basic"]).toMatchObject({ maxTokens: 900, contextTokens: 12_000, effort: "low" });
+    expect(TASK_ROUTES["query-rewrite"].maxTokens).toBeLessThanOrEqual(300);
+    expect(TASK_ROUTES["topic-label"].maxTokens).toBeLessThanOrEqual(100);
+    expect(TASK_ROUTES["lit-review"].effort).toBeUndefined();
   });
 
   it("uses defaults, and env overrides at call time", () => {
@@ -45,10 +60,26 @@ describe("task routing", () => {
     expect(resolveRoute("lit-review").model).toBe(DEFAULT_MODELS.opus);
     vi.stubEnv("ANTHROPIC_MODEL_OPUS", "  claude-opus-custom ");
     expect(resolveRoute("lit-review").model).toBe("claude-opus-custom");
-    vi.stubEnv("OPENAI_MODEL", "gpt-cheap");
-    expect(resolveRoute("query-rewrite").model).toBe("gpt-cheap");
+    vi.stubEnv("ANTHROPIC_MODEL_SONNET", "claude-sonnet-custom");
+    expect(resolveRoute("query-rewrite").model).toBe("claude-sonnet-custom");
     vi.stubEnv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-large");
     expect(resolveRoute("embed").model).toBe("text-embedding-3-large");
+  });
+
+  it("ignores an override that is not a model id (e.g. a key pasted into the wrong variable)", () => {
+    vi.stubEnv("ANTHROPIC_MODEL_SONNET", `sk-ant-${"x".repeat(90)}`);
+    expect(resolveRoute("qa").model).toBe(DEFAULT_MODELS.sonnet);
+    vi.stubEnv("ANTHROPIC_MODEL_OPUS", "claude opus");
+    expect(resolveRoute("lit-review").model).toBe(DEFAULT_MODELS.opus);
+  });
+
+  it("enables embeddings only when the OpenAI key is set", () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    expect(embeddingsEnabled()).toBe(false);
+    vi.stubEnv("OPENAI_API_KEY", "  ");
+    expect(embeddingsEnabled()).toBe(false);
+    vi.stubEnv("OPENAI_API_KEY", "set");
+    expect(embeddingsEnabled()).toBe(true);
   });
 
   it("reads embedding dimensions with a safe default", () => {
@@ -76,9 +107,18 @@ describe("sampling parameter support", () => {
     expect(supportsTemperature(provider, model)).toBe(expected);
   });
 
-  it("sends reasoning effort only to OpenAI reasoning models", () => {
-    expect(supportsReasoningEffort("openai", "gpt-5.4-mini")).toBe(true);
-    expect(supportsReasoningEffort("openai", "gpt-4.1-mini")).toBe(false);
-    expect(supportsReasoningEffort("anthropic", "claude-opus-5-5")).toBe(false);
+  it.each([
+    ["anthropic", "claude-opus-5-5", true],
+    ["anthropic", "claude-sonnet-5-5", true],
+    ["anthropic", "claude-opus-4-5", true],
+    ["anthropic", "claude-sonnet-4-6", true],
+    ["anthropic", "claude-opus-4-1-20250805", false],
+    ["anthropic", "claude-sonnet-4-5-20250929", false],
+    ["anthropic", "claude-haiku-4-5", false],
+    ["anthropic", "claude-3-7-sonnet-latest", false],
+    ["openai", "gpt-5.4-mini", true],
+    ["openai", "gpt-4.1-mini", false],
+  ] as const)("effort %s %s -> %s", (provider, model, expected) => {
+    expect(supportsEffort(provider, model)).toBe(expected);
   });
 });

@@ -33,6 +33,7 @@ export type LinkResult = { ok: true; userId: string } | { ok: false; error: "OAu
 /**
  * Finds or creates the user for an OAuth identity. An existing user is linked only through a
  * provider-verified email; an unverified email is never stored, so it cannot claim someone's address.
+ * Linking to an account whose email was never verified clears its password and pending tokens first.
  */
 export async function linkOAuthAccount(identity: OAuthIdentity): Promise<LinkResult> {
   const { provider, providerAccountId } = identity;
@@ -47,11 +48,29 @@ export async function linkOAuthAccount(identity: OAuthIdentity): Promise<LinkRes
 
   if (verifiedEmail) {
     const user = await db.user.findUnique({ where: { email: verifiedEmail } });
+    if (user && !user.emailVerified) {
+      // Anyone can register an email/password account for an address they do not own. The provider has
+      // just proved ownership, so the unverified registrant loses password access and any pending links
+      // before the identity is linked.
+      const now = new Date();
+      await db.$transaction(async (tx) => {
+        await tx.verificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
+        await tx.passwordResetToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            passwordHash: null,
+            emailVerified: now,
+            ...(!user.image && identity.image ? { image: identity.image } : {}),
+          },
+        });
+        await tx.account.create({ data: { userId: user.id, provider, providerAccountId } });
+      });
+      return { ok: true, userId: user.id };
+    }
     if (user) {
       await db.account.create({ data: { userId: user.id, provider, providerAccountId } });
-      if (!user.image && identity.image) {
-        await db.user.update({ where: { id: user.id }, data: { image: identity.image } });
-      }
+      if (!user.image && identity.image) await db.user.update({ where: { id: user.id }, data: { image: identity.image } });
       return { ok: true, userId: user.id };
     }
   } else if (email && (await db.user.findUnique({ where: { email }, select: { id: true } }))) {
@@ -62,6 +81,7 @@ export async function linkOAuthAccount(identity: OAuthIdentity): Promise<LinkRes
     data: {
       name: formatName(identity.name) || verifiedEmail?.split("@")[0] || "Researcher",
       email: verifiedEmail,
+      emailVerified: verifiedEmail ? new Date() : null,
       image: identity.image,
       accounts: { create: { provider, providerAccountId } },
     },

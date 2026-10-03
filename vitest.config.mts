@@ -22,6 +22,7 @@ export default defineConfig({
       OPENAI_MODEL: "",
       OPENAI_EMBEDDING_MODEL: "",
       OPENAI_EMBEDDING_DIMENSIONS: "",
+      BLOB_READ_WRITE_TOKEN: "",
     },
   },
 });

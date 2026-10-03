@@ -4,6 +4,9 @@ import type { Effort, GenerationTask } from "./models";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 
+/** An image sent with the last user message (base64, no data: prefix). */
+export type ImageInput = { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string };
+
 export type TokenUsage = {
   inputTokens: number;
   outputTokens: number;
@@ -31,6 +34,18 @@ export type GenerateInput<T = unknown> = {
   context?: string;
   messages: ChatMessage[];
   schema?: OutputSchema<T>;
+  /**
+   * Default true. False: the schema is still sent to the provider (structured output), but `data` is
+   * left undefined and the caller parses `text` itself (tolerant parsing of partial output).
+   */
+  parseOutput?: boolean;
+  /**
+   * Per-project data appended to the system prompt in its own block (e.g. the project brief). Anthropic
+   * caches it separately, so the static instructions stay shared across projects.
+   */
+  systemData?: string;
+  /** Images attached to the last user message (Anthropic only). */
+  images?: ImageInput[];
   signal?: AbortSignal;
   /** Optional per-call override of the routed output token cap (never raises above 2x the route). */
   maxTokens?: number;
@@ -59,8 +74,10 @@ export type GenerationStream<T = unknown> = AsyncIterable<string> & {
 export type ProviderRequest = {
   model: string;
   system: string;
+  systemData?: string;
   context?: string;
   messages: ChatMessage[];
+  images?: ImageInput[];
   maxTokens: number;
   temperature?: number;
   effort?: Effort;

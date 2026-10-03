@@ -1,16 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { hasFilters as filtersActive, type SearchFilters } from "@/lib/academic/filters";
 import { setPaperPickedAction } from "@/lib/actions/papers";
+import { deleteFileAction } from "@/lib/actions/uploads";
+import type { NextStepPricing } from "@/lib/billing/types";
 import { OUTPUT_COPY, PICKS_COPY, PROJECT_COPY } from "@/lib/copy";
 import { LOADING_COPY } from "@/lib/copy/loading";
-import { BookmarkIcon, ChevronDownIcon, XIcon } from "./icons";
+import { UPLOADS_COPY } from "@/lib/copy/uploads";
+import type { FileItem } from "@/lib/uploads/kinds";
+import { BookmarkIcon, ChevronDownIcon, FileTextIcon, XIcon } from "./icons";
 import { Loader } from "./loader";
-import { NextStepBar } from "./next-step-bar";
+import { NextStepBar, type PanelState, type ProjectPanelData } from "./next-step-bar";
 import { PaperCard } from "./paper-card";
+import { useProjectUploads, type ProjectUploads } from "./project-files";
 import { OutputList, type OutputItem } from "./project-outputs";
-import { RunSearchButton } from "./project-toolbar";
+import { ResultsToolbar, RunSearchButton } from "./project-toolbar";
+import { Button } from "./ui";
 
 export type PaperItem = {
   id: string;
@@ -36,19 +43,28 @@ export function ProjectWorkspace({
   papers,
   initialPicks,
   outputs,
+  pricing,
   state,
-  filtered,
+  filters,
+  panelData,
 }: {
   projectId: string;
   papers: PaperItem[];
   initialPicks: PickItem[];
   outputs: OutputItem[];
+  pricing: NextStepPricing;
   state: "results" | "no-results" | "no-search";
-  filtered: boolean;
+  /** Filters of the search on screen (null without a search); shown in the toolbar above the results. */
+  filters: SearchFilters | null;
+  /** Project details and uploads for the next-step bar's optional area. */
+  panelData: ProjectPanelData;
 }) {
+  const uploads = useProjectUploads(projectId, pricing.plan, panelData.uploads.config);
+  const filtered = Boolean(filters && filtersActive(filters));
   const [picks, setPicks] = useState(initialPicks);
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [panel, setPanel] = useState<PanelState>({ open: false, focus: null });
   const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(new Set());
   const pickedIds = useMemo(() => new Set(picks.map((p) => p.id)), [picks]);
 
@@ -84,6 +100,8 @@ export function ProjectWorkspace({
   const picksList = (
     <PicksList picks={picks} hrefFor={paperHref} savingIds={savingIds} onRemove={(item) => setPicked(item, false)} />
   );
+  const readyFiles = uploads.files.filter((f) => f.status === "ready");
+  const materialsList = readyFiles.length > 0 && <MaterialsList files={readyFiles} uploads={uploads} />;
 
   // The picks column depends on the space available at the current text size, not the viewport.
   return (
@@ -91,6 +109,7 @@ export function ProjectWorkspace({
       <div className="@container mt-6">
         <div className="grid gap-10 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
           <section aria-label="Search results" className="min-w-0">
+            {filters && state !== "no-search" && <ResultsToolbar projectId={projectId} filters={filters} />}
             {outputs.length > 0 && (
               <details className="group mb-5 rounded-2xl bg-sunken/60 p-2 @4xl:hidden">
                 <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-sm font-semibold text-ink">
@@ -137,9 +156,16 @@ export function ProjectWorkspace({
               </p>
             )}
 
-            {picks.length > 0 && (
-              <NextStepBar projectId={projectId} count={picks.length} onOpenPicks={() => setSheetOpen(true)} />
-            )}
+            <NextStepBar
+              projectId={projectId}
+              count={picks.length}
+              pricing={pricing}
+              onOpenPicks={() => setSheetOpen(true)}
+              data={panelData}
+              uploads={uploads}
+              panel={panel}
+              onPanelChange={setPanel}
+            />
           </section>
 
           <aside className="hidden @4xl:block" aria-label={PICKS_COPY.title}>
@@ -150,6 +176,7 @@ export function ProjectWorkspace({
               </div>
               <div className="mt-3 max-h-[calc(55dvh-4rem)] overflow-y-auto rounded-2xl bg-sunken/60 p-2">
                 {picksList}
+                {materialsList}
               </div>
 
               <div className="mt-6 flex items-baseline justify-between">
@@ -186,6 +213,7 @@ export function ProjectWorkspace({
               </button>
             </div>
             {picksList}
+            {materialsList}
           </div>
         </div>
       )}
@@ -244,6 +272,83 @@ function PicksList({
         </li>
       ))}
     </ul>
+  );
+}
+
+/** "Your materials": the project's ready uploads, used as sources together with the selected papers. */
+function MaterialsList({ files, uploads }: { files: FileItem[]; uploads: ProjectUploads }) {
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      <p className="flex items-baseline justify-between px-1 text-xs font-semibold text-ink">
+        {PICKS_COPY.materialsTitle}
+        <span className="font-normal tabular-nums text-faint">{PICKS_COPY.materialsCount(files.length)}</span>
+      </p>
+      <ul className="mt-2 space-y-1">
+        {files.map((file) => (
+          <MaterialRow key={file.id} file={file} uploads={uploads} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function MaterialRow({ file, uploads }: { file: FileItem; uploads: ProjectUploads }) {
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function remove() {
+    startTransition(async () => {
+      const result = await deleteFileAction(file.id);
+      if (result.ok) {
+        uploads.setFiles((list) => list.filter((f) => f.id !== file.id));
+        void uploads.refresh();
+        return;
+      }
+      setConfirming(false);
+      setError(result.message);
+    });
+  }
+
+  return (
+    <li className="animate-fade-up rounded-xl bg-surface px-3 py-2.5 shadow-sm ring-1 ring-line">
+      <div className="flex items-start gap-2">
+        <FileTextIcon className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[0.8125rem] font-semibold leading-snug text-ink">{file.name}</p>
+          <p className="text-[0.6875rem] text-faint">{UPLOADS_COPY.kindShort[file.kind]}</p>
+        </div>
+        {!confirming && (
+          <button
+            type="button"
+            onClick={() => setConfirming(true)}
+            className="shrink-0 text-[0.6875rem] font-semibold text-muted hover:text-danger"
+            aria-label={PICKS_COPY.removeMaterialLabel(file.name)}
+          >
+            {PICKS_COPY.removeMaterial}
+          </button>
+        )}
+      </div>
+      {confirming && (
+        <div role="alertdialog" aria-label={PICKS_COPY.removeMaterialLabel(file.name)} className="mt-2 rounded-lg bg-danger-bg px-2.5 py-2">
+          <p className="text-xs text-ink">{UPLOADS_COPY.removeConfirm(file.name)}</p>
+          <div className="mt-1.5 flex gap-1.5">
+            <Button variant="danger" size="sm" onClick={remove} disabled={pending}>
+              {pending ? <Loader silent className="text-xs" /> : null}
+              {UPLOADS_COPY.removeYes}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setConfirming(false)} disabled={pending}>
+              {UPLOADS_COPY.cancel}
+            </Button>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-danger">
+          {error}
+        </p>
+      )}
+    </li>
   );
 }
 

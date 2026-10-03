@@ -1,4 +1,17 @@
-export type DocumentSource = "pdf" | "abstract";
+/** "upload": text extracted from a file the user uploaded into the project. */
+export type DocumentSource = "pdf" | "abstract" | "upload";
+
+/** Retrieval key for an uploaded file's chunks (`ContextChunk.paperId` holds this for upload chunks). */
+export function fileSourceKey(fileId: string): string {
+  return `file:${fileId}`;
+}
+
+export function fileIdOfKey(key: string): string | null {
+  return key.startsWith("file:") ? key.slice(5) : null;
+}
+
+/** An uploaded project file as context building and references need it. */
+export type FileMeta = { id: string; name: string; kind: string };
 
 /** The subset of a `Paper` row that grounding and references are built from. */
 export type PaperMeta = {
@@ -29,6 +42,7 @@ export type ChunkDraft = {
 
 /** A chunk as handed to context building, usually a vector-search hit. */
 export type ContextChunk = ChunkDraft & {
+  /** Paper id, or `file:<projectFileId>` for chunks of an uploaded file (see `fileSourceKey`). */
   paperId: string;
   /** `Chunk.id` once stored; null for chunks built on the fly. */
   chunkId: string | null;
