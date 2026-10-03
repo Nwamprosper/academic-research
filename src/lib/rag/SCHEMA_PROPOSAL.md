@@ -1,7 +1,13 @@
-# Phase 2 schema proposal (Document, Chunk, Generation, GenerationCitation, UsageEvent)
+# Phase 2 schema (Document, Chunk, Generation, GenerationCitation, UsageEvent)
 
-Not applied. The library code in `src/lib/ai` and `src/lib/rag` is DB-agnostic; this file is the
-exact proposal for the agent who writes the migration. Vector size is **1536**
+**Implemented (Oct 3, 2026, commit `c605078`).** Kept as design notes for the vector layer. The
+source of truth is now `prisma/schema.prisma` and the migration
+`prisma/migrations/20261003090000_phase2_rag` (extension and HNSW index included); the vector
+search below lives in `src/lib/generation/store.ts` (`searchChunks`). The final schema differs in
+small ways (e.g. `Generation.question` for Q&A); check the schema before relying on the snippets.
+Phase 3 models are planned in `cursor.md` ("Phase 3 (next)").
+
+The library code in `src/lib/ai` and `src/lib/rag` is DB-agnostic. Vector size is **1536**
 (`text-embedding-3-small`, `OPENAI_EMBEDDING_DIMENSIONS` default). If the dimension env var is
 changed, the column type and index must change with it (and all chunks re-embedded).
 
@@ -140,8 +146,7 @@ Back-relations to add: `Paper { document Document? citations GenerationCitation[
 
 ## Migration SQL
 
-Create with `npx prisma migrate dev --create-only --name phase2_rag`, then make sure the file
-contains (Prisma cannot express the extension or the HNSW index):
+The applied migration contains (Prisma cannot express the extension or the HNSW index):
 
 ```sql
 -- First statement of the migration (Neon supports pgvector; docker image is pgvector/pgvector:pg16)

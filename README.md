@@ -1,22 +1,121 @@
 # Academic Research
 
-Research workspace: accounts, OpenAlex-backed paper search with Semantic Scholar and Unpaywall enrichment, and per-user projects. See `cursor.md` for the product brief.
+A research workspace for students and researchers. Users search real academic sources (OpenAlex, enriched by Semantic Scholar and Unpaywall), pick papers into a project, and receive drafts — paper summaries, literature reviews, background of the study and answers to questions — written only from the papers they selected, with every citation checked against the retrieved text.
+
+The living product brief, rules and phase plans are in [`cursor.md`](cursor.md). Read it before making product or copy changes.
+
+## What the app does
+
+- **Phase 1 (complete)**: email/password accounts with "Remember me" and password reset; Google sign-in; topic-first projects (typing a topic opens or creates a project); OpenAlex search with stored history; one-click paper picks; light/dark theme and adjustable text size.
+- **Phase 2 (complete in code; needs API keys for live drafting)**: drafting routed across Claude Opus, Claude Sonnet and OpenAI (including embeddings); retrieval over the picked papers with pgvector; streaming drafting endpoints and an output page; citation validation; maths typeset with KaTeX; search filters (date, continent, country, Nigerian zones and states, type, language, subject, citations, open access, sort); voice input; trending topics by country; a scientists and recent research showcase on the auth screens; project pin/hide/delete menu; welcome greeting with name formatting; loading indicator.
+- **Phase 3 (next)**: results upload and statistical analysis, discussion of findings, PDF export and Paystack subscriptions. See "Phase 3 (next)" in `cursor.md`.
+
+Two product rules matter for every change: nothing about a paper may be invented (all metadata comes from API responses), and user-facing text is formal British English that never mentions AI, models or providers. The single permitted disclosure on drafts is "Drafted automatically from your selected sources. Review before use."
+
+## Tech stack
+
+- Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4. This Next.js version has breaking changes from older releases: read the guides in `node_modules/next/dist/docs/` before writing framework code (see `AGENTS.md`).
+- Prisma 7 with `@prisma/adapter-pg`; the client is generated into `src/generated/prisma`.
+- Postgres on Neon with the pgvector extension (local Docker alternative in `docker-compose.yml`).
+- Auth.js v5 (beta) with JWT sessions: credentials and Google.
+- `@anthropic-ai/sdk` and `openai` for drafting and embeddings; `unpdf` for PDF text extraction.
+- `react-markdown`, `remark-gfm`, `remark-math`, `rehype-katex`, `katex` for rendering drafts.
+- Resend for password-reset email (optional in development).
+- Vitest for tests.
+
+## Prerequisites
+
+- Node.js 20 or later and npm.
+- Git access to the private repository `Nwamprosper/academic-research`.
+- A Neon Postgres project (pgvector is available on Neon; the first migration enables it). Alternatively Docker for a local `pgvector/pgvector:pg16` database.
+- Optional: a Google Cloud OAuth client, Anthropic and OpenAI API keys, a Resend account.
 
 ## Setup
 
-1. `npm install`
-2. Copy `.env.example` to `.env` and set at least:
-   - `DATABASE_URL` — Neon connection string, e.g. `postgresql://USER:PASSWORD@ep-xxxx-pooler.REGION.aws.neon.tech/DBNAME?sslmode=require&channel_binding=require`
-   - `AUTH_SECRET` — `npx auth secret` or `openssl rand -base64 32`
-   - `OPENALEX_MAILTO`, `UNPAYWALL_EMAIL` — a real email address (Unpaywall rejects placeholders)
-   - Optional: `DIRECT_URL` (Neon non-pooled URL, used only by Prisma CLI for migrations)
-3. `npm run db:deploy` — applies `prisma/migrations` to the database.
-4. `npm run dev` and open http://localhost:3000.
+1. Clone and install:
 
-Without `RESEND_API_KEY` and `EMAIL_FROM`, password-reset links are logged on the server and shown on the forgot-password page in development.
+   ```bash
+   git clone https://github.com/Nwamprosper/academic-research.git
+   cd academic-research
+   npm install
+   ```
+
+   `npm install` also runs `prisma generate`.
+
+2. Copy `.env.example` to `.env` and fill it in. Every variable is commented there.
+   - `DATABASE_URL`: the **pooled** Neon connection string (host contains `-pooler`), with `sslmode=require&channel_binding=require&connect_timeout=30`.
+   - `DIRECT_URL`: the same URL **without** `-pooler`, used only by the Prisma CLI for migrations.
+   - `AUTH_SECRET`: generate with `npx auth secret` (or `openssl rand -base64 32`).
+   - `APP_URL`: `http://localhost:3000` locally; the public URL in production.
+   - Google sign-in (optional): create an OAuth client of type "Web application" in Google Cloud Console, add the redirect URI `http://localhost:3000/api/auth/callback/google` (and the production equivalent), then set `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET`. While the consent screen is in Testing, only listed test users can sign in.
+   - Optional but recommended: `OPENALEX_MAILTO` and `UNPAYWALL_EMAIL` (a real contact email; Unpaywall rejects placeholders and is skipped when empty), `OPENALEX_API_KEY`, `SEMANTIC_SCHOLAR_API_KEY`.
+   - Drafting: `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` (model ids are optional; defaults live in `src/lib/ai/models.ts`). Without them the rest of the app works and drafting shows a neutral "temporarily unavailable" message.
+   - Email (optional): `RESEND_API_KEY` and `EMAIL_FROM`. Without them, password-reset links are logged on the server and shown on the forgot-password page in development.
+
+3. Apply the database migrations:
+
+   ```bash
+   npm run db:deploy
+   ```
+
+4. Start the dev server and open http://localhost:3000:
+
+   ```bash
+   npm run dev
+   ```
 
 ## Scripts
 
-- `npm run typecheck`, `npm run lint`, `npm run build`
-- `npm run db:generate` — regenerate the Prisma client into `src/generated/prisma`
-- `npm run db:migrate` — create a new migration after editing `prisma/schema.prisma`
+| Script | Purpose |
+| --- | --- |
+| `npm run dev` | Development server (Turbopack) |
+| `npm run build` / `npm start` | Production build / serve it |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm test` / `npm run test:watch` | Vitest, once / in watch mode |
+| `npm run db:deploy` | Apply `prisma/migrations` to the database |
+| `npm run db:migrate` | Create a migration after editing `prisma/schema.prisma` (development database only) |
+| `npm run db:generate` | Regenerate the Prisma client into `src/generated/prisma` |
+| `npm run db:up` | Start the optional local Postgres container |
+
+## Project structure
+
+```text
+prisma/
+  schema.prisma          Data model (users, projects, papers, searches, documents, chunks, drafts, usage)
+  migrations/            SQL migrations (the pgvector extension and HNSW index are hand-written SQL)
+src/
+  auth.ts                Auth.js configuration (credentials + Google)
+  app/
+    (app)/               Signed-in shell: home, projects, searches, outputs, papers, account
+    (auth)/              Login, register, forgot/reset password
+    api/                 Auth.js, streaming drafting routes, showcase feed
+    globals.css          Design tokens (CSS variables) for light and dark themes
+  components/            UI components (ui.tsx primitives, filters, next-step bar, output page, loader, ...)
+  lib/
+    academic/            OpenAlex, Semantic Scholar, Unpaywall, filters, regions, trending, recent research
+    actions/             Server actions (auth, projects, search, papers, drafting, project menu)
+    ai/                  Provider clients, task routing (models.ts), prompts, citations, embeddings
+    rag/                 Ingestion, PDF extraction, chunking, retrieval, context building
+    generation/          Drafting pipeline, storage, streaming, rendering, Markdown/KaTeX
+    copy.ts, copy/       All user-facing text
+    data/                Curated showcase data
+    db.ts                Prisma client (Neon SSL options)
+  generated/prisma/      Generated Prisma client (not committed)
+cursor.md                Product brief, status and phase plans
+```
+
+## Known gotchas
+
+- **Stale Prisma client in the dev server**: after `prisma generate` (or a schema change), Turbopack can keep serving the old client, with errors such as "Unknown field … for include". Stop the dev server, delete `.next/dev/cache`, and restart.
+- **Neon cold starts**: a suspended Neon compute can take several seconds to wake. Add `connect_timeout=30` to both `DATABASE_URL` and `DIRECT_URL` to avoid connection timeouts on the first request or migration.
+- **Migration drift**: Prisma cannot express the `vector` extension or the HNSW index, so `prisma migrate dev` may report drift for them. Keep them in the SQL migration; do not let Prisma remove them.
+- **PDF access**: many publishers block automated PDF downloads, so most papers are drafted from their abstracts; drafts label this.
+- **`npm audit`**: currently reports high-severity advisories in transitive dependencies of `prisma` and `eslint-config-next`. Do not run `npm audit fix --force`; it downgrades Prisma to version 6. See "Open items" in `cursor.md`.
+
+## Security notes
+
+- Never commit `.env` or any real key; only `.env.example` (empty values) is tracked. Rotate any secret that has been shared in chat or logs.
+- Every project, search, pick and draft query is scoped by the signed-in user's id; keep this for all new models.
+- Paywalled content is never fetched by bypassing publishers; open-access PDFs are downloaded server-side for text extraction only and never served.
+- Provider errors, prompts and keys never reach the client; user-facing errors use neutral messages from `src/lib/copy.ts`.
