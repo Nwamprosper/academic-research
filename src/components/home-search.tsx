@@ -17,6 +17,7 @@ import { homeInputFor } from "@/lib/home-input";
 import { DEFAULT_WORK_TYPE, homeRouteFor, normaliseWorkType, WORK_TYPES, type WorkType } from "@/lib/work-types";
 import { ArrowRightIcon, ChevronDownIcon, SearchIcon } from "./icons";
 import { Loader } from "./loader";
+import { SearchBusyNotice, useSearchRetry } from "./search-retry";
 import { useUpgradePrompt } from "./upgrade-prompt";
 import { useDictation } from "./use-dictation";
 import { VoiceInputButton } from "./voice-input-button";
@@ -36,6 +37,8 @@ export function HomeSearch({
   const input = homeInputFor(workType);
   const guided = homeRouteFor(workType) === "guided";
   const dictation = useDictation({ value: query, onChange: setQuery, maxLength: input.maxLength, inputRef });
+  const retry = useSearchRetry(state, () => formRef.current?.requestSubmit());
+  const busy = pending || retry.waiting;
 
   // Topic chips and quick actions on the dashboard. A topic always runs as a research search.
   useEffect(() => {
@@ -65,7 +68,9 @@ export function HomeSearch({
     if (lockedTypes.includes(workType)) {
       event.preventDefault();
       openUpgrade({ reason: "NEED_UPGRADE" });
+      return;
     }
+    retry.markSubmit();
   }
 
   return (
@@ -125,7 +130,7 @@ export function HomeSearch({
               disabled={pending}
               className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-80"
             >
-              {pending ? <Loader silent /> : input.submit}
+              {busy ? <Loader silent /> : input.submit}
             </button>
           ) : (
             <button
@@ -134,7 +139,7 @@ export function HomeSearch({
               aria-label={input.submit}
               className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-white transition-colors hover:bg-accent-hover disabled:opacity-80"
             >
-              {pending ? <Loader silent /> : <ArrowRightIcon className="size-4.5" strokeWidth={2.2} />}
+              {busy ? <Loader silent /> : <ArrowRightIcon className="size-4.5" strokeWidth={2.2} />}
             </button>
           )}
         </div>
@@ -142,7 +147,9 @@ export function HomeSearch({
 
       <div className="mt-3 min-h-6">
         <div aria-live="polite">
-          {pending ? (
+          {state.busy && (retry.waiting || retry.gaveUp) ? (
+            <SearchBusyNotice waiting={retry.waiting} />
+          ) : pending ? (
             <p className="flex items-center justify-center gap-2 text-sm text-muted">
               <Loader silent className="text-accent" />
               {guided ? WORK_TYPE_COPY.starting : HOME_COPY.searching}

@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import { EMPTY_FILTERS, hasFilters, type SearchFilters } from "@/lib/academic/filters";
 import { deleteProjectAction, renameProjectAction } from "@/lib/actions/projects";
 import { refineSearchAction } from "@/lib/actions/search";
 import { initialFormState } from "@/lib/actions/state";
 import { PROJECT_COPY } from "@/lib/copy";
 import { MoreIcon } from "./icons";
+import { SearchBusyNotice, useSearchRetry } from "./search-retry";
 import { ActiveFilterChips, FiltersDropdown } from "./search-filters";
 import { SubmitButton } from "./submit-button";
 import { cx, FormMessage, Input, Label } from "./ui";
@@ -21,9 +22,11 @@ const popover = "animate-fade-up absolute right-0 top-full z-40 mt-2 rounded-2xl
 
 export function RunSearchButton({ projectId }: { projectId: string }) {
   const [state, action] = useActionState(refineSearchAction.bind(null, projectId), initialFormState);
+  const formRef = useRef<HTMLFormElement>(null);
+  const retry = useSearchRetry(state, () => formRef.current?.requestSubmit());
   return (
-    <form action={action} className="flex flex-col items-center gap-3">
-      <FormMessage error={state.error} />
+    <form ref={formRef} action={action} onSubmit={retry.markSubmit} className="flex flex-col items-center gap-3">
+      {state.busy ? <SearchBusyNotice waiting={retry.waiting} /> : <FormMessage error={state.error} />}
       <SubmitButton pendingText={PROJECT_COPY.searching}>{PROJECT_COPY.runSearch}</SubmitButton>
     </form>
   );
@@ -42,15 +45,30 @@ function filtersForm(filters: SearchFilters) {
 export function ResultsToolbar({ projectId, filters }: { projectId: string; filters: SearchFilters }) {
   const [state, action] = useActionState(refineSearchAction.bind(null, projectId), initialFormState);
   const [pending, startTransition] = useTransition();
-  const run = (next: SearchFilters) => startTransition(() => action(filtersForm(next)));
+  const lastForm = useRef<FormData | null>(null);
+  const retry = useSearchRetry(state, () => {
+    const form = lastForm.current;
+    if (form) startTransition(() => action(form));
+  });
+  const submit = (form: FormData) => {
+    retry.markSubmit();
+    lastForm.current = form;
+    action(form);
+  };
+  const run = (next: SearchFilters) => startTransition(() => submit(filtersForm(next)));
+  const error = state.busy ? undefined : state.error;
 
   return (
     <div className="sticky top-16 z-10 -mx-2 mb-3 space-y-2 bg-canvas/90 px-2 py-2 backdrop-blur">
       <div className="flex flex-wrap items-center gap-2">
-        <FiltersDropdown value={filters} action={action} error={state.error} align="left" />
+        <FiltersDropdown value={filters} action={submit} error={error} align="left" />
         {hasFilters(filters) && <ActiveFilterChips filters={filters} onRemove={run} onClear={() => run(EMPTY_FILTERS)} pending={pending} />}
       </div>
-      {pending || !state.error ? null : <FormMessage error={state.error} />}
+      {state.busy ? (
+        <SearchBusyNotice waiting={retry.waiting} className="flex items-center gap-2 text-sm text-muted" />
+      ) : pending || !error ? null : (
+        <FormMessage error={error} />
+      )}
     </div>
   );
 }

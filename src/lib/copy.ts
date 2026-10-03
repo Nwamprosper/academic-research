@@ -28,7 +28,8 @@ export const SEARCH_COPY = {
   yearOrder: "The start year must not be later than the end year.",
   citationsInvalid: "The minimum citation count must be a whole number of 0 or more.",
   invalidFilters: "The filters could not be read. Clear them and try again.",
-  failed: (detail: string) => `The search could not be completed (${detail}). Please try again shortly.`,
+  busy: "Academic sources are a little slow right now. Still searching, please wait…",
+  unavailable: "Academic sources are not responding at the moment. Please wait a minute and search again.",
   saveFailed: "The results could not be saved. Please try again shortly.",
   projectNotFound: "Project not found.",
 };

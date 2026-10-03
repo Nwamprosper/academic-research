@@ -36,4 +36,12 @@ export type SearchResult = {
   totalResults: number | null;
 };
 
-export class AcademicSearchError extends Error {}
+export class AcademicSearchError extends Error {
+  /** True when the source was busy or unreachable, so trying again shortly should work. */
+  readonly retryable: boolean;
+
+  constructor(message: string, { retryable = true }: { retryable?: boolean } = {}) {
+    super(message);
+    this.retryable = retryable;
+  }
+}

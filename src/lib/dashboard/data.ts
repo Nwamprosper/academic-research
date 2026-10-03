@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { unstable_cache } from "next/cache";
+import { openAlexFetch } from "@/lib/academic/openalex-fetch";
 import { toDashboardPaper, type DashboardPaper } from "@/lib/academic/recent-research";
 import { getTrendingTopics } from "@/lib/academic/trending";
 import { db } from "@/lib/db";
@@ -154,9 +155,8 @@ async function fetchSinceVisit(topic: string, from: Date, now: Date) {
     mailto: process.env.OPENALEX_MAILTO,
     apiKey: process.env.OPENALEX_API_KEY,
   });
-  const response = await fetch(`https://api.openalex.org/works?${params}`, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(8_000),
+  const response = await openAlexFetch(`https://api.openalex.org/works?${params}`, {
+    timeoutMs: 8_000,
     next: { revalidate: SINCE_VISIT_REVALIDATE_SECONDS },
   });
   if (!response.ok) throw new Error(`OpenAlex ${response.status}`);

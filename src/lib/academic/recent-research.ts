@@ -1,5 +1,6 @@
 import "server-only";
 import { countryName } from "./countries";
+import { openAlexFetch } from "./openalex-fetch";
 
 /** A recently published paper, built only from OpenAlex metadata (title, authors, venue, date). */
 export type RecentPaper = {
@@ -85,9 +86,8 @@ async function fetchDomain(domain: number): Promise<RecentPaper[]> {
   if (process.env.OPENALEX_API_KEY) params.set("api_key", process.env.OPENALEX_API_KEY);
 
   try {
-    const response = await fetch(`https://api.openalex.org/works?${params}`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(8_000),
+    const response = await openAlexFetch(`https://api.openalex.org/works?${params}`, {
+      timeoutMs: 8_000,
       next: { revalidate: CACHE_SECONDS },
     });
     if (!response.ok) return [];
@@ -171,9 +171,8 @@ async function fetchEmergingDomain(domain: number): Promise<DashboardPaper[]> {
   if (process.env.OPENALEX_API_KEY) params.set("api_key", process.env.OPENALEX_API_KEY);
 
   try {
-    const response = await fetch(`https://api.openalex.org/works?${params}`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(8_000),
+    const response = await openAlexFetch(`https://api.openalex.org/works?${params}`, {
+      timeoutMs: 8_000,
       next: { revalidate: EMERGING_REVALIDATE_SECONDS },
     });
     if (!response.ok) return [];

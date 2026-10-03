@@ -1,6 +1,7 @@
 import "server-only";
 import { normalizeDoi, paperKey } from "./doi";
 import { nigeriaStatesFor, studyLocationPlaces, type SearchFilters, type SortId } from "./filters";
+import { openAlexFetch } from "./openalex-fetch";
 import { resolveNigeriaInstitutions } from "./regions";
 import { AcademicSearchError, type PaperDraft, type SearchInput, type SearchResult } from "./types";
 
@@ -153,17 +154,14 @@ export async function searchOpenAlex(input: SearchInput): Promise<SearchResult> 
 
   let response: Response;
   try {
-    response = await fetch(`${OPENALEX_WORKS}?${params}`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(15_000),
-      cache: "no-store",
-    });
+    response = await openAlexFetch(`${OPENALEX_WORKS}?${params}`, { lane: "user", cache: "no-store" });
   } catch (error) {
     throw new AcademicSearchError(`OpenAlex could not be reached: ${(error as Error).message}`);
   }
 
   if (!response.ok) {
-    throw new AcademicSearchError(`OpenAlex returned ${response.status} ${response.statusText}`);
+    const retryable = response.status === 429 || response.status >= 500;
+    throw new AcademicSearchError(`OpenAlex returned ${response.status} ${response.statusText}`, { retryable });
   }
 
   const data = (await response.json()) as OpenAlexResponse;

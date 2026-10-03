@@ -61,12 +61,15 @@ function readFilters(formData: FormData): { filters: SearchFilters; error?: unde
 
 type Fetched = Awaited<ReturnType<typeof searchAcademicSources>>;
 
-async function fetchPapers(run: SearchRun): Promise<{ result?: Fetched; error?: string }> {
+async function fetchPapers(run: SearchRun): Promise<{ result: Fetched; failure?: undefined } | { failure: FormState }> {
   try {
     return { result: await searchAcademicSources({ ...run, perPage: PAGE_SIZE }) };
   } catch (error) {
-    if (error instanceof AcademicSearchError) return { error: SEARCH_COPY.failed(error.message) };
-    throw error;
+    if (!(error instanceof AcademicSearchError)) throw error;
+    console.warn("Academic search failed:", error.message);
+    return error.retryable
+      ? { failure: { error: SEARCH_COPY.busy, busy: "retry" } }
+      : { failure: { error: SEARCH_COPY.unavailable, busy: "wait" } };
   }
 }
 
@@ -170,8 +173,9 @@ export async function startResearchAction(_prev: FormState, formData: FormData):
   }
 
   const run = { query: existing?.topic ?? topic, filters };
-  const { result, error } = await fetchPapers(run);
-  if (!result) return { error };
+  const fetched = await fetchPapers(run);
+  if (fetched.failure) return fetched.failure;
+  const { result } = fetched;
 
   let projectId: string;
   try {
@@ -197,8 +201,9 @@ export async function refineSearchAction(projectId: string, _prev: FormState, fo
   if (read.error !== undefined) return { error: read.error };
 
   const run = { query: project.topic, filters: read.filters };
-  const { result, error } = await fetchPapers(run);
-  if (!result) return { error };
+  const fetched = await fetchPapers(run);
+  if (fetched.failure) return fetched.failure;
+  const { result } = fetched;
 
   try {
     await storeSearch(user.id, project.id, run, result);

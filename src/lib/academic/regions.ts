@@ -1,5 +1,6 @@
 import "server-only";
 import { NIGERIA_STATES } from "./nigeria";
+import { openAlexFetch } from "./openalex-fetch";
 
 /**
  * Sub-national region filter for Nigeria.
@@ -94,9 +95,8 @@ async function fetchNigerianInstitutions(): Promise<Institution[]> {
     });
     if (process.env.OPENALEX_MAILTO) params.set("mailto", process.env.OPENALEX_MAILTO);
     if (process.env.OPENALEX_API_KEY) params.set("api_key", process.env.OPENALEX_API_KEY);
-    const response = await fetch(`https://api.openalex.org/institutions?${params}`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(15_000),
+    const response = await openAlexFetch(`https://api.openalex.org/institutions?${params}`, {
+      lane: "user",
       next: { revalidate: INSTITUTIONS_TTL_SECONDS },
     });
     if (!response.ok) throw new Error(`OpenAlex institutions returned ${response.status}`);

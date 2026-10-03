@@ -1,5 +1,6 @@
 import "server-only";
 import { countryName } from "./countries";
+import { openAlexFetch } from "./openalex-fetch";
 
 export type TrendingTopic = { label: string; query: string; works: number };
 
@@ -17,16 +18,11 @@ const MAX_LABEL = 38;
 const DAY_SECONDS = 60 * 60 * 24;
 /** Six hours: the 30-day window shifts slowly, but the home dashboard should not show day-old counts. */
 const REVALIDATE_SECONDS = 60 * 60 * 6;
-/** Spaces out the parallel requests so a cold cache stays under OpenAlex's 10 requests per second. */
-const STAGGER_MS = 120;
-
 export const TRENDING_COUNTRIES = ["NG", "GH", "KE", "ZA", "EG", "GB", "US", "CA", "IN", "CN", "BR", "DE", "AU"];
 
 function isoDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Shortens OpenAlex topic names ("A, B and C in D") for a chip; the full name is still searched. */
 export function shortTopicLabel(name: string) {
@@ -70,25 +66,17 @@ async function fetchTrending(countryCode: string | null, limit: number): Promise
   if (process.env.OPENALEX_MAILTO) params.set("mailto", process.env.OPENALEX_MAILTO);
   if (process.env.OPENALEX_API_KEY) params.set("api_key", process.env.OPENALEX_API_KEY);
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await fetch(`https://api.openalex.org/works?${params}`, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(8_000),
-        next: { revalidate: REVALIDATE_SECONDS },
-      });
-      if (response.status === 429 && attempt === 0) {
-        await sleep(1_000);
-        continue;
-      }
-      if (!response.ok) return [];
-      return topicsFromGroups((await response.json()) as GroupByResponse, limit);
-    } catch (error) {
-      console.error(`Trending topics unavailable (${countryCode ?? "global"}):`, (error as Error).message);
-      return [];
-    }
+  try {
+    const response = await openAlexFetch(`https://api.openalex.org/works?${params}`, {
+      timeoutMs: 8_000,
+      next: { revalidate: REVALIDATE_SECONDS },
+    });
+    if (!response.ok) return [];
+    return topicsFromGroups((await response.json()) as GroupByResponse, limit);
+  } catch (error) {
+    console.error(`Trending topics unavailable (${countryCode ?? "global"}):`, (error as Error).message);
+    return [];
   }
-  return [];
 }
 
 export function getTrendingTopics(): Promise<TrendingTopic[]> {
@@ -102,8 +90,7 @@ export function getTrendingTopics(): Promise<TrendingTopic[]> {
 export async function getTrendingByCountry(worldwideName: string): Promise<TrendingGroup[]> {
   const codes: (string | null)[] = [null, ...TRENDING_COUNTRIES];
   const groups = await Promise.all(
-    codes.map(async (code, i): Promise<TrendingGroup> => {
-      if (i > 0) await sleep(i * STAGGER_MS);
+    codes.map(async (code): Promise<TrendingGroup> => {
       const topics = await fetchTrending(code, MAX_COUNTRY_TOPICS);
       return { code, name: code ? countryName(code) : worldwideName, topics };
     }),
