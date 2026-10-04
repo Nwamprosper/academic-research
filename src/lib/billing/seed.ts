@@ -6,7 +6,9 @@ import {
   PLAN_DEFAULTS,
   PLAN_IDS,
   SUPERSEDED_ACTION_COSTS,
+  SUPERSEDED_PLAN_VALUES,
   type ActionId,
+  type PlanDefaults,
   type PlanId,
 } from "./defaults";
 
@@ -14,6 +16,30 @@ type BillingClient = Pick<PrismaClient, "planConfig" | "actionCost">;
 
 function planRow(id: (typeof PLAN_IDS)[number]) {
   return { ...PLAN_DEFAULTS[id] };
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  if (typeof a === "bigint" || typeof b === "bigint") return a != null && b != null && BigInt(a as bigint) === BigInt(b as bigint);
+  return a === b;
+}
+
+/**
+ * Fields of a stored plan row that still hold a superseded default (or the column default a migration
+ * added), mapped to the current default. Missing fields (undefined) are never touched.
+ */
+export function supersededPlanUpdates(id: PlanId, row: Partial<Record<keyof PlanDefaults, unknown>>): Partial<PlanDefaults> {
+  const superseded = SUPERSEDED_PLAN_VALUES[id] ?? {};
+  const out: Record<string, unknown> = {};
+  for (const [field, olds] of Object.entries(superseded) as [keyof PlanDefaults, unknown[]][]) {
+    if (!(field in row) || row[field] === undefined) continue;
+    const current = PLAN_DEFAULTS[id][field];
+    if (sameValue(row[field], current)) continue;
+    if (olds.some((old) => sameValue(row[field], old))) out[field] = current;
+  }
+  return out as Partial<PlanDefaults>;
 }
 
 /**
@@ -48,15 +74,18 @@ export async function seedBillingDefaults(client: BillingClient, options: { over
   for (const id of PLAN_IDS) {
     const documentKinds: string[] = ADDED_DOCUMENT_KINDS[id as PlanId] ?? [];
     const uploadKinds = ADDED_UPLOAD_KINDS[id as PlanId] ?? [];
-    if (!documentKinds.length && !uploadKinds.length) continue;
-    const row = await client.planConfig.findUnique({ where: { id }, select: { documentKinds: true, uploadKinds: true } });
+    const hasSuperseded = Object.keys(SUPERSEDED_PLAN_VALUES[id as PlanId] ?? {}).length > 0;
+    if (!documentKinds.length && !uploadKinds.length && !hasSuperseded) continue;
+    const row = (await client.planConfig.findUnique({ where: { id } })) as (Partial<Record<keyof PlanDefaults, unknown>> & { documentKinds: string[]; uploadKinds: string[] }) | null;
     if (!row) continue;
     const missingDocs = documentKinds.filter((k) => !row.documentKinds.includes(k));
     const missingUploads = uploadKinds.filter((k) => !(row.uploadKinds ?? []).includes(k));
-    if (!missingDocs.length && !missingUploads.length) continue;
+    const values = supersededPlanUpdates(id as PlanId, row);
+    if (!missingDocs.length && !missingUploads.length && !Object.keys(values).length) continue;
     await client.planConfig.update({
       where: { id },
       data: {
+        ...values,
         ...(missingDocs.length ? { documentKinds: [...row.documentKinds, ...missingDocs] } : {}),
         ...(missingUploads.length ? { uploadKinds: [...row.uploadKinds, ...missingUploads] } : {}),
       },

@@ -14,16 +14,32 @@ export type PlanId = (typeof PLAN_IDS)[number];
 export const DOCUMENT_KINDS = ["lit-review", "background", "it-report", "presentation", "full-document", "full-higher-degree"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
+/** Export formats a plan may include: PDF, Word (.docx) and the reference list as BibTeX / RIS. */
+export const EXPORT_FORMATS = ["pdf", "docx", "citations"] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
 export type PlanDefaults = {
   id: PlanId;
   priceKobo: number;
+  /** Price of a semester pass (`SEMESTER_MONTHS` months), shown on the plans page; 0 = none. */
+  semesterPriceKobo: number;
   currency: "NGN";
   dailyCap: number | null;
   monthlyPool: number | null;
+  /** Free plan: coins granted once on signup. */
   freeWallet: number | null;
+  /** Free plan: coins added every Monday (WAT) to an active, verified account, up to `freeBalanceCap`. */
+  weeklyTopUp: number;
+  /** Free plan: the weekly top-up never takes the balance above this, so coins cannot be saved up. */
+  freeBalanceCap: number | null;
   /** Null = unlimited. */
   topicLimit: number | null;
   documentKinds: DocumentKind[];
+  /**
+   * Full documents and IT reports are written as a preview only: the preliminary pages and the first
+   * chapter; the remaining chapters stay locked until the plan includes the full document.
+   */
+  documentPreview: boolean;
   uploadKinds: string[];
   pdfPerMonth: number;
   imagesPerMonth: number;
@@ -33,42 +49,65 @@ export type PlanDefaults = {
   maxPdfPages: number;
   storageQuotaBytes: bigint;
   canExport: boolean;
+  exportFormats: ExportFormat[];
+  /** Exported PDFs carry a light diagonal "Free plan" mark on every page. */
+  exportWatermark: boolean;
+  /** Earlier versions of an output are kept when it is rewritten (the last `VERSION_LIMIT`). */
+  versionHistory: boolean;
   freeDocumentShort: boolean;
 };
 
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
+/** Length of a semester pass in months. */
+export const SEMESTER_MONTHS = 6;
+
+/** Earlier versions kept per output on plans with version history. */
+export const VERSION_LIMIT = 10;
+
 export const PLAN_DEFAULTS: Record<PlanId, PlanDefaults> = {
   free: {
     id: "free",
     priceKobo: 0,
+    semesterPriceKobo: 0,
     currency: "NGN",
     dailyCap: null,
     monthlyPool: null,
     freeWallet: 60,
-    topicLimit: 1,
-    documentKinds: ["lit-review", "background"],
-    uploadKinds: [],
-    pdfPerMonth: 0,
+    weeklyTopUp: 15,
+    freeBalanceCap: 100,
+    topicLimit: 2,
+    documentKinds: ["lit-review", "background", "it-report", "full-document"],
+    documentPreview: true,
+    uploadKinds: ["pdf"],
+    pdfPerMonth: 1,
     imagesPerMonth: 0,
     filesPerMonth: 0,
-    maxFileBytes: 0,
+    maxFileBytes: 5 * MB,
     maxImageBytes: 0,
-    maxPdfPages: 0,
-    storageQuotaBytes: BigInt(0),
-    canExport: false,
+    maxPdfPages: 40,
+    storageQuotaBytes: BigInt(50 * MB),
+    canExport: true,
+    exportFormats: ["pdf"],
+    exportWatermark: true,
+    versionHistory: false,
     freeDocumentShort: true,
   },
   student: {
     id: "student",
     priceKobo: 750_000,
+    // Six months for the price of about 4.8 (a 20% saving on paying monthly).
+    semesterPriceKobo: 3_600_000,
     currency: "NGN",
     dailyCap: 80,
     monthlyPool: 500,
     freeWallet: null,
+    weeklyTopUp: 0,
+    freeBalanceCap: null,
     topicLimit: 5,
     documentKinds: ["lit-review", "background", "it-report", "presentation", "full-document"],
+    documentPreview: false,
     uploadKinds: ["pdf", "image", "docx"],
     pdfPerMonth: 15,
     imagesPerMonth: 20,
@@ -78,17 +117,24 @@ export const PLAN_DEFAULTS: Record<PlanId, PlanDefaults> = {
     maxPdfPages: 120,
     storageQuotaBytes: BigInt(500 * MB),
     canExport: true,
+    exportFormats: ["pdf", "docx"],
+    exportWatermark: false,
+    versionHistory: false,
     freeDocumentShort: false,
   },
   pro: {
     id: "pro",
     priceKobo: 2_250_000,
+    semesterPriceKobo: 10_800_000,
     currency: "NGN",
     dailyCap: 250,
-    monthlyPool: 1500,
+    monthlyPool: 2000,
     freeWallet: null,
+    weeklyTopUp: 0,
+    freeBalanceCap: null,
     topicLimit: null,
     documentKinds: ["lit-review", "background", "it-report", "presentation", "full-document", "full-higher-degree"],
+    documentPreview: false,
     uploadKinds: ["pdf", "image", "docx", "pptx", "txt", "md", "csv", "xlsx"],
     pdfPerMonth: 60,
     imagesPerMonth: 100,
@@ -98,8 +144,34 @@ export const PLAN_DEFAULTS: Record<PlanId, PlanDefaults> = {
     maxPdfPages: 200,
     storageQuotaBytes: BigInt(3 * GB),
     canExport: true,
+    exportFormats: ["pdf", "docx", "citations"],
+    exportWatermark: false,
+    versionHistory: true,
     freeDocumentShort: false,
   },
+};
+
+/**
+ * Plan values replaced by a later default. The non-reset seed moves a field to the current default only
+ * while the stored row still holds one of these values (or the column default a migration added), so
+ * values edited in the database are kept.
+ */
+export const SUPERSEDED_PLAN_VALUES: Partial<Record<PlanId, Partial<Record<keyof PlanDefaults, unknown[]>>>> = {
+  free: {
+    topicLimit: [1],
+    pdfPerMonth: [0],
+    maxFileBytes: [0],
+    maxPdfPages: [0],
+    storageQuotaBytes: [BigInt(0)],
+    canExport: [false],
+    weeklyTopUp: [0],
+    freeBalanceCap: [null],
+    documentPreview: [false],
+    exportFormats: [[]],
+    exportWatermark: [false],
+  },
+  student: { semesterPriceKobo: [0], exportFormats: [[], ["pdf"]] },
+  pro: { monthlyPool: [1500], semesterPriceKobo: [0], exportFormats: [[], ["pdf"]], versionHistory: [false] },
 };
 
 export const ACTION_IDS = [
@@ -113,6 +185,7 @@ export const ACTION_IDS = [
   "lit-review-short",
   "background",
   "it-report",
+  "it-report-preview",
   "presentation",
   "rewrite",
   "qa",
@@ -120,6 +193,8 @@ export const ACTION_IDS = [
   "summary-detailed",
   "summary-academic",
   "export-pdf",
+  "export-docx",
+  "export-citations",
   "full-project",
   "full-proposal",
   "full-paper",
@@ -141,6 +216,8 @@ export const ACTION_COST_DEFAULTS: Record<ActionId, number> = {
   "lit-review-short": 35,
   background: 45,
   "it-report": 35,
+  // Free plan: Chapter One only, about 30 % of the full report.
+  "it-report-preview": 11,
   presentation: 25,
   rewrite: 5,
   qa: 5,
@@ -148,6 +225,8 @@ export const ACTION_COST_DEFAULTS: Record<ActionId, number> = {
   "summary-detailed": 5,
   "summary-academic": 5,
   "export-pdf": 0,
+  "export-docx": 0,
+  "export-citations": 0,
   // Whole documents, held up front and charged per segment (src/lib/billing/full-document.ts).
   "full-project": 180,
   "full-proposal": 90,
@@ -172,6 +251,7 @@ export const DOCUMENT_ACTIONS: Partial<Record<ActionId, DocumentKind>> = {
   "lit-review-short": "lit-review",
   background: "background",
   "it-report": "it-report",
+  "it-report-preview": "it-report",
   presentation: "presentation",
   "full-project": "full-document",
   "full-proposal": "full-document",
@@ -186,14 +266,19 @@ export const DOCUMENT_ACTIONS: Partial<Record<ActionId, DocumentKind>> = {
  * missing from the stored row, so other edits to `documentKinds` are kept.
  */
 export const ADDED_DOCUMENT_KINDS: Partial<Record<PlanId, DocumentKind[]>> = {
+  free: ["it-report", "full-document"],
   student: ["presentation", "full-document"],
   pro: ["presentation", "full-document", "full-higher-degree"],
 };
 
 /** Upload kinds added to a plan after its row was first seeded; appended by the non-reset seed like document kinds. */
 export const ADDED_UPLOAD_KINDS: Partial<Record<PlanId, string[]>> = {
+  free: ["pdf"],
   student: ["docx"],
 };
+
+/** Free plan: one of these, once (the short literature review or the background of the study). */
+export const FREE_ONE_DOCUMENT_KINDS: readonly DocumentKind[] = ["lit-review", "background"];
 
 /** Value-added tax added at checkout (Nigeria). */
 export const VAT_RATE = 0.075;

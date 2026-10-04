@@ -180,7 +180,7 @@ async function run(userId: string, sourceProjectId: string, outPdf: string, leng
   if (exported.stored) {
     const row = await db.export.findUniqueOrThrow({ where: { id: exported.exportId }, select: { blobPath: true } });
     pdf = row.blobPath ? await readBlob(row.blobPath, 50 * 1024 * 1024) : null;
-  } else pdf = exported.pdf;
+  } else pdf = exported.file;
   await closeBrowser();
   if (!pdf) throw new Error("export stored but could not be read back");
   await writeFile(outPdf, pdf);

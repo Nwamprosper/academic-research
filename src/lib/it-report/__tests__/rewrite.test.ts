@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => ({
   chunk: { findMany: vi.fn() },
   generationCitation: { createMany: vi.fn() },
   usageEvent: { createMany: vi.fn() },
+  keepsVersions: vi.fn(),
+  snapshotOutput: vi.fn(),
 }));
+
+vi.mock("@/lib/versions/history", () => ({ keepsVersions: mocks.keepsVersions, snapshotOutput: mocks.snapshotOutput }));
 
 vi.mock("@/lib/db", () => {
   const db = {
@@ -91,6 +95,32 @@ beforeEach(() => {
   ]);
   mocks.generationCitation.createMany.mockResolvedValue({ count: 0 });
   mocks.usageEvent.createMany.mockResolvedValue({ count: 1 });
+  mocks.keepsVersions.mockResolvedValue(false);
+  mocks.snapshotOutput.mockResolvedValue(undefined);
+});
+
+describe("rewriteChapter version history", () => {
+  it("keeps the whole output as a version before a Pro rewrite", async () => {
+    mocks.keepsVersions.mockResolvedValue(true);
+    mocks.generate.mockResolvedValue(result("The water corporation operates from Ikeja [F1:c0]."));
+    const out = await rewriteChapter({ userId: USER, outputId: "out1", chapterId: "chapter-2", instructions: "" });
+    expect(out.ok).toBe(true);
+    expect(mocks.snapshotOutput).toHaveBeenCalledTimes(1);
+    expect(mocks.snapshotOutput.mock.calls[0][1]).toMatchObject({
+      userId: USER,
+      generationId: "out1",
+      content: parent.content,
+      rawContent: parent.rawContent,
+      reason: "rewrite",
+      section: "chapter-2",
+    });
+  });
+
+  it("keeps no version on other plans", async () => {
+    mocks.generate.mockResolvedValue(result("The water corporation operates from Ikeja [F1:c0]."));
+    await rewriteChapter({ userId: USER, outputId: "out1", chapterId: "chapter-2", instructions: "" });
+    expect(mocks.snapshotOutput).not.toHaveBeenCalled();
+  });
 });
 
 describe("rewriteChapter", () => {

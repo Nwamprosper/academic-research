@@ -150,27 +150,30 @@ function transform(parent: Root | Element, ctx: Context) {
   parent.children = out as typeof parent.children;
 }
 
-function renderMarkdown(markdown: string, refs: Map<string, StoredReference>, layout: DocumentLayout) {
+export type BodyTree = { tree: Root; headings: Heading[]; chaptered: boolean; tables: string[]; figures: string[] };
+
+/**
+ * The document body as hast with print rules applied: citations as text, captions normalised, headings
+ * numbered with chapter openers. `katex: false` keeps maths as its LaTeX source (`code.math-inline`,
+ * `pre > code.math-display`) for formats that cannot show KaTeX.
+ */
+export function buildBodyTree(markdown: string, refs: Map<string, StoredReference>, layout: DocumentLayout, options: { katex: boolean }): BodyTree {
   const { text: prepared, slots } = prepareMarkdown(markdown);
   const { numbering, tables_and_figures } = layout.formatting;
   const ctx: Context = { slots, refs, tables: [], figures: [], captionSeparator: captionSeparator(tables_and_figures.caption_label_style) };
-  let headings: Heading[] = [];
-  let chaptered = false;
-  const processor = unified()
-    .use(remarkParse)
-    .use(remarkGfm)
-    .use(remarkMath)
-    .use(remarkSlots)
-    .use(remarkRehype)
-    .use(rehypeKatex, KATEX_OPTIONS)
-    .use(() => (tree: Root) => {
-      transform(tree, ctx);
-      headings = collectHeadings(tree);
-      chaptered = numberHeadings(headings, { chapterStyle: numbering.chapter_style, sectionStyle: numbering.section_style, decorate: true });
-    })
-    .use(rehypeStringify);
-  const html = String(processor.processSync(prepared));
-  return { html, headings, chaptered, tables: ctx.tables, figures: ctx.figures };
+  const base = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkSlots).use(remarkRehype);
+  const processor = options.katex ? base.use(rehypeKatex, KATEX_OPTIONS) : base;
+  const tree = processor.runSync(processor.parse(prepared)) as Root;
+  transform(tree, ctx);
+  const headings = collectHeadings(tree);
+  const chaptered = numberHeadings(headings, { chapterStyle: numbering.chapter_style, sectionStyle: numbering.section_style, decorate: true });
+  return { tree, headings, chaptered, tables: ctx.tables, figures: ctx.figures };
+}
+
+function renderMarkdown(markdown: string, refs: Map<string, StoredReference>, layout: DocumentLayout) {
+  const { tree, ...rest } = buildBodyTree(markdown, refs, layout, { katex: true });
+  const html = unified().use(rehypeStringify).stringify(tree);
+  return { html, ...rest };
 }
 
 /* ---------------------------------------------------------------- title page */
@@ -180,12 +183,19 @@ function detail(field: CoverField): string {
   return field.placeholder ? `<span class="placeholder">${escapeHtml(field.value)}</span>` : escapeHtml(field.value);
 }
 
+/** A run of title page text; placeholders are the bracketed details the student fills in. */
+export type Segment = { text: string; placeholder?: boolean };
+export type Line = Segment[];
+
+const seg = (field: CoverField): Segment => ({ text: field.value, placeholder: field.placeholder });
+
 /** "Department of Economics" and "Economics" both print once as "Department of Economics". */
-function unit(prefix: string, field: CoverField): string {
-  if (field.placeholder) return `${escapeHtml(prefix)} ${detail(field)}`;
-  const value = field.value.replace(new RegExp(`^${prefix}\\s+`, "i"), "");
-  return `${escapeHtml(prefix)} ${escapeHtml(value)}`;
+function unit(prefix: string, field: CoverField): Line {
+  if (field.placeholder) return [{ text: `${prefix} ` }, seg(field)];
+  return [{ text: `${prefix} ${field.value.replace(new RegExp(`^${prefix}\\s+`, "i"), "")}` }];
 }
+
+const lineHtml = (line: Line) => line.map((s) => (s.placeholder ? `<span class="placeholder">${escapeHtml(s.text)}</span>` : escapeHtml(s.text))).join("");
 
 const TITLE_CASE: Record<NonNullable<TitleBlock["case"]>, string> = { upper: "uppercase", title: "capitalize", "as-entered": "none" };
 /** 24 pt or more after a block ends its group; groups are spread down the page. */
@@ -200,44 +210,45 @@ function blockStyle(block: TitleBlock): string {
   return rules.length ? ` style="${rules.join(";")}"` : "";
 }
 
-const LONG_KINDS = new Set<LayoutKind>(["lit-review", "background", "it-report", "full-document"]);
+export const LONG_KINDS = new Set<LayoutKind>(["lit-review", "background", "it-report", "full-document"]);
 
-/** HTML lines of one title page block; empty when the block has nothing to print. */
-function blockLines(block: TitleBlock, cover: CoverPage, kind: LayoutKind): string[] {
+/** Lines of one title page block; empty when the block has nothing to print. */
+export function titleBlockLines(block: TitleBlock, cover: CoverPage, kind: LayoutKind): Line[] {
   const d = cover.details;
   const long = LONG_KINDS.has(kind);
+  const plain = (text: string): Line => [{ text }];
   switch (block.field) {
     case "title":
-      return [cover.titlePlaceholder ? `<span class="placeholder">${escapeHtml(cover.title)}</span>` : escapeHtml(cover.title)];
+      return [[{ text: cover.title, placeholder: cover.titlePlaceholder }]];
     case "custom_text":
-      return block.text ? [escapeHtml(block.text)] : [];
+      return block.text ? [plain(block.text)] : [];
     case "author":
-      return [detail(d.student_name)];
+      return [[seg(d.student_name)]];
     case "matric_no":
-      return [`${escapeHtml(F.regNo)} ${detail(d.matric_number)}`];
+      return [[{ text: `${F.regNo} ` }, seg(d.matric_number)]];
     case "submission_statement":
       if (!long) return [];
-      if (kind === "it-report") return [escapeHtml(F.itReportLead), detail(d.training_organization), detail(d.period), escapeHtml(F.submittedToShort)];
-      return [escapeHtml(F.submittedTo(cover.documentType))];
+      if (kind === "it-report") return [plain(F.itReportLead), [seg(d.training_organization)], [seg(d.period)], plain(F.submittedToShort)];
+      return [plain(F.submittedTo(cover.documentType))];
     case "degree_statement":
       if (!long) return [];
       return [
         d.programme.placeholder
-          ? escapeHtml(F.partialFulfilment("")) + `<span class="placeholder">${escapeHtml(F.degreePlaceholder)}</span>`
-          : escapeHtml(F.partialFulfilment(d.programme.value)),
+          ? [{ text: F.partialFulfilment("") }, { text: F.degreePlaceholder, placeholder: true }]
+          : plain(F.partialFulfilment(d.programme.value)),
       ];
     case "department":
       return [unit(F.departmentOf, d.department)];
     case "faculty":
       return [unit(F.facultyOf, d.faculty)];
     case "institution":
-      return [detail(d.institution)];
+      return [[seg(d.institution)]];
     case "supervisor":
-      return long ? [escapeHtml(F.supervisedBy), detail(d.supervisor)] : [];
+      return long ? [plain(F.supervisedBy), [seg(d.supervisor)]] : [];
     case "month_year":
-      return [escapeHtml(cover.monthYear)];
+      return [plain(cover.monthYear)];
     case "session_year":
-      return [escapeHtml(F.session(cover.session))];
+      return [plain(F.session(cover.session))];
     case "logo":
       return [];
   }
@@ -247,7 +258,7 @@ function titlePageHtml(cover: CoverPage, kind: LayoutKind, blocks: TitleBlock[])
   const groups: string[][] = [[]];
   const short = !LONG_KINDS.has(kind);
   for (const block of blocks) {
-    const lines = blockLines(block, cover, kind);
+    const lines = titleBlockLines(block, cover, kind).map(lineHtml);
     const style = blockStyle(block);
     const current = groups[groups.length - 1];
     if (block.field === "title") current.push(`<h1 class="tp-title"${style}>${lines[0]}</h1>`);
@@ -297,7 +308,7 @@ function tocHtml(title: string, entries: TocEntry[]): string {
 const listPage = (heading: string, items: string[]) =>
   frontPage(heading, `<ol class="caption-list">${items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ol>`);
 
-const DEFAULT_TITLES: Partial<Record<FrontItem["type"], string>> = {
+export const DEFAULT_TITLES: Partial<Record<FrontItem["type"], string>> = {
   declaration: F.pages.declaration,
   certification: F.pages.certification,
   approval_page: F.pages.approval,
@@ -572,7 +583,8 @@ export function printSettings(layout: DocumentLayout): PrintSettings {
  * `mathCss` (KaTeX styles and fonts, the largest part) only when the rendered document contains maths,
  * which keeps most exports small for the browser to parse.
  */
-export function buildPrintDocument(input: PrintInput, options: { assetCss?: string; sansCss?: string; mathCss?: string } = {}): PrintDocument {
+/** What every export format shares: the layout, the cited reference list and the body text. */
+export function preparePrint(input: PrintInput) {
   const layout = input.layout ?? resolveLayout({ kind: input.kind, citationStyle: input.style });
   const f = layout.formatting;
   const refMap = new Map(
@@ -583,9 +595,22 @@ export function buildPrintDocument(input: PrintInput, options: { assetCss?: stri
   );
   const list = referenceList(input.references, f.citation.sort_order === "order-of-appearance" ? appearanceOrder(input.markdown) : undefined);
   const body = bodyMarkdown(input.kind, input.markdown, list.length > 0);
-  const { html, headings, chaptered, tables, figures } = renderMarkdown(body.markdown, refMap, layout);
   const docTitle = input.kind === "qa" && input.cover.question ? input.cover.question : input.cover.documentType;
-  const referencesTitle = f.citation.reference_list_title;
+  return {
+    layout,
+    refMap,
+    list,
+    body,
+    docTitle,
+    referencesTitle: f.citation.reference_list_title,
+    appendicesTitle: input.appendices ? appendicesTitle(layout) : null,
+  };
+}
+
+export function buildPrintDocument(input: PrintInput, options: { assetCss?: string; sansCss?: string; mathCss?: string } = {}): PrintDocument {
+  const { layout, refMap, list, body, docTitle, referencesTitle } = preparePrint(input);
+  const f = layout.formatting;
+  const { html, headings, chaptered, tables, figures } = renderMarkdown(body.markdown, refMap, layout);
   const css = [
     options.assetCss ?? "",
     fontStack(f.typography.body_font).sans ? (options.sansCss ?? "") : "",

@@ -6,6 +6,7 @@ import { FULL_DOCUMENT_TASK, outputKindOf, type StoredReference } from "@/lib/ge
 import type { LayoutKind } from "@/lib/templates/layout";
 import { sanitiseName } from "@/lib/uploads/kinds";
 import { buildCover } from "./cover";
+import { documentFormatOf, EXPORT_MIME, type DocumentFormat } from "./formats";
 import { isCitationStyle } from "./references";
 
 /** Paper metadata for the papers among stored references (uploaded files are skipped). */
@@ -20,9 +21,9 @@ export async function loadReferencePapers(stored: StoredReference[]): Promise<Ma
 }
 
 /** Download name from the title and document type, ASCII only (e.g. "Microfinance-in-Lagos-Literature-review.pdf"). */
-export function exportFileName(title: string, documentType: string): string {
+export function exportFileName(title: string, documentType: string, extension: string = "pdf"): string {
   const clean = (s: string) => s.replace(/^\[|\]$/g, "").replace(/[\\/]/g, " ");
-  return sanitiseName(`${clean(title)} ${documentType}.pdf`.replace(/\s+/g, "-"));
+  return sanitiseName(`${clean(title)} ${documentType}.${extension}`.replace(/\s+/g, "-"));
 }
 
 export type ProjectInfo = { topic: string; title: string; briefJson: unknown; briefConfirmedAt: Date | null };
@@ -39,6 +40,7 @@ export async function findDownloadableExport(userId: string, exportId: string, n
     select: {
       blobPath: true,
       bytes: true,
+      format: true,
       createdAt: true,
       generation: { select: { task: true, question: true } },
       project: { select: { topic: true, title: true, briefJson: true, briefConfirmedAt: true } },
@@ -47,10 +49,11 @@ export async function findDownloadableExport(userId: string, exportId: string, n
   if (!row?.blobPath) return null;
   const kind: LayoutKind = row.generation.task === FULL_DOCUMENT_TASK ? "full-document" : outputKindOf(row.generation.task);
   const { cover } = coverFor(row.project, kind, row.generation.question, row.createdAt);
-  return { blobPath: row.blobPath, bytes: row.bytes, filename: exportFileName(cover.title, cover.documentType) };
+  const format = documentFormatOf(row.format);
+  return { blobPath: row.blobPath, bytes: row.bytes, format, contentType: EXPORT_MIME[format], filename: exportFileName(cover.title, cover.documentType, format) };
 }
 
-export type ExportListItem = { id: string; citationStyle: CitationStyleId; bytes: number; createdAt: Date; expiresAt: Date };
+export type ExportListItem = { id: string; format: DocumentFormat; citationStyle: CitationStyleId; bytes: number; createdAt: Date; expiresAt: Date };
 
 /** Stored, unexpired exports of one output, newest first (for the output page). */
 export async function listExports(userId: string, generationId: string, now = new Date()): Promise<ExportListItem[]> {
@@ -58,7 +61,7 @@ export async function listExports(userId: string, generationId: string, now = ne
     where: { userId, generationId, status: "ready", NOT: { blobPath: null }, expiresAt: { gt: now } },
     orderBy: { createdAt: "desc" },
     take: 5,
-    select: { id: true, citationStyle: true, bytes: true, createdAt: true, expiresAt: true },
+    select: { id: true, format: true, citationStyle: true, bytes: true, createdAt: true, expiresAt: true },
   });
-  return rows.map((r) => ({ ...r, citationStyle: isCitationStyle(r.citationStyle) ? r.citationStyle : "apa" }));
+  return rows.map((r) => ({ ...r, format: documentFormatOf(r.format), citationStyle: isCitationStyle(r.citationStyle) ? r.citationStyle : "apa" }));
 }

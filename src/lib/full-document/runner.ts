@@ -27,11 +27,12 @@ import type { ResolvedTemplate } from "@/lib/templates/schema";
 import { isHigherDegree } from "@/lib/work-types";
 import { joinSegments, mergeReferences, sortReferences } from "./assemble";
 import { readMemory, seedMemory, type ProjectMemory } from "./memory";
-import { findPlanned, nextStep, planSegments, planShares, type PlannedSegment } from "./plan";
+import { findPlanned, nextStep, planSegments, planShares, previewKeys, previewPrice, type PlannedSegment } from "./plan";
 import { requestAdvance } from "./schedule";
 import {
   FINISHED_STATUSES,
   isChapteredWorkType,
+  isSettled,
   MAX_SEGMENT_ATTEMPTS,
   MAX_SEGMENT_REWRITES,
   readSetup,
@@ -214,8 +215,9 @@ export async function startFullDocument(
   const template = layout.template;
   const workType = project.projectType ?? "";
   const lengthScale = options.lengthScale && options.lengthScale > 0 && options.lengthScale <= 1 ? options.lengthScale : undefined;
-  const setup: DocumentSetup = { ...setupInput, sourceOrder, price: check.price, ...(lengthScale ? { lengthScale } : {}) };
+  const setup: DocumentSetup = { ...setupInput, sourceOrder, price: check.fullPrice, ...(check.preview ? { preview: true } : {}), ...(lengthScale ? { lengthScale } : {}) };
   const plan = planSegments(template, { workType, studyType: setup.studyType, lengthScale });
+  const unlocked = check.preview ? previewKeys(plan) : null;
 
   const doc = await db.fullDocument.create({
     data: {
@@ -228,20 +230,23 @@ export async function startFullDocument(
       coinAction: check.action,
       setup: setup as object,
       segments: {
-        create: plan.map((s) => ({ key: s.key, order: s.order, kind: s.kind, title: s.title, status: "queued" })),
+        create: plan.map((s) => ({ key: s.key, order: s.order, kind: s.kind, title: s.title, status: !unlocked || unlocked.has(s.key) ? "queued" : "locked" })),
       },
     },
     select: { id: true },
   });
+  let held: number;
   try {
-    await reserveFullDocument(userId, doc.id, check.action);
+    const reserved = await reserveFullDocument(userId, doc.id, check.action, { previewOf: (full) => previewPrice(check.action, plan, full) });
+    if (Boolean(reserved.preview) !== check.preview) throw new GateError("NEED_UPGRADE", E.planChanged, reserved.wallet);
+    held = reserved.price;
   } catch (error) {
     await db.fullDocument.delete({ where: { id: doc.id } }).catch(() => {});
     if (error instanceof GateError) return { ok: false, message: error.message, reason: error.reason };
     throw error;
   }
   await db.fullDocument.update({ where: { id: doc.id }, data: { status: "running" } });
-  log("started", { documentId: doc.id, action: check.action, segments: plan.length, price: check.price });
+  log("started", { documentId: doc.id, action: check.action, segments: plan.length, price: held, preview: check.preview });
   if (options.schedule !== false) await continueDocument(doc.id);
   return { ok: true, documentId: doc.id };
 }
@@ -269,12 +274,15 @@ export async function runChain(documentId: string, maxSteps = 60): Promise<void>
  */
 export async function advanceOnce(documentId: string): Promise<AdvanceResult> {
   const doc = await loadDocument(documentId);
-  if (!doc || doc.status === "setup" || FINISHED_STATUSES.has(doc.status)) return { continue: false };
+  if (!doc || doc.status === "setup" || isSettled(doc.status)) return { continue: false };
   const ready = await readyUploadIds(doc);
   const step = nextStep(doc.segments.map((s) => ({ key: s.key, order: s.order, kind: s.kind, status: s.status, uploadReady: s.uploadFileIds.some((id) => ready.has(id)) })));
   switch (step.type) {
     case "done":
       await finishDocument(doc);
+      return { continue: false };
+    case "preview":
+      await finishDocument(doc, { preview: true });
       return { continue: false };
     case "busy":
       return { continue: false };
@@ -550,13 +558,16 @@ async function failDocument(documentId: string, message: string) {
 /**
  * Assembles the finished document into one hidden output (chapters in order, references merged and
  * sorted the template's way, the student's own chapters marked so they are never rewritten), completes
- * the document and releases any rounding remainder.
+ * the document and releases any rounding remainder. A preview assembles only the chapters written so far
+ * and moves the document to "preview" (not finished: an upgrade continues it).
  */
-async function finishDocument(doc: DocRow) {
+async function finishDocument(doc: DocRow, options: { preview?: boolean } = {}) {
   if (doc.outputId) return;
   const plan = planOf(doc);
   const template = doc.templateSnapshot as ResolvedTemplate;
-  const chapters = doc.segments.filter((s) => findPlanned(plan, s.key)?.role === "chapter").sort((a, b) => a.order - b.order);
+  const chapters = doc.segments
+    .filter((s) => findPlanned(plan, s.key)?.role === "chapter" && (!options.preview || s.status === "complete"))
+    .sort((a, b) => a.order - b.order);
   const content = joinSegments(chapters.map((c) => c.content));
   const rawContent = joinSegments(chapters.map((c) => c.rawContent ?? c.content));
   const entries = sortReferences(mergeReferences(doc.segments.map((s) => referencesOf(s.references))), template.formatting.citation.sort_order, rawContent);
@@ -570,7 +581,7 @@ async function finishDocument(doc: DocRow) {
   const route = resolveRoute("full-chapter");
   await db.$transaction(async (tx) => {
     const fresh = await tx.fullDocument.findUnique({ where: { id: doc.id }, select: { status: true, outputId: true } });
-    if (!fresh || fresh.outputId || FINISHED_STATUSES.has(fresh.status)) return;
+    if (!fresh || fresh.outputId || isSettled(fresh.status)) return;
     const output = await tx.generation.create({
       data: {
         userId: doc.userId,
@@ -592,10 +603,13 @@ async function finishDocument(doc: DocRow) {
       },
       select: { id: true },
     });
-    await tx.fullDocument.update({ where: { id: doc.id }, data: { status: "complete", completedAt: new Date(), outputId: output.id, error: null } });
+    await tx.fullDocument.update({
+      where: { id: doc.id },
+      data: options.preview ? { status: "preview", outputId: output.id, error: null } : { status: "complete", completedAt: new Date(), outputId: output.id, error: null },
+    });
   }, SAVE_TX);
   await releaseFullDocument(doc.id).catch(() => {});
-  log("complete", { documentId: doc.id });
+  log(options.preview ? "preview" : "complete", { documentId: doc.id });
 }
 
 /* ---------------------------------------------------------------- student actions */
@@ -653,13 +667,44 @@ export async function retryDocument(userId: string, documentId: string): Promise
   const doc = await ownedDocument(userId, documentId);
   if (!doc) return { ok: false, message: E.notFound };
   if (doc.status !== "failed") return { ok: false, message: E.finished };
+  const setup = readSetup(doc.setup);
+  // A preview owes only the preview's share; the locked segments are paid for when they are unlocked.
+  const price = setup.preview ? previewPrice(doc.coinAction as FullDocumentAction, planOf(doc), setup.price) : setup.price;
   try {
-    await reholdFullDocument(userId, documentId, readSetup(doc.setup).price);
+    await reholdFullDocument(userId, documentId, price);
   } catch (error) {
     if (error instanceof GateError) return { ok: false, message: error.message };
     throw error;
   }
   await db.documentSegment.updateMany({ where: { documentId, status: { in: ["failed", "writing"] } }, data: { status: "queued", attempts: 0, error: null } });
+  await continueDocument(documentId);
+  return { ok: true };
+}
+
+/**
+ * Continues a Free-plan preview after an upgrade: holds the rest of the full price (refused while the
+ * plan still has previews or when the pool does not cover it), unlocks the remaining segments and runs
+ * on from the next one. The preview output is detached (a new one is assembled when the document is
+ * complete); its exports expire as usual.
+ */
+export async function unlockPreview(userId: string, documentId: string): Promise<ActionResult & { reason?: FullDocumentReason }> {
+  const doc = await ownedDocument(userId, documentId);
+  if (!doc) return { ok: false, message: E.notFound };
+  if (doc.status !== "preview") return { ok: false, message: E.notPreview };
+  const setup = readSetup(doc.setup);
+  try {
+    await reholdFullDocument(userId, documentId, setup.price, {
+      from: "preview",
+      onHeld: async (tx) => {
+        await tx.documentSegment.updateMany({ where: { documentId, status: "locked" }, data: { status: "queued" } });
+        await tx.fullDocument.update({ where: { id: documentId }, data: { outputId: null, setup: { ...setup, preview: false } as object } });
+      },
+    });
+  } catch (error) {
+    if (error instanceof GateError) return { ok: false, message: error.message, reason: error.reason };
+    throw error;
+  }
+  log("unlocked", { documentId });
   await continueDocument(documentId);
   return { ok: true };
 }
@@ -791,6 +836,8 @@ export async function getDocumentView(userId: string, documentId: string) {
     ? await db.projectFile.findMany({ where: { id: { in: fileIds }, userId }, select: { id: true, originalName: true, status: true, error: true } })
     : [];
   const fileById = new Map(files.map((f) => [f.id, f]));
+  const setup = readSetup(doc.setup);
+  const action = doc.coinAction as FullDocumentAction;
   return {
     id: doc.id,
     projectId: doc.projectId,
@@ -798,10 +845,14 @@ export async function getDocumentView(userId: string, documentId: string) {
     status: doc.status,
     error: doc.error,
     higherDegree: doc.higherDegree,
-    action: doc.coinAction as FullDocumentAction,
+    action,
     coinsReserved: doc.coinsReserved,
     coinsCharged: doc.coinsCharged,
-    price: readSetup(doc.setup).price,
+    /** What this run costs: the preview's share while it is a preview, else the full price. */
+    price: setup.preview ? previewPrice(action, plan, setup.price) : setup.price,
+    preview: Boolean(setup.preview),
+    /** Coins still owed for the whole document (held when a preview is continued). */
+    remainingPrice: Math.max(0, setup.price - doc.coinsCharged),
     outputId: doc.outputId,
     createdAt: doc.createdAt,
     completedAt: doc.completedAt,

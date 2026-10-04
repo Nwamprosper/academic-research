@@ -29,6 +29,7 @@ import { buildContext } from "@/lib/rag/context";
 import { toPaperMeta } from "@/lib/rag/paper";
 import { retrieveChunks } from "@/lib/rag/retrieve";
 import { fileSourceKey, type ContextChunk, type DocumentSource, type FileMeta } from "@/lib/rag/types";
+import { keepsVersions, snapshotOutput } from "@/lib/versions/history";
 import { findChapter, normaliseRewrittenChapter, replaceChapter, validationOptionsFor, type ChapterPart } from "./report";
 
 const EDIT_TASK = "edit" as const;
@@ -90,6 +91,11 @@ export async function rewriteChapter(input: RewriteInput): Promise<RewriteResult
   // A full document's uploaded chapters are the student's own work and are never rewritten.
   if ((parent.references as { ownChapters?: string[] } | null)?.ownChapters?.includes(input.chapterId)) {
     return { ok: false, message: IT_REPORT_COPY.errors.notRewritable };
+  }
+  // A Free-plan preview is replaced when the document continues, so its chapters are not rewritten.
+  if (parent.task === FULL_DOCUMENT_TASK) {
+    const doc = await db.fullDocument.findFirst({ where: { outputId: parent.id }, select: { status: true } });
+    if (doc?.status === "preview") return { ok: false, message: IT_REPORT_COPY.errors.notRewritable };
   }
   const missing = missingConfig(EDIT_TASK);
   if (missing) return { ok: false, message: publicErrorMessage(missing) };
@@ -161,7 +167,8 @@ export async function rewriteChapter(input: RewriteInput): Promise<RewriteResult
       { input: 0, output: 0, read: 0, write: 0 },
     );
     const allowed = new Set(order.paperIds);
-    await applyRewrite(parent.id, input.chapterId, text, display, async (tx, previous) => {
+    const keepVersion = (await keepsVersions(input.userId)) ? input.userId : null;
+    await applyRewrite(parent.id, input.chapterId, text, display, keepVersion, async (tx, previous) => {
       await tx.generation.update({
         where: { id: rewrite.id },
         data: {
@@ -224,13 +231,15 @@ export async function rewriteChapter(input: RewriteInput): Promise<RewriteResult
 /**
  * Replaces the chapter in the parent's raw and display content with optimistic concurrency (two rewrites
  * of different chapters never overwrite each other), then runs `extra` in the same transaction with the
- * chapter version that was replaced.
+ * chapter version that was replaced. With `keepVersionFor` (a Pro user's id) the whole output as it was is
+ * kept as a version first.
  */
 async function applyRewrite(
   parentId: string,
   chapterId: string,
   raw: string,
   display: string,
+  keepVersionFor: string | null,
   extra: (tx: Prisma.TransactionClient, previous: { content: string; rawContent: string }) => Promise<void>,
 ) {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -253,6 +262,17 @@ async function applyRewrite(
         data: { content: nextContent, rawContent: nextRaw, references: references as object },
       });
       if (updated.count !== 1) return false;
+      if (keepVersionFor) {
+        await snapshotOutput(tx, {
+          userId: keepVersionFor,
+          generationId: parentId,
+          content: current.content ?? "",
+          rawContent: current.rawContent,
+          references: current.references,
+          reason: "rewrite",
+          section: chapterId,
+        });
+      }
       await extra(tx, { content: previousDisplay.text, rawContent: previousRaw.text });
       return true;
     });

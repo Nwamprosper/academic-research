@@ -2,6 +2,8 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { COINS_COPY, reasonMessage } from "@/lib/copy/coins";
 import { db } from "@/lib/db";
+import { planSegments, previewPrice } from "@/lib/full-document/plan";
+import { resolveLayout } from "@/lib/templates/layout";
 import { getActionCost } from "./config";
 import { GateError } from "./errors";
 import { fullDocumentActionFor, type FullDocumentAction } from "./full-document-pricing";
@@ -36,9 +38,32 @@ const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
 export type FullDocumentReason = ReasonCode | "NOT_OFFERED";
 
+/**
+ * `price`: what is held now (the preview's share on a plan with document previews); `fullPrice`: the whole
+ * document; `preview`: only the preliminary pages and the first chapter will be written.
+ */
 export type FullDocumentCheck =
-  | { ok: true; action: FullDocumentAction; price: number; reason: null; wallet: WalletSummary }
-  | { ok: false; action: FullDocumentAction | null; price: number; reason: FullDocumentReason; message: string; wallet: WalletSummary | null };
+  | { ok: true; action: FullDocumentAction; price: number; fullPrice: number; preview: boolean; reason: null; wallet: WalletSummary }
+  | {
+      ok: false;
+      action: FullDocumentAction | null;
+      price: number;
+      fullPrice: number;
+      preview: boolean;
+      reason: FullDocumentReason;
+      message: string;
+      wallet: WalletSummary | null;
+    };
+
+/** Preview price from the full price, for the document's template (see `previewPrice` in full-document/plan.ts). */
+export type PreviewPricer = (fullPrice: number) => number;
+
+/** Preview price of a work type from its default template (before the project's own template is resolved). */
+export function defaultPreviewPricer(action: FullDocumentAction, workType: string | null | undefined): PreviewPricer {
+  const template = resolveLayout({ kind: "full-document", workType }).template;
+  const plan = planSegments(template, { workType, studyType: "quantitative" });
+  return (fullPrice) => previewPrice(action, plan, fullPrice);
+}
 
 /** The document does not exist for this user, or is already finished. */
 export class FullDocumentBillingError extends Error {
@@ -48,53 +73,78 @@ export class FullDocumentBillingError extends Error {
   }
 }
 
-/** Same rules as `canPerform`, except that the daily cap is ignored and only the pool (or free balance) must cover the price. */
+/**
+ * Same rules as `canPerform`, except that the daily cap is ignored and only the pool (or free balance) must
+ * cover the price. On a plan with document previews the price is the preview's share (`previewOf`); with
+ * `noPreview` such a plan is refused instead (continuing past a preview needs a plan with full documents).
+ */
 async function evaluateFullDocument(
   client: Client,
   userId: string,
   action: FullDocumentAction,
-  excludeFullDocumentId?: string,
-  cost?: number,
+  options: { excludeFullDocumentId?: string; cost?: number; previewOf?: PreviewPricer; noPreview?: boolean } = {},
 ): Promise<FullDocumentCheck> {
   const loaded = await getWallet(userId, client);
-  const [price, held] = await Promise.all([cost ?? getActionCost(action), reservations(client, userId, { excludeFullDocumentId })]);
-  const decision = evaluateAction({ action, cost: price, plan: loaded.plan, wallet: loaded.state, user: loaded.user, ...held, ignoreDailyCap: true });
+  const [fullPrice, held] = await Promise.all([options.cost ?? getActionCost(action), reservations(client, userId, { excludeFullDocumentId: options.excludeFullDocumentId })]);
+  const preview = loaded.plan.documentPreview && !options.noPreview;
+  const price = preview && options.previewOf ? options.previewOf(fullPrice) : fullPrice;
+  const decision =
+    loaded.plan.documentPreview && options.noPreview && loaded.user.emailVerified
+      ? ({ ok: false, reason: "NEED_UPGRADE", cost: price } as const)
+      : evaluateAction({ action, cost: price, plan: loaded.plan, wallet: loaded.state, user: loaded.user, ...held, ignoreDailyCap: true });
   const wallet = await getWalletSummary(userId, client);
-  if (decision.ok) return { ok: true, action, price, reason: null, wallet };
-  return { ok: false, action, price, reason: decision.reason, message: reasonMessage(decision.reason, loaded.plan.id), wallet };
+  if (decision.ok) return { ok: true, action, price, fullPrice, preview, reason: null, wallet };
+  return { ok: false, action, price, fullPrice, preview, reason: decision.reason, message: reasonMessage(decision.reason, loaded.plan.id), wallet };
 }
 
 /**
  * Whether the user may start a full document of this work type now: offered for the type, email verified,
- * plan active and including the document kind (Free: none; Student: not dissertation or thesis, which
+ * plan active and including the document kind (Free and Student: not dissertation or thesis, which
  * return NEED_UPGRADE; Pro: all), and the monthly pool (or free balance), less coins already held, covers
- * the whole price. The daily cap is not checked.
+ * the price. On Free the price is the preview's share (preliminary pages and Chapter One), estimated
+ * from the work type's default template unless `previewOf` is given. The daily cap is not checked.
  */
-export async function canStartFullDocument(userId: string, workType: string | null | undefined): Promise<FullDocumentCheck> {
+export async function canStartFullDocument(
+  userId: string,
+  workType: string | null | undefined,
+  options: { previewOf?: PreviewPricer } = {},
+): Promise<FullDocumentCheck> {
   const action = fullDocumentActionFor(workType);
-  if (!action) return { ok: false, action: null, price: 0, reason: "NOT_OFFERED", message: COINS_COPY.fullDocumentNotOffered, wallet: null };
-  return evaluateFullDocument(db, userId, action);
+  if (!action) return { ok: false, action: null, price: 0, fullPrice: 0, preview: false, reason: "NOT_OFFERED", message: COINS_COPY.fullDocumentNotOffered, wallet: null };
+  let pricer = options.previewOf;
+  return evaluateFullDocument(db, userId, action, {
+    previewOf: (full) => {
+      pricer ??= defaultPreviewPricer(action, workType);
+      return pricer(full);
+    },
+  });
 }
 
-export type ReserveResult = { price: number; wallet: WalletSummary };
+export type ReserveResult = { price: number; wallet: WalletSummary; preview?: boolean };
 
 /**
  * Holds the price on an existing FullDocument (status not finished) in one locked transaction: the same
- * checks as `canStartFullDocument`, then `coinsReserved` and `coinAction` are written. Idempotent: a
- * document that already holds coins is returned as it is. Throws `GateError` when blocked and
- * `FullDocumentBillingError` when the document is missing or finished.
+ * checks as `canStartFullDocument`, then `coinsReserved` and `coinAction` are written. On a plan with
+ * document previews only the preview's share is held (`previewOf`, from the document's own template).
+ * Idempotent: a document that already holds coins is returned as it is. Throws `GateError` when blocked
+ * and `FullDocumentBillingError` when the document is missing or finished.
  */
-export async function reserveFullDocument(userId: string, documentId: string, action: FullDocumentAction): Promise<ReserveResult> {
+export async function reserveFullDocument(
+  userId: string,
+  documentId: string,
+  action: FullDocumentAction,
+  options: { previewOf?: PreviewPricer } = {},
+): Promise<ReserveResult> {
   return db.$transaction(async (tx) => {
     await lockWallet(tx, userId);
     const doc = await tx.fullDocument.findFirst({ where: { id: documentId, userId }, select: { status: true, coinsReserved: true } });
     if (!doc) throw new FullDocumentBillingError("NOT_FOUND");
     if (FULL_DOCUMENT_TERMINAL.includes(doc.status)) throw new FullDocumentBillingError("FINISHED");
     if (doc.coinsReserved > 0) return { price: doc.coinsReserved, wallet: await getWalletSummary(userId, tx) };
-    const check = await evaluateFullDocument(tx, userId, action, documentId);
+    const check = await evaluateFullDocument(tx, userId, action, { excludeFullDocumentId: documentId, previewOf: options.previewOf });
     if (!check.ok) throw new GateError(check.reason as ReasonCode, check.message, check.wallet);
     await tx.fullDocument.update({ where: { id: documentId }, data: { coinsReserved: check.price, coinAction: action } });
-    return { price: check.price, wallet: check.wallet };
+    return { price: check.price, wallet: check.wallet, preview: check.preview };
   }, TX_OPTIONS);
 }
 
@@ -156,21 +206,29 @@ export async function chargeSegment(
 }
 
 /**
- * "Try again" on a failed document: holds what is still owed of its original price (`price - coinsCharged`)
- * again, with the same checks as starting, and moves the document back to running, in one locked
- * transaction. Throws `GateError` when the wallet no longer covers it and `FullDocumentBillingError` when
- * the document is missing or not failed.
+ * Holds what is still owed of a document's full price (`price - coinsCharged`) again, with the same checks
+ * as starting, and moves the document back to running, in one locked transaction. `from: "failed"` is
+ * "Try again"; `from: "preview"` continues a Free-plan preview after an upgrade (refused while the plan
+ * still has document previews). Throws `GateError` when blocked and `FullDocumentBillingError` when the
+ * document is missing or not in the `from` status.
  */
-export async function reholdFullDocument(userId: string, documentId: string, price: number): Promise<ReserveResult> {
+export async function reholdFullDocument(
+  userId: string,
+  documentId: string,
+  price: number,
+  options: { from?: "failed" | "preview"; onHeld?: (tx: Prisma.TransactionClient) => Promise<void> } = {},
+): Promise<ReserveResult> {
+  const from = options.from ?? "failed";
   return db.$transaction(async (tx) => {
     await lockWallet(tx, userId);
     const doc = await tx.fullDocument.findFirst({ where: { id: documentId, userId }, select: { status: true, coinAction: true, coinsCharged: true } });
     if (!doc) throw new FullDocumentBillingError("NOT_FOUND");
-    if (doc.status !== "failed") throw new FullDocumentBillingError("FINISHED");
+    if (doc.status !== from) throw new FullDocumentBillingError("FINISHED");
     const action = doc.coinAction as FullDocumentAction;
     const remaining = Math.max(0, Math.round(price) - doc.coinsCharged);
-    const check = await evaluateFullDocument(tx, userId, action, documentId, remaining);
+    const check = await evaluateFullDocument(tx, userId, action, { excludeFullDocumentId: documentId, cost: remaining, noPreview: from === "preview" });
     if (!check.ok) throw new GateError(check.reason as ReasonCode, check.message, check.wallet);
+    await options.onHeld?.(tx);
     await tx.fullDocument.update({ where: { id: documentId }, data: { coinsReserved: doc.coinsCharged + remaining, status: "running", error: null } });
     return { price: remaining, wallet: check.wallet };
   }, TX_OPTIONS);

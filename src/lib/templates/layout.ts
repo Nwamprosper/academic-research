@@ -3,8 +3,9 @@
  * Chain: the general academic root of the document type → the Nigerian layer → the project's format
  * guide (user_upload) → the user's instruction layers (project format, then this document's
  * instructions) → the chosen citation style. The output kind then decides which preliminary pages
- * print: long documents (and a full document) keep the template's full front matter, a summary (and a
- * presentation's PDF) gets a title page only, an answer neither. Client-safe and pure.
+ * print: a full document and an IT report keep the template's full front matter, a presentation's PDF
+ * gets a title page only, and every other output (literature review, background, summary, answer) has
+ * none — just the content and References. Client-safe and pure.
  */
 import { OUTPUT_KINDS, type OutputKind } from "@/lib/generation/types";
 import { normaliseWorkType } from "@/lib/work-types";
@@ -48,6 +49,8 @@ const CITATION: Record<CitationStyleId, FormattingDiff["citation"]> = {
 };
 
 const TITLE_TYPES = new Set<FrontItem["type"]>(["title_page", "cover_page"]);
+/** Preliminary pages belong only to full documents and IT reports; other outputs are content plus References. */
+const WITH_FRONT_MATTER = new Set<LayoutKind>(["full-document", "it-report"]);
 
 export function resolveLayout(input: {
   kind: LayoutKind;
@@ -71,12 +74,11 @@ export function resolveLayout(input: {
   const template = resolveTemplate(chain, { onIssue: (issue) => issues.push(issue) });
   const front = template.structure.front_matter;
   const hasTitle = front.some((f) => TITLE_TYPES.has(f.type));
-  const shaped =
-    input.kind === "qa"
-      ? { titlePage: false, front: [] }
-      : input.kind === "summary" || input.kind === "presentation"
-        ? { titlePage: hasTitle, front: [] }
-        : { titlePage: hasTitle, front: front.filter((f) => !TITLE_TYPES.has(f.type)) };
+  const shaped = WITH_FRONT_MATTER.has(input.kind)
+    ? { titlePage: hasTitle, front: front.filter((f) => !TITLE_TYPES.has(f.type)) }
+    : input.kind === "presentation"
+      ? { titlePage: hasTitle, front: [] }
+      : { titlePage: false, front: [] };
   return { kind: input.kind, documentType, template, formatting: template.formatting, ...shaped, custom: diffs.length > 0, guided, issues };
 }
 

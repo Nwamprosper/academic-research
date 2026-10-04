@@ -3,7 +3,7 @@ import { Prisma, type CoinWallet } from "@/generated/prisma/client";
 import { reasonMessage } from "@/lib/copy/coins";
 import { db } from "@/lib/db";
 import { getActionCost, getPlanConfig } from "./config";
-import { DOCUMENT_ACTIONS, type ActionId } from "./defaults";
+import { DOCUMENT_ACTIONS, FREE_ONE_DOCUMENT_KINDS, type ActionId } from "./defaults";
 import { GateError } from "./errors";
 import {
   applyCharge,
@@ -12,6 +12,9 @@ import {
   isPaidPlan,
   refreshWallet,
   summariseWallet,
+  TOP_UP_ACTIVITY_MS,
+  weeklyTopUpDue,
+  weeklyTopUpEligible,
   type GateUser,
   type PlanLimits,
   type WalletGrant,
@@ -28,12 +31,12 @@ const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 
 export { GateError };
 
-type BillingUser = GateUser & { id: string; plan: string };
+type BillingUser = GateUser & { id: string; plan: string; createdAt?: Date | null };
 
 async function loadUser(client: Client, userId: string): Promise<BillingUser> {
   const user = await client.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { id: true, plan: true, planStatus: true, emailVerified: true, freeDocumentType: true },
+    select: { id: true, plan: true, planStatus: true, emailVerified: true, freeDocumentType: true, createdAt: true },
   });
   return { ...user, emailVerified: user.emailVerified !== null };
 }
@@ -50,7 +53,21 @@ function toState(row: CoinWallet): WalletState {
     lastDailyRefillAt: row.lastDailyRefillAt,
     monthResetAt: row.monthResetAt,
     freeGranted: row.freeGranted,
+    lastWeeklyTopUpAt: row.lastWeeklyTopUpAt,
   };
+}
+
+/** Checked only when a top-up is due this week: verified email and activity (signup or a spend) in the last 30 days. */
+async function topUpEligible(client: Client, user: BillingUser, now: Date): Promise<boolean> {
+  if (!user.emailVerified) return false;
+  const createdAt = user.createdAt ?? new Date(0);
+  if (weeklyTopUpEligible({ emailVerified: true, createdAt, lastSpendAt: null, now })) return true;
+  const lastSpend = await client.coinTransaction.findFirst({
+    where: { userId: user.id, coins: { lt: 0 }, createdAt: { gt: new Date(now.getTime() - TOP_UP_ACTIVITY_MS) } },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return weeklyTopUpEligible({ emailVerified: true, createdAt, lastSpendAt: lastSpend?.createdAt ?? null, now });
 }
 
 export function balances(state: WalletState) {
@@ -81,7 +98,10 @@ export async function getWallet(userId: string, client: Client = db): Promise<Lo
   const plan = await getPlanConfig(user.plan);
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await ensureWalletRow(client, userId);
-    const refreshed = refreshWallet(toState(row), plan, new Date());
+    const now = new Date();
+    const state = toState(row);
+    const eligible = weeklyTopUpDue(state, plan, now) ? await topUpEligible(client, user, now) : false;
+    const refreshed = refreshWallet(state, plan, now, { weeklyTopUpEligible: eligible });
     if (!refreshed.changed) return { state: refreshed.wallet, plan, user };
     const updated = await client.coinWallet.updateMany({
       where: { userId, updatedAt: row.updatedAt },
@@ -158,8 +178,14 @@ export async function reservations(client: Client, userId: string, opts: { exclu
   return {
     reserved: own.reduce((sum, r) => sum + (r.coinCost ?? 0), 0),
     reservedPool,
-    inFlightDocument: own.some((r) => r.coinAction && DOCUMENT_ACTIONS[r.coinAction as ActionId]),
+    inFlightDocument: own.some((r) => isFreeOneDocumentAction(r.coinAction)),
   };
+}
+
+/** Actions under the Free plan's one-document rule (the short literature review or the background). */
+export function isFreeOneDocumentAction(action: string | null | undefined): boolean {
+  const kind = action ? DOCUMENT_ACTIONS[action as ActionId] : undefined;
+  return Boolean(kind && FREE_ONE_DOCUMENT_KINDS.includes(kind));
 }
 
 export type CanPerformResult =
@@ -234,7 +260,7 @@ export async function chargeAction(userId: string, action: ActionId, options: Ch
     }
     const loaded = await getWallet(userId, tx);
     const documentKind = DOCUMENT_ACTIONS[action];
-    if (documentKind && !isPaidPlan(loaded.plan) && !loaded.user.freeDocumentType) {
+    if (documentKind && isFreeOneDocumentAction(action) && !isPaidPlan(loaded.plan) && !loaded.user.freeDocumentType) {
       await tx.user.update({ where: { id: userId }, data: { freeDocumentType: documentKind } });
     }
     if (cost > 0) {
@@ -269,9 +295,9 @@ export async function canCreateTopic(userId: string): Promise<TopicCheck> {
   return checkTopicLimit(plan, count) ? { ok: false, reason: "LIMIT_REACHED", limit: plan.topicLimit } : { ok: true };
 }
 
-/** Export permission (coins are 0 by default, but the plan must include export). */
-export async function canExport(userId: string): Promise<CanPerformResult> {
-  return canPerform(userId, "export-pdf");
+/** Export permission (coins are 0 by default, but the plan must include the format). */
+export async function canExport(userId: string, action: "export-pdf" | "export-docx" | "export-citations" = "export-pdf"): Promise<CanPerformResult> {
+  return canPerform(userId, action);
 }
 
 /** Cost and blocked state for several actions at once, for previews such as the next-step bar. */
@@ -298,7 +324,7 @@ export async function resetWalletForDev(userId: string) {
   await db.$transaction([
     db.coinWallet.updateMany({
       where: { userId },
-      data: { plan: "", freeBalance: 0, freeGranted: false, dailyBalance: 0, monthBalance: 0, spentToday: 0, spentMonth: 0 },
+      data: { plan: "", freeBalance: 0, freeGranted: false, dailyBalance: 0, monthBalance: 0, spentToday: 0, spentMonth: 0, spentTotal: 0, lastWeeklyTopUpAt: null },
     }),
     db.user.update({ where: { id: userId }, data: { freeDocumentType: null } }),
   ]);

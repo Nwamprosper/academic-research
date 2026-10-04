@@ -7,8 +7,9 @@ import type { LockState } from "@/lib/billing/locks";
 import type { ReasonCode } from "@/lib/billing/types";
 import type { CitationStyleId } from "@/lib/ai/citations";
 import { EXPORT_COPY } from "@/lib/copy/export";
+import { EXPORT_MIME, type DocumentFormat } from "@/lib/export/formats";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
-import { CheckIcon, DownloadIcon, LockIcon } from "./icons";
+import { CheckIcon, ChevronDownIcon, DownloadIcon, LockIcon } from "./icons";
 import { Loader } from "./loader";
 import { buttonClass, cx } from "./ui";
 import { useDismiss } from "./use-dismiss";
@@ -27,44 +28,40 @@ function saveFile(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-function filenameFrom(disposition: string | null): string {
-  return /filename="([^"]+)"/.exec(disposition ?? "")?.[1] ?? "export.pdf";
+function filenameFrom(disposition: string | null, format: DocumentFormat): string {
+  return /filename="([^"]+)"/.exec(disposition ?? "")?.[1] ?? `export.${format}`;
 }
 
-/**
- * "Export as PDF" on the output page. `open` (Student / Pro): a menu to choose APA or Harvard (the project's style preselected), then the PDF
- * downloads (stored exports are fetched from /api/exports/[id]; without storage the PDF comes back directly).
- * `locked`: Free or a lapsed plan; the server action returns the reason and the upgrade screen opens.
- */
-export function ExportButton({
-  outputId,
-  projectId,
-  state,
-  projectStyle = "apa",
-  lockedMessage,
-}: {
+type ExportOptions = {
   outputId: string;
   projectId: string;
-  state: LockState;
-  /** The project's reference style, shown on the page (preselected and labelled). */
-  projectStyle?: CitationStyleId;
-  /** Shown under a locked button (e.g. a lapsed plan). */
+  format: DocumentFormat;
   lockedMessage?: string;
-}) {
+  upgradeMessage?: string;
+};
+
+/**
+ * Downloads one output in one format. `exportAs` fetches the file (stored exports come from
+ * /api/exports/[id]; without storage the file comes back directly). `clickLocked`: Word opens the upgrade
+ * screen straight away, PDF asks the server for the reason first.
+ */
+function useDocumentExport({ outputId, projectId, format, lockedMessage, upgradeMessage }: ExportOptions) {
+  const copy = EXPORT_COPY.formats[format];
   const router = useRouter();
   const { openUpgrade } = useUpgradePrompt();
-  const { open, setOpen, ref } = useDismiss();
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const locked = state !== "open";
-  const defaultStyle = projectStyle;
 
   function blocked(reason: ReasonCode | undefined, message: string) {
-    if (reason) openUpgrade({ reason });
-    setNotice(reason === "EXPORT_LOCKED" ? null : message);
+    if (reason) openUpgrade({ reason, message: upgradeMessage });
+    setNotice(reason === "EXPORT_LOCKED" || (reason === "NEED_UPGRADE" && upgradeMessage) ? null : message);
   }
 
   function clickLocked() {
+    if (format !== "pdf" && !lockedMessage) {
+      openUpgrade({ reason: "NEED_UPGRADE", message: upgradeMessage });
+      return;
+    }
     startTransition(async () => {
       const result = await exportPdfAction(outputId);
       if (!result.ok && "reason" in result) blocked(result.reason, result.message);
@@ -74,26 +71,25 @@ export function ExportButton({
   }
 
   function exportAs(style: CitationStyleId) {
-    setOpen(false);
     setNotice(null);
     startTransition(async () => {
       try {
         const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/outputs/${encodeURIComponent(outputId)}/export`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ style }),
+          body: JSON.stringify({ style, format }),
         });
         const type = response.headers.get("content-type") ?? "";
-        if (response.ok && type.startsWith("application/pdf")) {
-          saveFile(await response.blob(), filenameFrom(response.headers.get("content-disposition")));
-          setNotice(EXPORT_COPY.downloading);
+        if (response.ok && type.startsWith(EXPORT_MIME[format])) {
+          saveFile(await response.blob(), filenameFrom(response.headers.get("content-disposition"), format));
+          setNotice(copy.downloading);
           return;
         }
         const data = (await response.json().catch(() => ({}))) as { exportId?: string; error?: string; reason?: ReasonCode };
         if (response.ok && data.exportId) {
           // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a file download from an API route, not a page
           window.location.assign(`/api/exports/${encodeURIComponent(data.exportId)}`);
-          setNotice(EXPORT_COPY.downloading);
+          setNotice(copy.downloading);
           router.refresh();
           return;
         }
@@ -103,6 +99,37 @@ export function ExportButton({
       }
     });
   }
+
+  return { copy, notice, setNotice, pending, exportAs, clickLocked };
+}
+
+/**
+ * "Export as PDF" / "Export as Word". `open`: a menu to choose APA or Harvard (the project's style
+ * preselected), then the file downloads. `locked`: the plan lacks the format or has lapsed.
+ */
+export function ExportButton({
+  outputId,
+  projectId,
+  state,
+  format = "pdf",
+  projectStyle = "apa",
+  lockedMessage,
+  upgradeMessage,
+}: {
+  outputId: string;
+  projectId: string;
+  state: LockState;
+  format?: DocumentFormat;
+  /** The project's reference style, shown on the page (preselected and labelled). */
+  projectStyle?: CitationStyleId;
+  /** Shown under a locked button (e.g. a lapsed plan). */
+  lockedMessage?: string;
+  /** Shown on the upgrade screen when a locked button is pressed. */
+  upgradeMessage?: string;
+}) {
+  const { copy, notice, pending, exportAs, clickLocked } = useDocumentExport({ outputId, projectId, format, lockedMessage, upgradeMessage });
+  const { open, setOpen, ref } = useDismiss();
+  const locked = state !== "open";
 
   if (locked) {
     return (
@@ -115,7 +142,7 @@ export function ExportButton({
           className={cx(buttonClass("secondary", "sm"), "text-muted")}
         >
           {pending ? <Loader silent className="text-xs" /> : <LockIcon className="size-3.5" />}
-          {EXPORT_COPY.button}
+          {copy.button}
         </button>
         <span id={`${outputId}-export-lock`} className="sr-only">
           {lockedMessage ?? UPGRADE_COPY.availableOnPaid}
@@ -137,37 +164,152 @@ export function ExportButton({
         className={buttonClass("secondary", "sm")}
       >
         {pending ? <Loader silent className="text-xs" /> : <DownloadIcon className="size-3.5" />}
-        {pending ? EXPORT_COPY.preparing : EXPORT_COPY.button}
+        {pending ? copy.preparing : copy.button}
       </button>
       {pending && (
         <span role="status" className="sr-only">
-          {EXPORT_COPY.preparing}
+          {copy.preparing}
         </span>
       )}
       {open && (
         <div role="menu" aria-label={EXPORT_COPY.menuLabel} className="animate-fade-up absolute right-0 top-full z-40 mt-2 w-60 rounded-2xl border border-line bg-surface p-1.5 shadow-pop">
           <p className="px-2.5 pb-1 pt-1.5 text-xs font-semibold text-faint">{EXPORT_COPY.menuLabel}</p>
           {STYLES.map((style) => (
-            <button
+            <StyleItem
               key={style}
-              type="button"
-              role="menuitem"
-              onClick={() => exportAs(style)}
-              className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-sunken"
-            >
-              <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-accent">
-                {style === defaultStyle && <CheckIcon className="size-3.5" strokeWidth={2.4} />}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-ink">{EXPORT_COPY.styles[style]}</span>
-                {style === projectStyle && <span className="block text-xs text-faint">{EXPORT_COPY.currentStyle}</span>}
-              </span>
-            </button>
+              style={style}
+              projectStyle={projectStyle}
+              onClick={() => {
+                setOpen(false);
+                exportAs(style);
+              }}
+            />
           ))}
         </div>
       )}
       {notice && <Notice text={notice} />}
     </div>
+  );
+}
+
+/** The output page's one "Download" button: PDF and Word, each in APA or Harvard; locked formats explain why. */
+export function DownloadMenu({
+  outputId,
+  projectId,
+  pdf,
+  docx,
+  projectStyle = "apa",
+  lockedMessage,
+  docxUpgradeMessage,
+}: {
+  outputId: string;
+  projectId: string;
+  pdf: LockState;
+  docx: LockState;
+  projectStyle?: CitationStyleId;
+  lockedMessage?: string;
+  docxUpgradeMessage?: string;
+}) {
+  const pdfExport = useDocumentExport({ outputId, projectId, format: "pdf", lockedMessage });
+  const docxExport = useDocumentExport({ outputId, projectId, format: "docx", lockedMessage, upgradeMessage: docxUpgradeMessage });
+  const { open, setOpen, ref } = useDismiss();
+  const pending = pdfExport.pending || docxExport.pending;
+  const preparing = pdfExport.pending ? pdfExport.copy.preparing : docxExport.copy.preparing;
+  const notice = pdfExport.notice ?? docxExport.notice;
+  const formats = [
+    { state: pdf, run: pdfExport },
+    { state: docx, run: docxExport },
+  ];
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          pdfExport.setNotice(null);
+          docxExport.setNotice(null);
+          setOpen(!open);
+        }}
+        disabled={pending}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className={buttonClass("primary", "md")}
+      >
+        {pending ? <Loader silent className="text-sm" /> : <DownloadIcon className="size-4" />}
+        {pending ? preparing : EXPORT_COPY.downloadMenu}
+        {!pending && <ChevronDownIcon className={cx("size-4 transition-transform", open && "rotate-180")} aria-hidden />}
+      </button>
+      <span role="status" className="sr-only">
+        {pending ? preparing : ""}
+      </span>
+      {open && (
+        <div
+          role="menu"
+          aria-label={EXPORT_COPY.downloadMenuLabel}
+          className="animate-fade-up absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-line bg-surface p-1.5 shadow-pop"
+        >
+          {formats.map(({ state, run }, i) => (
+            <div key={run.copy.label} className={cx(i > 0 && "mt-1 border-t border-line pt-1")}>
+              <p className="flex items-center justify-between px-2.5 pb-1 pt-1.5 text-xs font-semibold text-faint">
+                {run.copy.label}
+                {state !== "open" && (
+                  <span className="inline-flex items-center gap-1 font-medium">
+                    <LockIcon className="size-3" aria-hidden />
+                    {EXPORT_COPY.locked}
+                  </span>
+                )}
+              </p>
+              {state === "open" ? (
+                STYLES.map((style) => (
+                  <StyleItem
+                    key={style}
+                    style={style}
+                    projectStyle={projectStyle}
+                    onClick={() => {
+                      setOpen(false);
+                      run.exportAs(style);
+                    }}
+                  />
+                ))
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    run.clickLocked();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-muted transition-colors hover:bg-sunken hover:text-ink"
+                >
+                  <LockIcon className="size-3.5 shrink-0" aria-hidden />
+                  {run.copy.button}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {notice && !open && <Notice text={notice} />}
+    </div>
+  );
+}
+
+function StyleItem({ style, projectStyle, onClick }: { style: CitationStyleId; projectStyle: CitationStyleId; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-sunken"
+    >
+      <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-accent">
+        {style === projectStyle && <CheckIcon className="size-3.5" strokeWidth={2.4} />}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-ink">{EXPORT_COPY.styles[style]}</span>
+        {style === projectStyle && <span className="block text-xs text-faint">{EXPORT_COPY.currentStyle}</span>}
+      </span>
+    </button>
   );
 }
 

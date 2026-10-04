@@ -26,17 +26,20 @@ export function DashboardCard({
   action,
   index = 0,
   className,
+  header = true,
   children,
 }: {
   id: string;
   tone: CardTone;
-  icon: ReactNode;
+  icon?: ReactNode;
   title: string;
   subtitle?: ReactNode;
   action?: ReactNode;
   /** Position in the visual order, for the staggered entrance. */
   index?: number;
   className?: string;
+  /** False when the body renders its own heading with id `${id}-title` (e.g. a tabbed card). */
+  header?: boolean;
   children: ReactNode;
 }) {
   const headingId = `${id}-title`;
@@ -46,10 +49,14 @@ export function DashboardCard({
       style={{ "--i": index } as CSSProperties}
       className={cx("dash-card dash-enter relative flex min-w-0 flex-col rounded-2xl p-5 sm:p-6", TONE_CLASS[tone], className)}
     >
+      {!header ? (
+        children
+      ) : (
+        <>
       <header className="flex items-start gap-3">
-        <span className="dash-icon grid size-9 shrink-0 place-items-center rounded-xl [&>svg]:size-[1.125rem]">{icon}</span>
+        {icon && <span className="dash-icon grid size-9 shrink-0 place-items-center rounded-xl [&>svg]:size-[1.125rem]">{icon}</span>}
         <div className="min-w-0 flex-1 pt-0.5">
-          <h2 id={headingId} className="text-[0.9375rem] font-semibold leading-snug text-ink">
+          <h2 id={headingId} className="text-base font-semibold leading-snug text-ink">
             {title}
           </h2>
           {subtitle && <p className="mt-0.5 text-xs leading-relaxed text-muted">{subtitle}</p>}
@@ -57,6 +64,8 @@ export function DashboardCard({
         {action}
       </header>
       <div className="mt-4 flex min-h-0 flex-1 flex-col">{children}</div>
+        </>
+      )}
     </section>
   );
 }

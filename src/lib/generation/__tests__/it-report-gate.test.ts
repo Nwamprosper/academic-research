@@ -63,6 +63,16 @@ beforeEach(() => {
 describe("IT report gating", () => {
   it("maps the output to the it-report coin action", () => {
     expect(actionForOutput("it-report", undefined, { freeDocumentShort: true })).toBe("it-report");
+    expect(actionForOutput("it-report", undefined, { freeDocumentShort: true, documentPreview: true })).toBe("it-report-preview");
+  });
+
+  it("writes Chapter One only on Free, reserving the preview action", async () => {
+    mocks.user.findUniqueOrThrow.mockResolvedValue({ plan: "free" });
+    mocks.getPlanConfig.mockImplementation(async (plan: string) => ({ id: plan, freeDocumentShort: plan === "free", documentPreview: plan === "free" }));
+    mocks.reserveAction.mockImplementation(async (_u, _a, create) => create({ generation: mocks.generation }, 11));
+    await expect(createGeneration({ userId: USER, projectId: "p1", kind: "it-report" })).resolves.toBe("g1");
+    expect(mocks.reserveAction).toHaveBeenCalledWith(USER, "it-report-preview", expect.any(Function));
+    expect(mocks.generation.create.mock.calls[0][0].data).toMatchObject({ coinAction: "it-report-preview", coinCost: 11 });
   });
 
   it("starts with zero selected papers once the brief is confirmed, reserving 35 coins", async () => {

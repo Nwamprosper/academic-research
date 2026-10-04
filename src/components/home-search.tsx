@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { startResearchAction } from "@/lib/actions/search";
+import { workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { initialFormState } from "@/lib/actions/state";
 import { HOME_COPY } from "@/lib/copy";
 import { COINS_COPY } from "@/lib/copy/coins";
@@ -67,7 +68,7 @@ export function HomeSearch({
     dictation.accept();
     if (lockedTypes.includes(workType)) {
       event.preventDefault();
-      openUpgrade({ reason: "NEED_UPGRADE" });
+      openUpgrade({ reason: "NEED_UPGRADE", message: workTypeUpgradeMessage(workType) });
       return;
     }
     retry.markSubmit();
@@ -81,9 +82,9 @@ export function HomeSearch({
         action={action}
         onSubmit={onSubmit}
         role="search"
-        className="flex scroll-mt-24 flex-col gap-2 sm:flex-row sm:items-center"
+        className="flex scroll-mt-24 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-soft transition focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10 sm:h-14 sm:flex-row sm:items-center"
       >
-        <div className="relative shrink-0 sm:w-52">
+        <div className="relative shrink-0 border-b border-line sm:w-48 sm:border-b-0 sm:border-r">
           <label htmlFor="home-work-type" className="sr-only">
             {WORK_TYPE_COPY.label}
           </label>
@@ -94,18 +95,18 @@ export function HomeSearch({
             onChange={(e) => setWorkType(normaliseWorkType(e.target.value))}
             disabled={pending}
             title={WORK_TYPE_COPY.label}
-            className="h-12 w-full cursor-pointer appearance-none truncate rounded-full border border-line bg-surface pl-4 pr-9 text-sm font-medium text-ink shadow-soft transition focus:border-accent/60 focus:outline-none focus:ring-4 focus:ring-accent/10 disabled:opacity-70 sm:h-14"
+            className="h-11 w-full cursor-pointer appearance-none truncate bg-transparent pl-4 pr-9 text-sm font-semibold text-ink transition-colors hover:bg-sunken/60 focus:outline-none focus-visible:bg-sunken disabled:opacity-70 sm:h-14"
           >
             {WORK_TYPES.map((type) => (
               <option key={type} value={type}>
-                {WORK_TYPE_COPY.labels[type]}
+                {lockedTypes.includes(type) ? WORK_TYPE_COPY.lockedOption(WORK_TYPE_COPY.labels[type]) : WORK_TYPE_COPY.labels[type]}
               </option>
             ))}
           </select>
           <ChevronDownIcon className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
         </div>
 
-        <div className="group flex h-14 min-w-0 flex-1 items-center gap-3 rounded-full border border-line bg-surface pl-5 pr-2 shadow-soft transition focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10">
+        <div className="group flex h-14 min-w-0 flex-1 items-center gap-3 pl-4 pr-2">
           <SearchIcon className="size-4.5 shrink-0 text-faint" />
           <input
             ref={inputRef}
@@ -128,7 +129,7 @@ export function HomeSearch({
             <button
               type="submit"
               disabled={pending}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 text-sm font-semibold text-white transition-colors hover:bg-accent-hover disabled:opacity-80"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100"
             >
               {busy ? <Loader silent /> : input.submit}
             </button>
@@ -137,7 +138,8 @@ export function HomeSearch({
               type="submit"
               disabled={pending}
               aria-label={input.submit}
-              className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-white transition-colors hover:bg-accent-hover disabled:opacity-80"
+              title={input.submit}
+              className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100"
             >
               {busy ? <Loader silent /> : <ArrowRightIcon className="size-4.5" strokeWidth={2.2} />}
             </button>

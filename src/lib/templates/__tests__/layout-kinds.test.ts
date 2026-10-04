@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { OUTPUT_KINDS, type OutputKind } from "@/lib/generation/types";
 import { buildPrintDocument, printSettings } from "@/lib/export/html";
 import { buildCover } from "@/lib/export/cover";
+import { buildPrintReferences } from "@/lib/export/references";
 import { WORK_TYPES } from "@/lib/work-types";
 import { LAYOUT_KINDS, resolveLayout, screenLayout } from "../layout";
 import { cssLineHeight } from "../schema";
@@ -46,12 +47,36 @@ describe("every output kind takes its layout from the resolved template", () => 
     expect(doc.html).toContain("Arial");
   });
 
-  it("keeps the full front matter for a full document and the long outputs, a title page for a summary, nothing for an answer", () => {
+  it("keeps the front matter only for a full document and an IT report", () => {
     const full = resolveLayout({ kind: "full-document", workType: "masters-dissertation" });
     expect(full.titlePage).toBe(true);
-    expect(full.front.map((f) => f.type)).toEqual(resolveLayout({ kind: "lit-review", workType: "masters-dissertation" }).front.map((f) => f.type));
     expect(full.front.length).toBeGreaterThan(0);
-    expect(resolveLayout({ kind: "summary" })).toMatchObject({ titlePage: true, front: [] });
-    expect(resolveLayout({ kind: "qa" })).toMatchObject({ titlePage: false, front: [] });
+    expect(resolveLayout({ kind: "it-report" }).titlePage).toBe(true);
+    expect(resolveLayout({ kind: "presentation" }).front).toEqual([]);
+  });
+
+  it.each(["lit-review", "background", "summary", "qa"] as const)("%s has no preliminary pages, for every work type", (kind) => {
+    for (const workType of [null, ...WORK_TYPES]) {
+      expect(resolveLayout({ kind, workType }), `${kind} ${workType}`).toMatchObject({ titlePage: false, front: [] });
+    }
+  });
+
+  it.each(["lit-review", "background", "summary"] as const)("%s prints content and References, with no title page", (kind) => {
+    const layout = resolveLayout({ kind, workType: "undergraduate-project" });
+    const doc = buildPrintDocument({
+      cover: buildCover({ brief: null, project: { topic: "Microfinance", title: "Microfinance" }, kind }),
+      kind,
+      markdown: "## Introduction\n\nText [[cite:p1@-]].",
+      references: buildPrintReferences(
+        [{ paperId: "p1", inText: "Bello, 2020", text: "", title: "", doi: null, url: null, basis: "abstract", cited: true }],
+        new Map([["p1", { authors: [{ name: "Ade Bello" }], year: 2020, title: "Microfinance in Nigeria", venue: null, doi: null, landingUrl: null }]]),
+        "apa",
+      ),
+      style: "apa",
+      layout,
+    });
+    expect(doc.html).toContain('class="references"');
+    expect(doc.html).not.toContain('class="title-page');
+    expect(doc.html).not.toContain('class="part part-front"');
   });
 });

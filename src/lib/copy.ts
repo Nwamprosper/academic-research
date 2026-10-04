@@ -35,6 +35,10 @@ export const SEARCH_COPY = {
 };
 
 export const PROJECT_COPY = {
+  stepsLabel: "Your progress",
+  steps: ["Pick papers", "Choose output", "Review and export"],
+  stepDone: "done",
+  stepCurrent: "current step",
   runSearch: "Search this topic",
   searching: "Searching academic sources…",
   noSearchTitle: "No results yet",
@@ -101,6 +105,18 @@ export const NEXT_STEP_COPY = {
   instructionsHint:
     "Used for the literature review or background you start next. Your sources and details are never replaced.",
   instructionsTooLong: (max: number) => `Please keep the instructions under ${max.toLocaleString("en-GB")} characters.`,
+  step2Title: (sources: number) =>
+    sources > 0 ? `Step 2: choose what to create with your ${sources} ${sources === 1 ? "source" : "sources"}` : "Step 2: choose what to create",
+  step2Empty: "Select papers above, or add your own materials, to unlock these options.",
+  costNote: "Cost shown before you start",
+  cards: { summary: "Summarise papers", background: "Background of the study", "lit-review": "Literature review" } satisfies Record<NextStepId, string>,
+  coins: (coins: number) => `${coins.toLocaleString("en-GB")} coins`,
+  fromCoins: (coins: number) => `from ${coins.toLocaleString("en-GB")} coins`,
+  needs: (n: number) => `needs ${n}+ ${n === 1 ? "source" : "sources"}`,
+  locked: "Upgrade to use",
+  askTitle: "Or ask a question about the selected papers",
+  addMaterials: "Add materials",
+  openSheet: "Choose what to create",
 };
 
 export const OUTPUT_COPY = {
@@ -117,6 +133,9 @@ export const OUTPUT_COPY = {
   backToProject: "Back to project",
   listTitle: "Documents",
   listEmpty: "Literature reviews, summaries and answers you create will appear here.",
+  open: "Open",
+  resume: "Resume",
+  rewriteChapter: "Rewrite a chapter",
   papersUsed: (count: number) => `Based on ${count} selected ${count === 1 ? "paper" : "papers"}`,
   yourInstructions: "Your instructions:",
   stages: {
@@ -198,7 +217,20 @@ export const OUTPUT_COPY = {
 
 export const PICKS_COPY = {
   title: "Selected papers",
-  empty: "Use the + button on a paper to add it to this project.",
+  cardTitle: "Selected",
+  papersCount: (count: number) => `${count} ${count === 1 ? "paper" : "papers"}`,
+  hint: "Literature reviews work best with 8 to 15 papers.",
+  empty: "Tick the circle on a paper to select it.",
+  select: "Select paper",
+  showAbstract: "Show abstract",
+  hideAbstract: "Hide abstract",
+  openPdf: "PDF",
+  selectTop: (n: number) => `Select top ${n}`,
+  selectingTop: "Selecting…",
+  sortLabel: "Sort",
+  sorts: { relevant: "Most relevant", newest: "Newest first", open: "Open access first" },
+  showing: (shown: number, total: number) => `Showing ${shown} of ${total}`,
+  loadMore: "Load more",
   count: (count: number) => `${count} selected`,
   add: "Add to project",
   remove: "Remove from project",

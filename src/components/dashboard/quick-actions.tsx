@@ -2,61 +2,62 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { DASHBOARD_COPY } from "@/lib/copy/dashboard";
 import { requestHomeWorkType } from "@/lib/home-events";
 import type { WorkType } from "@/lib/work-types";
-import { ArrowRightIcon, BriefcaseIcon, LockIcon, PresentationIcon, SearchIcon } from "../icons";
+import { BriefcaseIcon, LockIcon, PlayIcon, PresentationIcon, SearchIcon } from "../icons";
 import { useUpgradePrompt } from "../upgrade-prompt";
 
 const C = DASHBOARD_COPY.quick;
 
-const rowClass =
-  "group flex w-full items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-sunken/60";
+const chipClass =
+  "inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface/80 px-3.5 text-sm font-medium text-ink shadow-[0_1px_0_var(--card-line)] transition hover:border-accent/50 hover:bg-accent-soft hover:text-accent-ink active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:active:scale-100 [&>svg]:size-4 [&>svg]:shrink-0";
 
-function Row({ icon, title, hint, trailing }: { icon: ReactNode; title: string; hint: string; trailing?: ReactNode }) {
+function Chip({ icon, label, locked }: { icon: ReactNode; label: string; locked?: boolean }) {
   return (
     <>
-      <span className="dash-icon grid size-8 shrink-0 place-items-center rounded-lg [&>svg]:size-4">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium leading-snug text-ink">{title}</span>
-        <span className="block truncate text-xs text-muted">{hint}</span>
-      </span>
-      {trailing ?? <ArrowRightIcon className="size-4 shrink-0 text-faint transition-transform group-hover:translate-x-0.5" />}
+      {icon}
+      <span>{label}</span>
+      {locked && (
+        <>
+          <LockIcon className="text-faint" />
+          <span className="sr-only">({C.locked})</span>
+        </>
+      )}
     </>
   );
 }
 
-/** Shortcuts: guided work types switch the home search (locked plans open the upgrade screen). */
+/** Shortcut chips under the home search: guided work types switch the search (locked ones open the upgrade screen). */
 export function QuickActions({ lockedTypes, latest }: { lockedTypes: WorkType[]; latest: { id: string; title: string } | null }) {
   const { openUpgrade } = useUpgradePrompt();
 
   function start(type: WorkType) {
-    if (lockedTypes.includes(type)) openUpgrade({ reason: "NEED_UPGRADE" });
+    if (lockedTypes.includes(type)) openUpgrade({ reason: "NEED_UPGRADE", message: workTypeUpgradeMessage(type) });
     else requestHomeWorkType(type);
   }
 
-  const lock = (type: WorkType) => (lockedTypes.includes(type) ? <LockIcon className="size-4 shrink-0 text-faint" /> : undefined);
-
   return (
-    <ul className="grid gap-2 md:grid-cols-3 xl:grid-cols-1">
+    <ul aria-label={C.title} className="flex flex-wrap justify-center gap-2">
       <li>
-        <button type="button" onClick={() => start("it-report")} className={rowClass}>
-          <Row icon={<BriefcaseIcon />} title={C.itReport} hint={C.itReportHint} trailing={lock("it-report")} />
+        <button type="button" onClick={() => start("it-report")} className={chipClass} title={C.itReportHint}>
+          <Chip icon={<BriefcaseIcon />} label={C.itReport} locked={lockedTypes.includes("it-report")} />
         </button>
       </li>
       <li>
-        <button type="button" onClick={() => start("presentation")} className={rowClass}>
-          <Row icon={<PresentationIcon />} title={C.presentation} hint={C.presentationHint} trailing={lock("presentation")} />
+        <button type="button" onClick={() => start("presentation")} className={chipClass} title={C.presentationHint}>
+          <Chip icon={<PresentationIcon />} label={C.presentation} locked={lockedTypes.includes("presentation")} />
         </button>
       </li>
       <li>
         {latest ? (
-          <Link href={`/projects/${latest.id}`} className={rowClass}>
-            <Row icon={<ArrowRightIcon />} title={C.continue} hint={latest.title} />
+          <Link href={`/projects/${latest.id}`} className={chipClass} title={latest.title}>
+            <Chip icon={<PlayIcon />} label={C.continue} />
           </Link>
         ) : (
-          <button type="button" onClick={() => requestHomeWorkType("general")} className={rowClass}>
-            <Row icon={<SearchIcon />} title={C.continueEmpty} hint={C.continueEmptyHint} />
+          <button type="button" onClick={() => requestHomeWorkType("general")} className={chipClass} title={C.continueEmptyHint}>
+            <Chip icon={<SearchIcon />} label={C.continueEmpty} />
           </button>
         )}
       </li>

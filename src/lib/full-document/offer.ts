@@ -1,9 +1,10 @@
 import "server-only";
 import { canStartFullDocument, fullDocumentActionFor, type FullDocumentAction } from "@/lib/billing/full-document";
 import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
+import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { relativeDay } from "@/lib/format";
 import { activeDocument, listProjectDocuments } from "./runner";
-import { documentNounFor, type DocumentStatus, type FullDocumentOffer } from "./types";
+import { documentNounFor, sourceMinimum, type DocumentStatus, type FullDocumentOffer } from "./types";
 
 const P = FULL_DOCUMENT_COPY.progress;
 
@@ -14,20 +15,25 @@ export const setupHref = (projectId: string) => `/projects/${projectId}/document
 export async function fullDocumentOffer(userId: string, project: { id: string; projectType: string | null }): Promise<FullDocumentOffer | null> {
   const action = fullDocumentActionFor(project.projectType);
   if (!action) return null;
-  const label = FULL_DOCUMENT_COPY.option(documentNounFor(action));
+  const noun = documentNounFor(action);
+  const label = FULL_DOCUMENT_COPY.option(noun);
+  const title = FULL_DOCUMENT_COPY.listTitle(noun);
   const active = await activeDocument(userId, project.id);
-  if (active) return { label, note: P.statuses[active.status as DocumentStatus] ?? P.statuses.running, href: documentHref(project.id, active.id), upgrade: false };
+  if (active) return { label, title, note: P.statuses[active.status as DocumentStatus] ?? P.statuses.running, href: documentHref(project.id, active.id), upgrade: false };
   const check = await canStartFullDocument(userId, project.projectType);
   const upgrade = !check.ok && check.reason === "NEED_UPGRADE";
   return {
     label,
-    note: upgrade ? FULL_DOCUMENT_COPY.optionUpgrade : FULL_DOCUMENT_COPY.optionPrice(check.price),
+    title,
+    note: upgrade ? FULL_DOCUMENT_COPY.optionUpgrade : check.preview ? FULL_DOCUMENT_COPY.optionPreview(check.price) : FULL_DOCUMENT_COPY.optionPrice(check.price),
     href: setupHref(project.id),
     upgrade,
+    minSources: sourceMinimum(action),
+    ...(upgrade && (action === "full-dissertation" || action === "full-thesis") ? { upgradeMessage: UPGRADE_COPY.friction.higherDegree } : {}),
   };
 }
 
-const DOT_STATUS: Record<string, string> = { complete: "complete", failed: "failed", cancelled: "failed" };
+const DOT_STATUS: Record<string, string> = { complete: "complete", preview: "complete", failed: "failed", cancelled: "failed" };
 
 /** The project's full documents as entries of the outputs list. */
 export async function fullDocumentOutputs(userId: string, projectId: string) {

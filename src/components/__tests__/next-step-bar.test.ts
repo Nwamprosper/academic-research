@@ -21,7 +21,7 @@ describe("next-step bar options", () => {
 
   it("adds the full document option only when the project offers one", () => {
     const bar = source("next-step-bar");
-    expect(bar).toMatch(/\{data\.fullDocument && <FullDocumentChip offer=\{data\.fullDocument\}/);
+    expect(bar).toMatch(/\{data\.fullDocument && \(\s*<FullDocumentCard\s+offer=\{data\.fullDocument\}/);
     expect(bar).toMatch(/offer\.upgrade/);
     expect(FULL_DOCUMENT_COPY.option("project")).toBe("Write full project");
     expect(FULL_DOCUMENT_COPY.option("thesis")).toBe("Write full thesis");
@@ -33,6 +33,17 @@ describe("next-step bar options", () => {
     const bar = source("next-step-bar");
     expect(bar).not.toMatch(/Save and continue later|IT_REPORT_COPY|it-report|pickItReport/);
     expect(source("project-workspace")).not.toMatch(/ItReportAction/);
+  });
+
+  it("is a Step 2 panel below the results, not a floating bar", () => {
+    const bar = source("next-step-bar");
+    expect(bar).toMatch(/"step2-title"/);
+    expect(bar).toMatch(/aria-labelledby=\{titleId\}/);
+    expect(bar).not.toMatch(/onOpenPicks/);
+    expect(NEXT_STEP_COPY.step2Title(3)).toBe("Step 2: choose what to create with your 3 sources");
+    expect(NEXT_STEP_COPY.needs(3)).toBe("needs 3+ sources");
+    const workspace = source("project-workspace");
+    expect(workspace.indexOf("<NextStepBar")).toBeGreaterThan(workspace.indexOf("</aside>"));
   });
 
   it("tells the user that files are used with the selected papers", () => {

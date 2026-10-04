@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { UPLOADS_COPY as C } from "@/lib/copy/uploads";
 import { acceptAttribute, formatBytes } from "@/lib/uploads/kinds";
 import { LockIcon, PlusIcon, UploadIcon, XIcon } from "./icons";
 import type { FilesConfig } from "./project-files";
-import { buttonClass } from "./ui";
+import { buttonClass, cx } from "./ui";
 
 type AcceptedConfig = Pick<FilesConfig, "kinds" | "maxFileBytes" | "maxImageBytes">;
 
@@ -50,6 +50,7 @@ export function AddMaterialsContent({
   configured,
   onClose,
   onChoose,
+  onDropFiles,
   chooseRef,
   cancelRef,
 }: {
@@ -58,10 +59,13 @@ export function AddMaterialsContent({
   configured: boolean;
   onClose: () => void;
   onChoose: () => void;
+  /** Turns the accepted-types box into a drop zone. */
+  onDropFiles?: (files: File[]) => void;
   chooseRef?: Ref<HTMLButtonElement>;
   cancelRef?: Ref<HTMLButtonElement>;
 }) {
   const accepted = acceptedSummary(config);
+  const [dragging, setDragging] = useState(false);
   return (
     <>
       <div className="flex items-start justify-between gap-4">
@@ -86,7 +90,40 @@ export function AddMaterialsContent({
         {C.addDialogBody}
       </p>
       {configured ? (
-        <div className="mt-4 rounded-xl bg-sunken px-3.5 py-2.5 text-xs leading-relaxed text-muted">
+        <div
+          role={onDropFiles ? "button" : undefined}
+          tabIndex={onDropFiles ? 0 : undefined}
+          onClick={onDropFiles ? onChoose : undefined}
+          onKeyDown={(e) => {
+            if (onDropFiles && (e.key === "Enter" || e.key === " ")) {
+              e.preventDefault();
+              onChoose();
+            }
+          }}
+          onDragOver={(e) => {
+            if (!onDropFiles) return;
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            if (!onDropFiles) return;
+            e.preventDefault();
+            setDragging(false);
+            if (e.dataTransfer.files?.length) onDropFiles(Array.from(e.dataTransfer.files));
+          }}
+          className={cx(
+            "mt-4 rounded-2xl border-2 border-dashed px-4 py-5 text-center text-xs leading-relaxed text-muted transition-colors",
+            onDropFiles && "cursor-pointer hover:border-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
+            dragging ? "border-accent bg-accent-soft/60" : "border-line-strong bg-sunken/60",
+          )}
+        >
+          {onDropFiles && (
+            <p className="mb-2 flex items-center justify-center gap-1.5 text-sm font-semibold text-ink">
+              <UploadIcon className="size-4 text-accent" aria-hidden />
+              {C.addDialogDrop}
+            </p>
+          )}
           <p className="font-semibold text-ink">{C.addDialogTypes}</p>
           <p className="mt-0.5">{accepted.types}</p>
           <p>{accepted.sizes}</p>
@@ -165,6 +202,7 @@ export function AddMaterialsDialog({
           configured={configured}
           onClose={onClose}
           onChoose={() => inputRef.current?.click()}
+          onDropFiles={onFiles}
           chooseRef={chooseRef}
           cancelRef={cancelRef}
         />

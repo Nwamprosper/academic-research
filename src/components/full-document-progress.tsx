@@ -9,17 +9,20 @@ import {
   removeChapterUploadAction,
   retryDocumentAction,
   rewriteSegmentAction,
+  unlockPreviewAction,
 } from "@/lib/actions/full-document";
 import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
+import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import type { StoredReference } from "@/lib/generation/types";
 import type { ConsistencyChecks, DocumentStatus, FitChecks, SegmentStatus } from "@/lib/full-document/types";
-import { FINISHED_STATUSES, MAX_SEGMENT_REWRITES } from "@/lib/full-document/types";
+import { isSettled, MAX_SEGMENT_REWRITES } from "@/lib/full-document/types";
 import { acceptAttribute, kindFromName, type UploadKind } from "@/lib/uploads/kinds";
-import { AlertIcon, CheckIcon, UploadIcon } from "./icons";
+import { AlertIcon, CheckIcon, LockIcon, UploadIcon } from "./icons";
 import { Loader } from "./loader";
 import { OutputDocument } from "./output-document";
 import { sendProjectFile } from "./project-files";
 import { Badge, Button, FormMessage, Textarea, cx } from "./ui";
+import { useUpgradePrompt } from "./upgrade-prompt";
 
 const P = FULL_DOCUMENT_COPY.progress;
 const POLL_MS = 4_000;
@@ -50,6 +53,8 @@ export type ProgressView = {
   higherDegree: boolean;
   coinsCharged: number;
   price: number;
+  preview: boolean;
+  remainingPrice: number;
   outputId: string | null;
   segments: ProgressSegment[];
 };
@@ -59,18 +64,22 @@ export function FullDocumentProgress({
   initial,
   uploadKinds,
   labels,
+  canContinue,
 }: {
   initial: ProgressView;
   /** Upload kinds the plan allows for chapter files. */
   uploadKinds: UploadKind[];
   /** Segment key → "Chapter Three" etc. (computed on the server). */
   labels: Record<string, string>;
+  /** The plan includes full documents: a preview can be continued. */
+  canContinue: boolean;
 }) {
   const router = useRouter();
+  const { openUpgrade } = useUpgradePrompt();
   const [view, setView] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const finished = FINISHED_STATUSES.has(view.status);
+  const finished = isSettled(view.status);
   const lastStatus = useRef(initial.status);
 
   const refresh = useCallback(async () => {
@@ -80,7 +89,7 @@ export function FullDocumentProgress({
     setView({ ...data, segments: data.segments.map((s) => ({ ...s, label: labels[s.key] ?? s.title })) });
     if (data.status !== lastStatus.current) {
       lastStatus.current = data.status;
-      if (FINISHED_STATUSES.has(data.status)) router.refresh();
+      if (isSettled(data.status)) router.refresh();
     }
   }, [view.id, labels, router]);
 
@@ -114,17 +123,18 @@ export function FullDocumentProgress({
               {pending ? <Loader label={P.retrying} showLabel /> : P.tryAgain}
             </Button>
           )}
-          {!finished && (
+          {(!finished || view.status === "preview") && (
             <Button
               type="button"
               size="sm"
               variant="ghost"
               disabled={pending}
               onClick={() => {
-                if (window.confirm(P.cancelConfirm)) act(() => cancelDocumentAction(view.id));
+                const preview = view.status === "preview";
+                if (window.confirm(preview ? P.discardConfirm : P.cancelConfirm)) act(() => cancelDocumentAction(view.id));
               }}
             >
-              {P.cancel}
+              {view.status === "preview" ? P.discardPreview : P.cancel}
             </Button>
           )}
         </div>
@@ -132,11 +142,44 @@ export function FullDocumentProgress({
       {view.status === "failed" && view.error && <FormMessage error={view.error} />}
       {error && <FormMessage error={error} />}
       {!finished && <p className="text-xs text-faint">{P.updated}</p>}
+      {view.status === "preview" && (
+        <div className="rounded-2xl border border-accent/40 bg-accent-soft/40 px-5 py-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+            <LockIcon className="size-4 text-accent" />
+            {canContinue ? P.continueTitle : P.previewTitle}
+          </p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">{canContinue ? P.continueBody(view.remainingPrice) : P.previewBody}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {canContinue ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={pending}
+                onClick={() =>
+                  act(async () => {
+                    const result = await unlockPreviewAction(view.id);
+                    if (!result.ok && "upgrade" in result) openUpgrade({ reason: "NEED_UPGRADE", message: UPGRADE_COPY.friction.previewChapters });
+                    if (result.ok) router.refresh();
+                    return result;
+                  })
+                }
+              >
+                {pending ? <Loader label={P.continuing} showLabel /> : P.continue}
+              </Button>
+            ) : (
+              <Button type="button" size="sm" onClick={() => openUpgrade({ reason: "NEED_UPGRADE", message: UPGRADE_COPY.friction.previewChapters })}>
+                {UPGRADE_COPY.upgrade}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
-      <ol className="space-y-2">
-        {view.segments.map((segment) => (
+      <ol className="relative">
+        {view.segments.map((segment, i) => (
           <SegmentRow
             key={segment.id}
+            last={i === view.segments.length - 1}
             segment={segment}
             documentId={view.id}
             projectId={view.projectId}
@@ -160,8 +203,49 @@ const STATUS_TONE: Record<string, "neutral" | "oa" | "paywall" | "accent"> = {
   failed: "paywall",
 };
 
+function TimelineDot({ status }: { status: string }) {
+  const base = "relative z-10 grid size-8 shrink-0 place-items-center rounded-full ring-4 ring-canvas";
+  if (status === "complete") {
+    return (
+      <span className={cx(base, "bg-oa text-white")}>
+        <CheckIcon className="size-4" strokeWidth={2.6} />
+      </span>
+    );
+  }
+  if (status === "writing") {
+    return (
+      <span className={cx(base, "bg-accent text-white")}>
+        <Loader silent className="text-sm" />
+      </span>
+    );
+  }
+  if (status === "awaiting_upload") {
+    return (
+      <span className={cx(base, "bg-paywall-bg text-paywall")}>
+        <UploadIcon className="size-4" />
+      </span>
+    );
+  }
+  if (status === "awaiting_approval" || status === "failed") {
+    return (
+      <span className={cx(base, "bg-paywall-bg text-paywall")}>
+        <AlertIcon className="size-4" />
+      </span>
+    );
+  }
+  if (status === "locked") {
+    return (
+      <span className={cx(base, "bg-sunken text-faint")}>
+        <LockIcon className="size-3.5" />
+      </span>
+    );
+  }
+  return <span className={cx(base, "border-2 border-line-strong bg-surface")} />;
+}
+
 function SegmentRow({
   segment,
+  last,
   documentId,
   projectId,
   finished,
@@ -171,6 +255,7 @@ function SegmentRow({
   onChanged,
 }: {
   segment: ProgressSegment;
+  last: boolean;
   documentId: string;
   projectId: string;
   finished: boolean;
@@ -181,33 +266,44 @@ function SegmentRow({
 }) {
   const showUpload = !finished && segment.upload && (segment.status === "queued" || segment.status === "awaiting_upload");
   const waiting = segment.status === "awaiting_upload" || segment.status === "awaiting_approval";
+  const locked = segment.status === "locked";
+  const statusLabel = segment.status === "awaiting_upload" ? P.waitingFor(segment.label) : (P.segmentStatuses[segment.status as SegmentStatus] ?? segment.status);
   return (
-    <li className={cx("rounded-2xl border bg-surface px-5 py-3 shadow-soft", waiting ? "border-paywall/40" : "border-line")}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-ink">
-            {segment.label}
-            {segment.label !== segment.title && <span className="font-normal text-muted"> · {segment.title}</span>}
-          </p>
-          {segment.kind === "fit_upload" && <p className="text-[0.6875rem] text-faint">{P.yourChapter}</p>}
+    <li className="relative flex gap-3 pb-3">
+      {!last && <span className="absolute bottom-0 left-4 top-8 w-0.5 -translate-x-1/2 bg-line" aria-hidden="true" />}
+      <TimelineDot status={segment.status} />
+      <div
+        className={cx(
+          "min-w-0 flex-1 rounded-2xl border bg-surface px-5 py-3 shadow-soft",
+          waiting ? "border-paywall/40" : segment.status === "writing" ? "border-accent/40" : "border-line",
+          locked && "bg-sunken/50 shadow-none",
+        )}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className={cx("text-sm font-semibold", locked ? "text-faint" : "text-ink")}>
+              {segment.label}
+              {segment.label !== segment.title && <span className={cx("font-normal", locked ? "text-faint" : "text-muted")}> · {segment.title}</span>}
+            </p>
+            {segment.kind === "fit_upload" && <p className="text-[0.6875rem] text-faint">{P.yourChapter}</p>}
+          </div>
+          <Badge tone={STATUS_TONE[segment.status] ?? "neutral"}>
+            <span aria-live={segment.status === "writing" ? "polite" : undefined}>{statusLabel}</span>
+          </Badge>
         </div>
-        <span className="flex items-center gap-1.5">
-          {segment.status === "writing" && <Loader label={P.segmentStatuses.writing} />}
-          <Badge tone={STATUS_TONE[segment.status] ?? "neutral"}>{P.segmentStatuses[segment.status as SegmentStatus] ?? segment.status}</Badge>
-        </span>
+        {segment.error && segment.status !== "complete" && (
+          <p className="mt-2 flex items-start gap-1.5 text-xs text-paywall">
+            <AlertIcon className="mt-0.5 size-3.5 shrink-0" />
+            {segment.error}
+          </p>
+        )}
+        {showUpload && (
+          <UploadSlot segment={segment} documentId={documentId} projectId={projectId} uploadKinds={uploadKinds} pending={pending} act={act} onChanged={onChanged} />
+        )}
+        {segment.kind === "fit_upload" && segment.status === "complete" && <FitResults checks={segment.checks as FitChecks | null} />}
+        {segment.role === "consistency" && segment.status === "complete" && <ConsistencyResults checks={segment.checks as ConsistencyChecks | null} />}
+        {segment.status === "awaiting_approval" && !finished && <Approval segment={segment} documentId={documentId} pending={pending} act={act} />}
       </div>
-      {segment.error && segment.status !== "complete" && (
-        <p className="mt-2 flex items-start gap-1.5 text-xs text-paywall">
-          <AlertIcon className="mt-0.5 size-3.5 shrink-0" />
-          {segment.error}
-        </p>
-      )}
-      {showUpload && (
-        <UploadSlot segment={segment} documentId={documentId} projectId={projectId} uploadKinds={uploadKinds} pending={pending} act={act} onChanged={onChanged} />
-      )}
-      {segment.kind === "fit_upload" && segment.status === "complete" && <FitResults checks={segment.checks as FitChecks | null} />}
-      {segment.role === "consistency" && segment.status === "complete" && <ConsistencyResults checks={segment.checks as ConsistencyChecks | null} />}
-      {segment.status === "awaiting_approval" && !finished && <Approval segment={segment} documentId={documentId} pending={pending} act={act} />}
     </li>
   );
 }
@@ -232,6 +328,7 @@ function UploadSlot({
   const [phase, setPhase] = useState<"idle" | "uploading" | "checking">("idle");
   const [percent, setPercent] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const file = segment.files[0];
   const optional = segment.upload && !segment.upload.blocking;
@@ -257,10 +354,36 @@ function UploadSlot({
     await onChanged();
   }
 
+  const idle = phase === "idle" && !pending;
   return (
-    <div className="mt-3 rounded-xl bg-sunken/70 px-3 py-2.5">
-      {segment.upload?.prompt && <p className="text-xs leading-relaxed text-ink">{segment.upload.prompt}</p>}
+    <div
+      className={cx(
+        "mt-3 rounded-2xl border-2 border-dashed px-4 py-4 transition-colors",
+        dragging ? "border-accent bg-accent-soft/60" : "border-line-strong bg-sunken/50",
+      )}
+      onDragOver={(e) => {
+        if (!idle) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (idle) void choose(e.dataTransfer.files?.[0]);
+      }}
+    >
+      {segment.upload?.prompt && <p className="text-sm leading-relaxed text-ink">{segment.upload.prompt}</p>}
       {optional && <p className="mt-1 text-xs text-muted">{P.optionalUpload}</p>}
+      {!file && (
+        <p className="mt-3 flex flex-wrap items-center gap-1.5 text-sm text-muted">
+          <UploadIcon className="size-4 text-accent" aria-hidden />
+          {P.dropHere}
+          <button type="button" className="font-semibold text-accent underline-offset-2 hover:underline disabled:opacity-60" disabled={!idle} onClick={() => inputRef.current?.click()}>
+            {P.chooseFile}
+          </button>
+        </p>
+      )}
       {file && (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-ink">
           {file.status === "ready" ? <CheckIcon className="size-3.5 text-oa" /> : file.status === "failed" ? <AlertIcon className="size-3.5 text-paywall" /> : <Loader label={P.processing} />}
@@ -391,6 +514,7 @@ function Approval({
         <Button type="button" size="sm" onClick={() => act(() => approveSegmentAction(documentId, segment.key))} disabled={pending}>
           {pending ? <Loader label={P.approving} showLabel /> : P.approve}
         </Button>
+        <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
         {left > 0 && (
           <Button type="button" size="sm" variant="secondary" onClick={() => setAsking((v) => !v)} disabled={pending}>
             {P.rewrite}

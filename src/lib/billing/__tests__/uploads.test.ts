@@ -26,7 +26,11 @@ describe("upload allowances", () => {
   });
 
   it("checks the account before the file", () => {
-    expect(checkUploadAllowed(free, verified, ok)).toBe("NEED_UPGRADE");
+    expect(checkUploadAllowed({ ...free, uploadKinds: [] }, verified, ok)).toBe("NEED_UPGRADE");
+    expect(checkUploadAllowed(free, { ...verified, emailVerified: false }, ok)).toBe("EMAIL_UNVERIFIED");
+    expect(checkUploadAllowed(free, verified, ok)).toBeNull();
+    expect(uploadGroup(free, "pdf")).toBe("pdf");
+    expect(monthlyUploadLimit(free, "pdf")).toBe(1);
     expect(checkUploadAllowed(student, { ...verified, emailVerified: false }, ok)).toBe("EMAIL_UNVERIFIED");
     expect(checkUploadAllowed(student, { ...verified, planStatus: "lapsed" }, ok)).toBe("NEED_UPGRADE");
     expect(checkUploadAllowed(student, verified, ok)).toBeNull();

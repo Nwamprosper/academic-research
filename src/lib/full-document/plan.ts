@@ -160,6 +160,20 @@ export function planShares(action: FullDocumentAction, plan: PlannedSegment[], p
   return new Map(plan.map((s, i) => [s.key, shares[i]]));
 }
 
+/** Segments a Free-plan preview writes: the preliminary pages and the first body chapter. */
+export function previewKeys(plan: PlannedSegment[]): Set<string> {
+  const first = plan.filter((s) => s.role === "chapter").sort((a, b) => a.order - b.order)[0];
+  return new Set(plan.filter((s) => s.role === "prelims" || s === first).map((s) => s.key));
+}
+
+/** Coins of a preview: the shares of `previewKeys` out of the full price (so an upgrade holds exactly the rest). */
+export function previewPrice(action: FullDocumentAction, plan: PlannedSegment[], price: number): number {
+  const shares = planShares(action, plan, price);
+  let sum = 0;
+  for (const key of previewKeys(plan)) sum += shares.get(key) ?? 0;
+  return sum;
+}
+
 /** Chapter uploads the student will be asked for (blocking ones), for the setup screen's step list. */
 export function requiredUploads(plan: PlannedSegment[]): PlannedSegment[] {
   return plan.filter((s) => s.kind === "fit_upload" && s.upload?.blocking);
@@ -181,6 +195,8 @@ export type NextStep =
   | { type: "wait"; status: Extract<SegmentStatus, "awaiting_upload" | "awaiting_approval">; key: string }
   | { type: "busy"; key: string }
   | { type: "failed"; key: string }
+  /** Every segment before a locked one is finished: the preview is ready. */
+  | { type: "preview"; key: string }
   | { type: "done" };
 
 /**
@@ -199,6 +215,8 @@ export function nextStep(segments: SegmentState[]): NextStep {
         return { type: "busy", key: s.key };
       case "awaiting_approval":
         return { type: "wait", status: "awaiting_approval", key: s.key };
+      case "locked":
+        return { type: "preview", key: s.key };
       default:
         if (s.kind === "fit_upload" && !s.uploadReady) return { type: "wait", status: "awaiting_upload", key: s.key };
         return { type: "run", key: s.key };

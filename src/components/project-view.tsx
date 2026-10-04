@@ -3,8 +3,8 @@ import type { Paper } from "@/generated/prisma/client";
 import { filtersSummary, storedSearchFilters } from "@/lib/academic/filters";
 import { nextStepActions, toNextStepPricing } from "@/lib/billing/actions";
 import { getPlanConfig } from "@/lib/billing/config";
-import { previewActions } from "@/lib/billing/gate";
-import { uploadState } from "@/lib/billing/locks";
+import { getWalletSummary, previewActions } from "@/lib/billing/gate";
+import { exportFormatState, lockedWorkTypes, uploadState } from "@/lib/billing/locks";
 import { briefExtractionAvailable } from "@/lib/brief/extract";
 import { normaliseBrief, storedBrief } from "@/lib/brief/schema";
 import { OUTPUT_COPY, PROJECT_COPY } from "@/lib/copy";
@@ -14,6 +14,8 @@ import { expireStaleGenerations } from "@/lib/generation/stale";
 import { fullDocumentOffer, fullDocumentOutputs } from "@/lib/full-document/offer";
 import { HIDDEN_TASKS, outputKindOf } from "@/lib/generation/types";
 import { isGuidedWorkType, normaliseWorkType } from "@/lib/work-types";
+import { CitationExportButton } from "./citation-export-button";
+import { CoinPill } from "./coin-pill";
 import { GuidedProject } from "./guided-project";
 import type { ProjectPanelData } from "./next-step-bar";
 import { WorkTypeSelect } from "./work-type-select";
@@ -71,11 +73,12 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     },
   });
   if (!project) redirect("/");
-  const [prices, filesSection, fullDocument, documentOutputs] = await Promise.all([
+  const [prices, filesSection, fullDocument, documentOutputs, wallet] = await Promise.all([
     previewActions(user.id, [...nextStepActions(plan), "brief"]),
     uploadState(plan) === "open" ? loadFilesSection(user.id, project.id) : null,
     fullDocumentOffer(user.id, project),
     fullDocumentOutputs(user.id, project.id),
+    getWalletSummary(user.id),
   ]);
   const pricing = toNextStepPricing(plan, prices);
   const brief = storedBrief(project);
@@ -109,7 +112,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     label: `${relativeDay(s.createdAt)}, ${s.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`,
     filters: filtersSummary(storedSearchFilters(s)),
   }));
-  const workTypeControl = <WorkTypeSelect key={workType} projectId={project.id} value={workType} />;
+  const workTypeControl = <WorkTypeSelect key={workType} projectId={project.id} value={workType} lockedTypes={lockedWorkTypes(plan)} />;
 
   if (isGuidedWorkType(workType)) {
     return (
@@ -165,15 +168,13 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
             </div>
           )}
         </div>
-        <ProjectToolbar
-          key={search?.id ?? "none"}
-          projectId={project.id}
-          title={project.title}
-          history={history}
-          currentSearchId={search?.id ?? null}
-        >
-          {workTypeControl}
-        </ProjectToolbar>
+        <div className="flex flex-wrap items-center gap-2">
+          <CoinPill initial={wallet} />
+          <ProjectToolbar key={search?.id ?? "none"} projectId={project.id} title={project.title} history={history} currentSearchId={search?.id ?? null}>
+            {workTypeControl}
+            {saved.length > 0 && <CitationExportButton projectId={project.id} state={exportFormatState(plan, "citations", user.planStatus)} />}
+          </ProjectToolbar>
+        </div>
       </header>
 
       <ProjectWorkspace

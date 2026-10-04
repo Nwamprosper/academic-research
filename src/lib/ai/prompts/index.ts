@@ -105,8 +105,11 @@ function itReportRequest(input: PromptInput): string {
   const files = input.context?.files.filter((f) => f.chunkCount > 0).length ?? 0;
   const papers = input.context?.papers.filter((p) => p.chunkCount > 0).length ?? 0;
   const list = chapters.map((c) => `${chapterHeading(c)}\n${c.guidance}`).join("\n\n");
+  const partial = chapters.some((c) => c.number != null) && IT_REPORT_CHAPTERS.some((c) => c.number != null && !chapters.some((k) => k.id === c.id));
   return [
-    "Write the industrial training report with exactly these chapters, in this order, using each heading line exactly as shown:",
+    partial
+      ? "Write only the opening part of the industrial training report: exactly these chapters, in this order, using each heading line exactly as shown. Do not write any other chapter or refer to later chapters by content."
+      : "Write the industrial training report with exactly these chapters, in this order, using each heading line exactly as shown:",
     list,
     "Inside each numbered chapter, use ### section headings numbered by chapter (### 3.1 Work in the maintenance unit) and #### for subsections (#### 3.1.1 Routine checks). Write a table caption on its own line just before the table (Table 3.1: …) and a figure caption on its own line (Figure 3.1: …).",
     `Available sources: ${files} uploaded ${files === 1 ? "file" : "files"} with text and ${papers} selected ${papers === 1 ? "paper" : "papers"} with text.${

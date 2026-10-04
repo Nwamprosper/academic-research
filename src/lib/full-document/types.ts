@@ -10,11 +10,21 @@ import { normaliseWorkType } from "@/lib/work-types";
 export const STUDY_TYPES = ["quantitative", "qualitative", "mixed"] as const;
 export type StudyType = (typeof STUDY_TYPES)[number];
 
-export const DOCUMENT_STATUSES = ["setup", "running", "awaiting_upload", "awaiting_approval", "complete", "failed", "cancelled"] as const;
+/**
+ * "preview": a Free-plan document stopped after its preview segments (the preliminary pages and the first
+ * chapter); the rest stays locked until the student upgrades and continues the same document.
+ */
+export const DOCUMENT_STATUSES = ["setup", "running", "awaiting_upload", "awaiting_approval", "preview", "complete", "failed", "cancelled"] as const;
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 export const FINISHED_STATUSES: ReadonlySet<string> = new Set(["complete", "failed", "cancelled"]);
 
-export const SEGMENT_STATUSES = ["queued", "writing", "awaiting_upload", "awaiting_approval", "complete", "failed"] as const;
+/** Nothing runs on its own: finished, or a preview waiting for an upgrade. */
+export function isSettled(status: string): boolean {
+  return FINISHED_STATUSES.has(status) || status === "preview";
+}
+
+/** "locked": beyond a Free-plan preview; written only after an upgrade. */
+export const SEGMENT_STATUSES = ["queued", "writing", "awaiting_upload", "awaiting_approval", "complete", "failed", "locked"] as const;
 export type SegmentStatus = (typeof SEGMENT_STATUSES)[number];
 
 export type SegmentKind = "write" | "fit_upload" | "check";
@@ -55,8 +65,10 @@ export type SetupInput = z.infer<typeof setupInputSchema>;
 export type DocumentSetup = SetupInput & {
   /** Sources in the order every segment numbers them (P1 = paperIds[0], F1 = fileIds[0]). */
   sourceOrder: { paperIds: string[]; fileIds: string[] };
-  /** Price held at start (to hold the remainder again after "Try again"). */
+  /** Full price at start (to hold the remainder again after "Try again" or an upgrade from a preview). */
   price: number;
+  /** Started on a plan with document previews: only `previewKeys` are written until the student upgrades. */
+  preview?: boolean;
   /** Testing only: scales every word range (never set from the setup screen). */
   lengthScale?: number;
 };
@@ -74,6 +86,7 @@ export function readSetup(value: unknown): DocumentSetup {
       fileIds: Array.isArray(order?.fileIds) ? order.fileIds.filter((id): id is string => typeof id === "string") : [],
     },
     price: typeof raw.price === "number" ? raw.price : 0,
+    ...(raw.preview === true ? { preview: true } : {}),
     ...(scale ? { lengthScale: scale } : {}),
   };
 }
@@ -100,11 +113,17 @@ export type ConsistencyChecks = {
 /** The next-step option for a project whose work type offers a full document. */
 export type FullDocumentOffer = {
   label: string;
+  /** Short card title, e.g. "Full project". */
+  title?: string;
   /** Price, "Available on Pro" or the status of the document in progress. */
   note: string;
   href: string;
   /** The plan does not include this document: the option opens the upgrade screen. */
   upgrade: boolean;
+  /** Shown on the upgrade screen when `upgrade` is set. */
+  upgradeMessage?: string;
+  /** Sources (papers and files) the document is best built on; shown as its requirement. */
+  minSources?: number;
 };
 
 /** "project" | "dissertation" | … — the noun of the next-step option and the page titles. */

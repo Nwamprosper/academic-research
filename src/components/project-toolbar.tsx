@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useRef, useState, useTransition } from "react";
+import { type ReactNode, useActionState, useRef, useState, useTransition } from "react";
 import { EMPTY_FILTERS, hasFilters, type SearchFilters } from "@/lib/academic/filters";
 import { deleteProjectAction, renameProjectAction } from "@/lib/actions/projects";
 import { refineSearchAction } from "@/lib/actions/search";
@@ -42,7 +42,7 @@ function filtersForm(filters: SearchFilters) {
  * Sticky toolbar above the results: "Filters" and the active filter chips. Applying filters or removing a
  * chip re-runs the topic as a new search (the earlier one stays in the history).
  */
-export function ResultsToolbar({ projectId, filters }: { projectId: string; filters: SearchFilters }) {
+export function ResultsToolbar({ projectId, filters, children }: { projectId: string; filters: SearchFilters; children?: ReactNode }) {
   const [state, action] = useActionState(refineSearchAction.bind(null, projectId), initialFormState);
   const [pending, startTransition] = useTransition();
   const lastForm = useRef<FormData | null>(null);
@@ -62,7 +62,12 @@ export function ResultsToolbar({ projectId, filters }: { projectId: string; filt
     <div className="sticky top-16 z-10 -mx-2 mb-3 space-y-2 bg-canvas/90 px-2 py-2 backdrop-blur">
       <div className="flex flex-wrap items-center gap-2">
         <FiltersDropdown value={filters} action={submit} error={error} align="left" />
-        {hasFilters(filters) && <ActiveFilterChips filters={filters} onRemove={run} onClear={() => run(EMPTY_FILTERS)} pending={pending} />}
+        {children}
+        {hasFilters(filters) && (
+          <div className="basis-full">
+            <ActiveFilterChips filters={filters} onRemove={run} onClear={() => run(EMPTY_FILTERS)} pending={pending} />
+          </div>
+        )}
       </div>
       {state.busy ? (
         <SearchBusyNotice waiting={retry.waiting} className="flex items-center gap-2 text-sm text-muted" />

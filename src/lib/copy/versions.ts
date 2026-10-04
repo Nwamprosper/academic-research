@@ -1,0 +1,21 @@
+/** Version history on the output page (Pro). */
+export const VERSIONS_COPY = {
+  heading: "Versions",
+  intro: (limit: number) => `Each time a chapter is rewritten, the text before the change is kept here. The last ${limit} versions are kept.`,
+  empty: "No earlier versions yet. Rewrite a chapter and the text before the change will be kept here.",
+  reasons: { rewrite: "Before a rewrite", restore: "Before a restore" },
+  chapter: (label: string) => `of ${label}`,
+  words: (n: number) => `${n.toLocaleString("en-GB")} words`,
+  view: "View",
+  hide: "Hide",
+  restore: "Restore",
+  restoring: "Restoring…",
+  restoreConfirm: "Restore this version? The current text is kept as a version, so you can switch back.",
+  restored: "Version restored.",
+  locked: "Version history is available on Pro.",
+  lockedBody: "On Pro, the text before every chapter rewrite is kept, and you can view or restore any of the last 10 versions.",
+  seePlans: "See plans",
+  notFound: "This version could not be found.",
+  busy: "This document changed a moment ago. Please try again.",
+  loading: "Loading…",
+};

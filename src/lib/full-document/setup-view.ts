@@ -9,7 +9,7 @@ import type { CitationStyleId } from "@/lib/ai/citations";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import { formatGuideSummary } from "@/lib/templates/summary";
 import { activeDocument } from "./runner";
-import { planSegments, requiredUploads } from "./plan";
+import { planSegments, previewKeys, previewPrice, requiredUploads } from "./plan";
 import { documentNounFor, isChapteredWorkType, sourceMinimum, type DocumentNoun } from "./types";
 import { isHigherDegree } from "@/lib/work-types";
 
@@ -17,7 +17,8 @@ const S = FULL_DOCUMENT_COPY.setup;
 
 const GUIDE_STYLES: Record<string, CitationStyleId> = { apa: "apa", harvard: "harvard" };
 
-export type SetupStep = { key: string; text: string; upload: boolean };
+/** `locked`: beyond a Free-plan preview. */
+export type SetupStep = { key: string; text: string; upload: boolean; locked: boolean };
 
 export type SetupView = {
   projectId: string;
@@ -31,7 +32,12 @@ export type SetupView = {
   format: { guideName: string | null; summary: string; guideStyle: CitationStyleId | null; projectStyle: CitationStyleId };
   steps: SetupStep[];
   uploadTitles: string[];
+  /** Coins held now (the preview's share on Free). */
   price: number;
+  fullPrice: number;
+  preview: boolean;
+  /** "Chapter One" (or the first section's title): the last part a preview writes. */
+  previewFirst: string;
   canStart: boolean;
   blockedMessage: string | null;
   upgrade: boolean;
@@ -64,24 +70,27 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
 
   const brief = storedBrief(project);
   const projectStyle = citationStyleOf(project.citationStyle);
-  const [check, files, { layout, guide }, plan] = await Promise.all([
-    canStartFullDocument(userId, project.projectType),
+  const workType = project.projectType ?? "";
+  const [files, { layout, guide }, plan] = await Promise.all([
     db.projectFile.count({ where: { userId, projectId, status: "ready", role: "material" } }),
     resolveProjectLayout({ kind: "full-document", project, documentFormat: brief?.document_format, citationStyle: projectStyle, read: false }),
     getPlanConfig(project.user.plan),
   ]);
-  const workType = project.projectType ?? "";
   const chaptered = isChapteredWorkType(workType);
   const segments = planSegments(layout.template, { workType, studyType: "quantitative" });
+  const check = await canStartFullDocument(userId, project.projectType, { previewOf: (full) => previewPrice(action, segments, full) });
+  const unlocked = check.preview ? previewKeys(segments) : null;
   const steps: SetupStep[] = segments.map((s) => {
-    if (s.role === "prelims") return { key: s.key, text: S.steps.prelims, upload: false };
-    if (s.role === "abstract") return { key: s.key, text: S.steps.abstract, upload: false };
-    if (s.role === "consistency") return { key: s.key, text: S.steps.consistency, upload: false };
+    const locked = Boolean(unlocked && !unlocked.has(s.key));
+    if (s.role === "prelims") return { key: s.key, text: S.steps.prelims, upload: false, locked };
+    if (s.role === "abstract") return { key: s.key, text: S.steps.abstract, upload: false, locked };
+    if (s.role === "consistency") return { key: s.key, text: S.steps.consistency, upload: false, locked };
     const name = FULL_DOCUMENT_COPY.chapterName(s.number ?? 0, s.title, chaptered);
-    if (s.kind === "fit_upload") return { key: s.key, text: S.steps.upload(name), upload: true };
-    if (s.upload) return { key: s.key, text: S.steps.uploadOptional(name), upload: false };
-    return { key: s.key, text: S.steps.chapter(chaptered ? `${name}: ${s.title}` : s.title), upload: false };
+    if (s.kind === "fit_upload") return { key: s.key, text: S.steps.upload(name), upload: true, locked };
+    if (s.upload) return { key: s.key, text: S.steps.uploadOptional(name), upload: false, locked };
+    return { key: s.key, text: S.steps.chapter(chaptered ? `${name}: ${s.title}` : s.title), upload: false, locked };
   });
+  const first = segments.find((s) => s.role === "chapter");
   const guideStyleName = guide?.diff.formatting?.citation?.style?.toLowerCase() ?? "";
   const basicsLabels = S.basicsLabels;
   return {
@@ -92,10 +101,13 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
     higherDegree: isHigherDegree(workType),
     basics: [
       { label: basicsLabels.title, value: brief?.title_or_topic || project.title || null },
-      { label: basicsLabels.institution, value: brief?.institution || null },
-      { label: basicsLabels.department, value: brief?.department || null },
-      { label: basicsLabels.programme, value: brief?.programme || null },
       { label: basicsLabels.student, value: brief?.student_name || null },
+      { label: basicsLabels.matric, value: brief?.matric_number || null },
+      { label: basicsLabels.department, value: brief?.department || null },
+      { label: basicsLabels.faculty, value: brief?.faculty || null },
+      { label: basicsLabels.institution, value: brief?.institution || null },
+      { label: basicsLabels.supervisor, value: brief?.supervisor || null },
+      { label: basicsLabels.submitted, value: brief?.end_date || null },
     ],
     briefConfirmed: Boolean(brief),
     supervisor: brief?.supervisor ?? "",
@@ -103,6 +115,9 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
     steps,
     uploadTitles: requiredUploads(segments).map((s) => FULL_DOCUMENT_COPY.chapterName(s.number ?? 0, s.title, chaptered)),
     price: check.price,
+    fullPrice: check.fullPrice,
+    preview: check.preview,
+    previewFirst: first ? FULL_DOCUMENT_COPY.chapterName(first.number ?? 1, first.title, chaptered) : "",
     canStart: check.ok,
     blockedMessage: check.ok ? null : check.message,
     upgrade: !check.ok && check.reason === "NEED_UPGRADE",

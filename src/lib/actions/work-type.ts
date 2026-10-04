@@ -2,12 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@/generated/prisma/client";
+import { getPlanConfig } from "@/lib/billing/config";
+import { lockedWorkTypes, workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { WORK_TYPE_COPY } from "@/lib/copy/work-types";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { isWorkType, resolveProjectType, type WorkType } from "@/lib/work-types";
 
-export type WorkTypeResult = { ok: true; workType: WorkType } | { ok: false; message: string };
+export type WorkTypeResult = { ok: true; workType: WorkType } | { ok: false; message: string; upgrade?: boolean };
 
 /**
  * Changes a research project's work type (the project-page select). Keeps a saved brief's `project_type`
@@ -24,6 +26,7 @@ export async function setWorkTypeAction(projectId: string, workType: string): Pr
 
   const next = resolveProjectType(project.projectType, workType);
   if (next !== workType) return { ok: false, message: WORK_TYPE_COPY.saveFailed };
+  if (lockedWorkTypes(await getPlanConfig(user.plan)).includes(next)) return { ok: false, message: workTypeUpgradeMessage(next), upgrade: true };
   const brief = project.briefJson && typeof project.briefJson === "object" && !Array.isArray(project.briefJson) ? project.briefJson : null;
   await db.project.updateMany({
     where: { id: project.id, userId: user.id },

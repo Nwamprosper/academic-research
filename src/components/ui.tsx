@@ -23,7 +23,7 @@ export type ButtonSize = keyof typeof buttonSizes;
 
 export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize = "md", className?: string) {
   return cx(
-    "inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+    "inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 enabled:active:scale-[0.98] motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-60",
     buttonVariants[variant],
     buttonSizes[size],
     className,

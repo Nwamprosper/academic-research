@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { type ReactNode, useMemo, useState, useTransition } from "react";
 import { hasFilters as filtersActive, type SearchFilters } from "@/lib/academic/filters";
 import { setPaperPickedAction } from "@/lib/actions/papers";
 import { deleteFileAction } from "@/lib/actions/uploads";
@@ -9,6 +9,7 @@ import type { NextStepPricing } from "@/lib/billing/types";
 import { OUTPUT_COPY, PICKS_COPY, PROJECT_COPY } from "@/lib/copy";
 import { LOADING_COPY } from "@/lib/copy/loading";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
+import { MAX_PAPERS } from "@/lib/generation/types";
 import type { FileItem } from "@/lib/uploads/kinds";
 import { BookmarkIcon, ChevronDownIcon, FileTextIcon, XIcon } from "./icons";
 import { Loader } from "./loader";
@@ -17,7 +18,8 @@ import { PaperCard } from "./paper-card";
 import { useProjectUploads, type ProjectUploads } from "./project-files";
 import { OutputList, type OutputItem } from "./project-outputs";
 import { ResultsToolbar, RunSearchButton } from "./project-toolbar";
-import { Button } from "./ui";
+import { StepIndicator } from "./step-indicator";
+import { Button, cx } from "./ui";
 
 export type PaperItem = {
   id: string;
@@ -32,10 +34,23 @@ export type PaperItem = {
 
 export type PickItem = { id: string; title: string; authors: string; year: number | null };
 
+type SortKey = keyof typeof PICKS_COPY.sorts;
+
+const PAGE_SIZE = 10;
+const TOP_PICK = 10;
+const IDEAL_MIN = 8;
+const IDEAL_MAX = 15;
+
 function toPick(paper: PaperItem): PickItem {
   const names = paper.authors.split(", ");
   const authors = names.length > 2 ? `${names.slice(0, 2).join(", ")} et al.` : paper.authors;
   return { id: paper.id, title: paper.title, authors, year: paper.year };
+}
+
+function sortPapers(papers: PaperItem[], sort: SortKey): PaperItem[] {
+  if (sort === "newest") return [...papers].sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
+  if (sort === "open") return [...papers].sort((a, b) => Number(b.isOpenAccess) - Number(a.isOpenAccess));
+  return papers;
 }
 
 export function ProjectWorkspace({
@@ -56,17 +71,21 @@ export function ProjectWorkspace({
   state: "results" | "no-results" | "no-search";
   /** Filters of the search on screen (null without a search); shown in the toolbar above the results. */
   filters: SearchFilters | null;
-  /** Project details and uploads for the next-step bar's optional area. */
+  /** Project details and uploads for the Step 2 panel's optional area. */
   panelData: ProjectPanelData;
 }) {
   const uploads = useProjectUploads(projectId, pricing.plan, panelData.uploads.config);
   const filtered = Boolean(filters && filtersActive(filters));
   const [picks, setPicks] = useState(initialPicks);
   const [error, setError] = useState<string | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
   const [panel, setPanel] = useState<PanelState>({ open: false, focus: null });
   const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(new Set());
+  const [sort, setSort] = useState<SortKey>("relevant");
+  const [visible, setVisible] = useState(PAGE_SIZE);
+  const [selectingTop, setSelectingTop] = useState(false);
   const pickedIds = useMemo(() => new Set(picks.map((p) => p.id)), [picks]);
+  const sorted = useMemo(() => sortPapers(papers, sort), [papers, sort]);
+  const shown = sorted.slice(0, visible);
 
   async function setPicked(item: PickItem, picked: boolean) {
     if (savingIds.has(item.id)) return;
@@ -96,47 +115,79 @@ export function ProjectWorkspace({
     }
   }
 
-  const paperHref = (id: string) => `/papers/${id}?project=${projectId}`;
-  const picksList = (
-    <PicksList picks={picks} hrefFor={paperHref} savingIds={savingIds} onRemove={(item) => setPicked(item, false)} />
-  );
-  const readyFiles = uploads.files.filter((f) => f.status === "ready");
-  const materialsList = readyFiles.length > 0 && <MaterialsList files={readyFiles} uploads={uploads} />;
+  const room = Math.max(0, MAX_PAPERS - picks.length);
+  const topCandidates = sorted.filter((p) => !pickedIds.has(p.id)).slice(0, Math.min(TOP_PICK, room));
 
-  // The picks column depends on the space available at the current text size, not the viewport.
+  async function selectTop() {
+    setSelectingTop(true);
+    try {
+      for (const paper of topCandidates) await setPicked(toPick(paper), true);
+    } finally {
+      setSelectingTop(false);
+    }
+  }
+
+  const paperHref = (id: string) => `/papers/${id}?project=${projectId}`;
+  const readyFiles = uploads.files.filter((f) => f.status === "ready");
+
+  // The side column depends on the space available at the current text size, not the viewport.
   return (
-    <>
-      <div className="@container mt-6">
-        <div className="grid gap-10 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
-          <section aria-label="Search results" className="min-w-0">
-            {filters && state !== "no-search" && <ResultsToolbar projectId={projectId} filters={filters} />}
-            {outputs.length > 0 && (
-              <details className="group mb-5 rounded-2xl bg-sunken/60 p-2 @4xl:hidden">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-2 py-1.5 text-sm font-semibold text-ink">
-                  <span>
-                    {OUTPUT_COPY.listTitle} <span className="font-normal text-faint">{outputs.length}</span>
-                  </span>
-                  <ChevronDownIcon className="size-4 text-faint transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="mt-1">
-                  <OutputList projectId={projectId} outputs={outputs} />
-                </div>
-              </details>
-            )}
-            {state === "no-search" && (
-              <EmptyState title={PROJECT_COPY.noSearchTitle} body={PROJECT_COPY.noSearchBody}>
-                <RunSearchButton projectId={projectId} />
-              </EmptyState>
-            )}
-            {state === "no-results" && (
-              <EmptyState
-                title={PROJECT_COPY.noResultsTitle}
-                body={filtered ? PROJECT_COPY.noResultsFilteredBody : PROJECT_COPY.noResultsBody}
-              />
-            )}
-            {state === "results" && (
-              <ol className="divide-y divide-line border-t border-line">
-                {papers.map((paper) => (
+    <div className="@container mt-6">
+      <StepIndicator current={picks.length > 0 ? 2 : 1} className="mb-6" />
+      <div className="grid gap-8 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <section aria-label="Search results" className="min-w-0">
+          {filters && state !== "no-search" && (
+            <ResultsToolbar projectId={projectId} filters={filters}>
+              {state === "results" && (
+                <>
+                  <label className="flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface pl-3.5 pr-2 text-sm text-muted shadow-sm focus-within:border-accent">
+                    <span>{PICKS_COPY.sortLabel}:</span>
+                    <select
+                      value={sort}
+                      onChange={(e) => setSort(e.target.value as SortKey)}
+                      className="cursor-pointer bg-transparent pr-1 font-semibold text-ink outline-none"
+                    >
+                      {(Object.keys(PICKS_COPY.sorts) as SortKey[]).map((key) => (
+                        <option key={key} value={key}>
+                          {PICKS_COPY.sorts[key]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={selectTop}
+                    disabled={selectingTop || topCandidates.length === 0}
+                    aria-busy={selectingTop}
+                    className="ml-auto"
+                  >
+                    {selectingTop ? <Loader silent className="text-xs" /> : null}
+                    {selectingTop ? PICKS_COPY.selectingTop : PICKS_COPY.selectTop(TOP_PICK)}
+                  </Button>
+                </>
+              )}
+            </ResultsToolbar>
+          )}
+
+          {error && (
+            <p role="alert" className="mb-4 rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">
+              {error}
+            </p>
+          )}
+
+          {state === "no-search" && (
+            <EmptyState title={PROJECT_COPY.noSearchTitle} body={PROJECT_COPY.noSearchBody}>
+              <RunSearchButton projectId={projectId} />
+            </EmptyState>
+          )}
+          {state === "no-results" && (
+            <EmptyState title={PROJECT_COPY.noResultsTitle} body={filtered ? PROJECT_COPY.noResultsFilteredBody : PROJECT_COPY.noResultsBody} />
+          )}
+          {state === "results" && (
+            <>
+              <ol className="space-y-3">
+                {shown.map((paper) => (
                   <li key={paper.id}>
                     <PaperCard
                       paper={paper}
@@ -148,76 +199,89 @@ export function ProjectWorkspace({
                   </li>
                 ))}
               </ol>
-            )}
-
-            {error && (
-              <p role="alert" className="sticky bottom-4 mt-4 rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">
-                {error}
-              </p>
-            )}
-
-            <NextStepBar
-              projectId={projectId}
-              count={picks.length}
-              pricing={pricing}
-              onOpenPicks={() => setSheetOpen(true)}
-              data={panelData}
-              uploads={uploads}
-              panel={panel}
-              onPanelChange={setPanel}
-            />
-          </section>
-
-          <aside className="hidden @4xl:block" aria-label={PICKS_COPY.title}>
-            <div className="sticky top-20">
-              <div className="flex items-baseline justify-between">
-                <h2 className="text-sm font-semibold text-ink">{PICKS_COPY.title}</h2>
-                <span className="text-xs tabular-nums text-faint">{picks.length}</span>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm text-muted">
+                <span aria-live="polite">{PICKS_COPY.showing(shown.length, sorted.length)}</span>
+                {shown.length < sorted.length && (
+                  <Button variant="secondary" size="sm" onClick={() => setVisible((v) => v + PAGE_SIZE)}>
+                    {PICKS_COPY.loadMore}
+                  </Button>
+                )}
               </div>
-              <div className="mt-3 max-h-[calc(55dvh-4rem)] overflow-y-auto rounded-2xl bg-sunken/60 p-2">
-                {picksList}
-                {materialsList}
-              </div>
+            </>
+          )}
+        </section>
 
-              <div className="mt-6 flex items-baseline justify-between">
-                <h2 className="text-sm font-semibold text-ink">{OUTPUT_COPY.listTitle}</h2>
-                <span className="text-xs tabular-nums text-faint">{outputs.length}</span>
-              </div>
-              <div className="mt-3 max-h-[calc(45dvh-5rem)] overflow-y-auto rounded-2xl bg-sunken/60 p-2">
-                <OutputList projectId={projectId} outputs={outputs} />
-              </div>
+        <aside className="space-y-5 @4xl:sticky @4xl:top-20 @4xl:self-start" aria-label={PICKS_COPY.title}>
+          <SideCard title={PICKS_COPY.cardTitle} count={PICKS_COPY.papersCount(picks.length)} defaultOpen>
+            <SelectionMeter count={picks.length} />
+            <div className="mt-3 max-h-[calc(50dvh-6rem)] overflow-y-auto">
+              <PicksList picks={picks} hrefFor={paperHref} savingIds={savingIds} onRemove={(item) => setPicked(item, false)} />
+              {readyFiles.length > 0 && <MaterialsList files={readyFiles} uploads={uploads} />}
             </div>
-          </aside>
-        </div>
+          </SideCard>
+          <SideCard title={OUTPUT_COPY.listTitle} count={String(outputs.length)} defaultOpen={outputs.length > 0}>
+            <div className="max-h-[calc(40dvh-4rem)] overflow-y-auto">
+              <OutputList projectId={projectId} outputs={outputs} />
+            </div>
+          </SideCard>
+        </aside>
       </div>
 
-      {sheetOpen && (
-        <div className="fixed inset-0 z-50">
-          <div className="absolute inset-0 bg-overlay" onClick={() => setSheetOpen(false)} aria-hidden="true" />
-          <div
-            role="dialog"
-            aria-label={PICKS_COPY.title}
-            className="animate-fade-up absolute inset-x-0 bottom-0 max-h-[75dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-surface p-4 pb-8 shadow-pop"
-          >
-            <div className="mb-3 flex items-center justify-between px-1">
-              <h2 className="text-sm font-semibold">
-                {PICKS_COPY.title} <span className="font-normal text-faint">{picks.length}</span>
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSheetOpen(false)}
-                className="grid size-8 place-items-center rounded-lg text-muted hover:bg-sunken"
-                aria-label={PICKS_COPY.close}
-              >
-                <XIcon className="size-4" />
-              </button>
-            </div>
-            {picksList}
-            {materialsList}
-          </div>
-        </div>
-      )}
-    </>
+      <NextStepBar
+        projectId={projectId}
+        count={picks.length}
+        pricing={pricing}
+        data={panelData}
+        uploads={uploads}
+        panel={panel}
+        onPanelChange={setPanel}
+      />
+    </div>
+  );
+}
+
+/** A side-column card; on narrow screens its body folds away behind the header. */
+function SideCard({ title, count, defaultOpen = false, children }: { title: string; count: string; defaultOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+      <h2>
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="flex w-full items-baseline justify-between gap-2 text-left @4xl:pointer-events-none"
+        >
+          <span className="text-sm font-semibold text-ink">{title}</span>
+          <span className="flex items-center gap-1.5 text-xs tabular-nums text-faint">
+            {count}
+            <ChevronDownIcon className={cx("size-4 transition-transform @4xl:hidden", open && "rotate-180")} aria-hidden />
+          </span>
+        </button>
+      </h2>
+      <div className={cx("mt-3", !open && "hidden @4xl:block")}>{children}</div>
+    </section>
+  );
+}
+
+/** Progress towards the range that suits a literature review. */
+function SelectionMeter({ count }: { count: number }) {
+  const value = Math.min(1, count / IDEAL_MAX);
+  const inRange = count >= IDEAL_MIN && count <= IDEAL_MAX;
+  return (
+    <div>
+      <div
+        className="h-2 overflow-hidden rounded-full bg-sunken"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={IDEAL_MAX}
+        aria-valuenow={Math.min(count, IDEAL_MAX)}
+        aria-label={PICKS_COPY.papersCount(count)}
+      >
+        <div className={cx("meter-fill h-full rounded-full", inRange ? "bg-oa" : "bg-accent")} style={{ width: `${value * 100}%` }} />
+      </div>
+      <p className="mt-2 text-xs leading-relaxed text-muted">{PICKS_COPY.hint}</p>
+    </div>
   );
 }
 

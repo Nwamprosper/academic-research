@@ -1,7 +1,28 @@
+import { APP_NAME } from "@/lib/copy";
+
 /** PDF export: the export menu, recent exports, the printed cover page and export errors. */
 export const EXPORT_COPY = {
   button: "Export as PDF",
+  /** Per file format: the export button, its progress and the download notice. */
+  formats: {
+    pdf: { button: "Export as PDF", preparing: "Preparing your PDF…", downloading: "Your PDF is downloading.", label: "PDF" },
+    docx: { button: "Export as Word", preparing: "Preparing your Word file…", downloading: "Your Word file is downloading.", label: "Word" },
+  },
+  /** Citation files for reference managers (Pro). */
+  citations: {
+    button: "Export citations",
+    menuLabel: "Citation file",
+    formats: { bib: "BibTeX (.bib)", ris: "RIS (.ris)" },
+    hint: "For Zotero, Mendeley, EndNote and similar tools.",
+    savedHint: "Your picked papers.",
+    outputHint: "The sources cited in this document.",
+  },
+  /** Printed diagonally across every page of a Free plan PDF. */
+  watermark: `Prepared with ${APP_NAME} — Free plan`,
   menuLabel: "Reference style",
+  downloadMenu: "Download",
+  downloadMenuLabel: "Choose a file type and reference style",
+  locked: "Upgrade to use",
   styles: { apa: "APA (7th edition)", harvard: "Harvard" },
   currentStyle: "Used on this page",
   preparing: "Preparing your PDF…",
@@ -122,6 +143,9 @@ export const EXPORT_COPY = {
     notFound: "This document could not be found.",
     notFinished: "This document is not finished yet.",
     badRequest: "Please choose APA or Harvard.",
+    badFormat: "Please choose PDF or Word.",
+    badCitationFormat: "Please choose BibTeX or RIS.",
+    noCitations: "There are no sources with full details to export yet.",
     tooMany: "Please wait a moment before exporting again.",
     unavailable: "Export is unavailable right now. Please try again later.",
     failed: "The PDF could not be created. Please try again.",

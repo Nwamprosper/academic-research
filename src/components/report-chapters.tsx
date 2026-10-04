@@ -21,10 +21,13 @@ export function ReportChapters({
   plan,
   layout,
   lockedChapters = [],
+  rewrites = true,
 }: {
   layout?: ScreenLayout;
   /** Chapter ids that offer no rewrite (a full document's uploaded chapters). */
   lockedChapters?: string[];
+  /** False: no chapter offers a rewrite (a Free-plan preview). */
+  rewrites?: boolean;
   markdown: string;
   references: StoredReference[];
   projectId: string;
@@ -43,7 +46,7 @@ export function ReportChapters({
         return (
           <section key={chapter.id} id={chapter.id} aria-label={chapter.title} className="scroll-mt-24">
             <OutputDocument markdown={chapter.text} references={references} layout={layout} />
-            {chapter.number != null && !lockedChapters.includes(chapter.id) && (
+            {rewrites && chapter.number != null && !lockedChapters.includes(chapter.id) && (
               <ChapterRewrite
                 projectId={projectId}
                 outputId={outputId}

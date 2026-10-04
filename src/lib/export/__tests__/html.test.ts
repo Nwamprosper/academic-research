@@ -56,6 +56,8 @@ const PAPERS = new Map<string, ReferencePaper>([
 ]);
 
 const project = { topic: "Microfinance", title: "Microfinance" };
+/** Preliminary pages print only for full documents and IT reports. */
+const FULL = resolveLayout({ kind: "full-document" });
 
 function input(markdown: string, over: Partial<PrintInput> = {}): PrintInput {
   const style = over.style ?? "harvard";
@@ -142,7 +144,7 @@ describe("buildPrintHtml", () => {
   });
 
   it("builds the formal title page with placeholders, never invented details", () => {
-    const html = buildPrintHtml(input(MARKDOWN));
+    const html = buildPrintHtml(input(MARKDOWN, { layout: FULL }));
     expect(html).toContain('<section class="title-page">');
     expect(html).toContain('<span class="placeholder">[Student name]</span>');
     expect(html).toContain("<p>Reg No: <span class=\"placeholder\">[Matric number]</span></p>");
@@ -152,7 +154,7 @@ describe("buildPrintHtml", () => {
   });
 
   it("adds the template's preliminary pages in order, each on its own page, with blank sign-off lines", () => {
-    const html = buildPrintHtml(input(MARKDOWN));
+    const html = buildPrintHtml(input(MARKDOWN, { layout: FULL }));
     const pages = ["Declaration", "Certification", "Dedication", "Acknowledgements", "Abstract", "Table of Contents"];
     const positions = pages.map((page) => html.indexOf(`<h2 class="front-title">${page}</h2>`));
     expect(positions.every((p) => p > 0)).toBe(true);
@@ -169,7 +171,7 @@ describe("buildPrintHtml", () => {
   });
 
   it("uses the Nigerian default: A4, Times New Roman 12 pt, 1.5 spacing, justified, wide left margin", () => {
-    const doc = buildPrintDocument(input(MARKDOWN));
+    const doc = buildPrintDocument(input(MARKDOWN, { layout: FULL }));
     expect(doc.html).toContain("@page { size: A4; }");
     expect(doc.html).toContain("--doc-size: 12pt; --doc-leading: 1.5;");
     expect(doc.html).toContain("'Times New Roman', Tinos");
@@ -180,7 +182,7 @@ describe("buildPrintHtml", () => {
   });
 
   it("follows the user's own format instead of the default", () => {
-    const layout = resolveFormat("lit-review", "Letter, double spacing, Arial 11, no certification page and no declaration");
+    const layout = resolveFormat("full-document", "Letter, double spacing, Arial 11, no certification page and no declaration");
     const doc = buildPrintDocument(input(MARKDOWN, { layout }), { sansCss: "/*sans*/" });
     expect(doc.html).toContain("@page { size: Letter; }");
     expect(doc.html).toContain("--doc-size: 11pt; --doc-leading: 2;");
@@ -192,7 +194,7 @@ describe("buildPrintHtml", () => {
   });
 
   it("wraps the preliminary part and the body separately for two-pass printing", () => {
-    const html = buildPrintHtml(input(MARKDOWN));
+    const html = buildPrintHtml(input(MARKDOWN, { layout: FULL }));
     expect(html).toMatch(/<body><div class="part part-front"><section class="title-page">[\s\S]*<\/div><div class="part part-body"><main>/);
     expect(html).toContain('body[data-part="front"] .part-body, body[data-part="body"] .part-front { display: none; }');
     const qa = buildPrintDocument(input("Short answer.", { kind: "qa", cover: buildCover({ brief: null, project, kind: "qa", question: "Why?", now: new Date() }) }));
@@ -200,10 +202,14 @@ describe("buildPrintHtml", () => {
     expect(qa.html).not.toContain("part-front\"");
   });
 
-  it("gives a summary a title page but no preliminary pages, and an answer neither", () => {
-    const summary = buildPrintHtml(input(MARKDOWN, { kind: "summary" }));
-    expect(summary).toContain('<section class="title-page">');
-    expect(summary).not.toContain('class="front');
+  it("gives a literature review, background, summary and answer no preliminary pages, only content and References", () => {
+    for (const kind of ["lit-review", "background", "summary"] as const) {
+      const html = buildPrintHtml(input(MARKDOWN, { kind, cover: buildCover({ brief: null, project, kind, now: new Date() }) }));
+      expect(html, kind).not.toContain('class="title-page"');
+      expect(html, kind).not.toContain('class="front');
+      expect(html, kind).not.toContain('part-front"');
+      expect(html, kind).toContain('<section class="references">');
+    }
     const qa = buildPrintHtml(
       input("Short answer.", { kind: "qa", cover: buildCover({ brief: null, project, kind: "qa", question: "Why?", now: new Date() }) }),
     );
@@ -214,7 +220,7 @@ describe("buildPrintHtml", () => {
 
   it("numbers headings and lists them in the table of contents", () => {
     const html = buildPrintHtml(
-      input(["## Intro", "a", "### Scope", "b", "#### Limits", "c", "## Methods", "d"].join("\n\n")),
+      input(["## Intro", "a", "### Scope", "b", "#### Limits", "c", "## Methods", "d"].join("\n\n"), { layout: FULL }),
     );
     expect(html).toContain('<nav class="toc front"><h2 class="front-title">Table of Contents</h2>');
     expect(html).toContain('<span class="hnum">1.1</span> Scope');
@@ -236,7 +242,7 @@ describe("buildPrintHtml", () => {
   });
 
   it("lists tables and figures that are in the document, with figure captions centred", () => {
-    const html = buildPrintHtml(input("Table 1.1: Loan sizes\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nFigure 1.1: Loan trend"));
+    const html = buildPrintHtml(input("Table 1.1: Loan sizes\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nFigure 1.1: Loan trend", { layout: FULL }));
     expect(html).toContain('<h2 class="front-title">List of Tables</h2><ol class="caption-list"><li>Table 1.1: Loan sizes</li></ol>');
     expect(html).toContain('<h2 class="front-title">List of Figures</h2><ol class="caption-list"><li>Figure 1.1: Loan trend</li></ol>');
     expect(html).toContain('<p class="figure-caption">Figure 1.1: Loan trend</p>');
@@ -322,11 +328,11 @@ describe("buildPrintHtml", () => {
   });
 
   it("lays out the title page from the template's blocks, in order, with their styles", () => {
-    const html = buildPrintHtml(input(MARKDOWN));
+    const html = buildPrintHtml(input(MARKDOWN, { layout: FULL }));
     expect(html).toContain('<h1 class="tp-title" style="font-size:14pt">');
     expect(html.indexOf("<p>By</p>")).toBeLessThan(html.indexOf("Reg No:"));
     const layout = resolveLayout({
-      kind: "lit-review",
+      kind: "full-document",
       diffs: [{ formatting: { title_page: { blocks: [{ field: "institution", bold: false }, { field: "title", spacing_after_pt: 36 }, { field: "session_year" }, { field: "logo" }, { field: "custom_text" }] } } }],
     });
     const custom = buildPrintHtml(input(MARKDOWN, { layout }));
@@ -337,7 +343,7 @@ describe("buildPrintHtml", () => {
   });
 
   it("removes preliminary pages through the user's structure ops and keeps the contents in step", () => {
-    const layout = resolveLayout({ kind: "lit-review", diffs: [{ ops: [{ op: "remove", target_id: "dedication" }, { op: "remove", target_id: "acknowledgement" }] }] });
+    const layout = resolveLayout({ kind: "full-document", diffs: [{ ops: [{ op: "remove", target_id: "dedication" }, { op: "remove", target_id: "acknowledgement" }] }] });
     const html = buildPrintHtml(input(MARKDOWN, { layout }));
     expect(html).not.toContain(">Dedication</h2>");
     expect(html).not.toContain("<li class=\"toc-l1 toc-front\">Acknowledgements</li>");

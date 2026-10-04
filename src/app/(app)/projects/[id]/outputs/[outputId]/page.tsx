@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeftIcon, CheckIcon, DownloadIcon, FileTextIcon, AlertIcon, BookmarkIcon } from "@/components/icons";
+import { ArrowLeftIcon, CheckIcon, ClockIcon, DownloadIcon, FileTextIcon, AlertIcon, BookmarkIcon } from "@/components/icons";
 import { OutputDocument, ReferenceList } from "@/components/output-document";
-import { ExportButton } from "@/components/export-button";
+import { CitationExportButton } from "@/components/citation-export-button";
+import { DownloadMenu } from "@/components/export-button";
 import { FreeDocumentUpgrade } from "@/components/free-document-upgrade";
 import { CopyButton, FailureCard, OutputStream, StillWriting, type RetryRequest } from "@/components/output-stream";
 import { Badge } from "@/components/ui";
@@ -17,8 +18,13 @@ import { getPlanConfig } from "@/lib/billing/config";
 import { previewActions } from "@/lib/billing/gate";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { chapterVersions } from "@/lib/it-report/rewrite";
+import { IT_REPORT_LOCKED_CHAPTERS } from "@/lib/it-report/chapters";
+import { LockedChapters } from "@/components/locked-chapters";
 import { DOCUMENT_ACTIONS, type ActionId } from "@/lib/billing/defaults";
-import { exportState, freeDocumentPromptDue } from "@/lib/billing/locks";
+import { exportFormatState, freeDocumentPromptDue, versionHistoryState } from "@/lib/billing/locks";
+import { VersionHistory, type VersionRow } from "@/components/version-history";
+import { VERSIONS_COPY } from "@/lib/copy/versions";
+import { getVersion, listVersions, VERSION_LIMIT } from "@/lib/versions/history";
 import { isPaidPlan } from "@/lib/billing/logic";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
@@ -54,7 +60,7 @@ const ENDPOINT: Record<OutputKind, string> = {
   presentation: "presentation",
 };
 
-type Params = { params: Promise<{ id: string; outputId: string }> };
+type Params = { params: Promise<{ id: string; outputId: string }>; searchParams?: Promise<{ version?: string | string[] }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const [{ id, outputId }, user] = await Promise.all([params, getCurrentUser()]);
@@ -64,8 +70,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return { title: output ? OUTPUT_COPY.titles[outputKindOf(output.task)] : OUTPUT_COPY.metaTitle };
 }
 
-export default async function OutputPage({ params }: Params) {
+export default async function OutputPage({ params, searchParams }: Params) {
   const { id: projectId, outputId } = await params;
+  const versionParam = (await searchParams)?.version;
+  const viewingId = typeof versionParam === "string" ? versionParam : null;
   const user = await requireUser();
   await expireStaleGenerations(new Date(), { id: outputId, userId: user.id });
   const [output, plan, account] = await Promise.all([
@@ -78,8 +86,10 @@ export default async function OutputPage({ params }: Params) {
     getPlanConfig(user.plan),
     db.user.findUnique({ where: { id: user.id }, select: { freeUpgradePromptAt: true } }),
   ]);
-  const exportLock = exportState(plan, user.planStatus);
+  const exportLock = exportFormatState(plan, "pdf", user.planStatus);
+  const docxLock = exportFormatState(plan, "docx", user.planStatus);
   const exports = output && exportLock === "open" ? await listExports(user.id, output.id) : [];
+  const lapsedMessage = plan.canExport && user.planStatus === "lapsed" ? EXPORT_COPY.lapsed : undefined;
   if (!output) notFound();
   const paid = isPaidPlan(plan);
   const showFreePrompt = freeDocumentPromptDue({
@@ -105,12 +115,25 @@ export default async function OutputPage({ params }: Params) {
   const validation = output.validation as StoredValidation | null;
   const finished = (output.status === "complete" || output.status === "flagged") && output.content;
   const chaptered = CHAPTER_KINDS.has(kind);
+  const itPreview = output.coinAction === "it-report-preview";
   // A chaptered report lists only the sources it actually cites.
   const sourceRefs = chaptered ? refs.filter((r) => r.cited) : refs;
   const [versions, prices] =
     chaptered && finished
       ? await Promise.all([chapterVersions(user.id, output.id), previewActions(user.id, ["rewrite"])])
       : [[], null];
+  const historyLocked = versionHistoryState(plan) !== "open" || user.planStatus === "lapsed";
+  const [kept, viewing] =
+    chaptered && finished && !historyLocked && !itPreview
+      ? await Promise.all([listVersions(user.id, output.id), viewingId ? getVersion(user.id, output.id, viewingId) : null])
+      : [[], null];
+  const versionRows: VersionRow[] = kept.map((v) => ({
+    id: v.id,
+    reason: v.reason,
+    chapter: v.section?.startsWith("chapter-") ? `Chapter ${v.section.slice(8).split("-")[0]}` : null,
+    when: `${relativeDay(v.createdAt)}, ${v.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`,
+    words: v.words,
+  }));
   const when = `${relativeDay(output.createdAt)}, ${output.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
   // Same layout as the PDF: cached readings of the format guide and the user's format text, else the offline reading (never a model call here).
   const { layout } = await resolveProjectLayout({
@@ -127,14 +150,15 @@ export default async function OutputPage({ params }: Params) {
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-4 sm:px-6">
       <Link
         href={`/projects/${projectId}`}
-        className="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink"
+        title={output.project.title}
+        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-muted shadow-sm transition-all hover:border-line-strong hover:text-ink active:scale-[0.98]"
       >
         <ArrowLeftIcon className="size-4" />
-        <span className="truncate">{output.project.title}</span>
+        {OUTPUT_COPY.backToProject}
       </Link>
 
-      <header className="mt-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
+      <header className="mt-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-4 rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6">
+        <div className="min-w-0 flex-1">
           <h1 className="text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">
             {kind === "qa" && output.question ? output.question : OUTPUT_COPY.titles[kind]}
           </h1>
@@ -154,6 +178,7 @@ export default async function OutputPage({ params }: Params) {
               <Badge tone={output.status === "complete" ? "oa" : "paywall"}>{OUTPUT_COPY.status[output.status]}</Badge>
             )}
           </div>
+          {finished && <p className="mt-2 text-xs text-faint">{OUTPUT_COPY.disclosure}</p>}
           {output.instructions && (
             <p className="mt-2 max-w-2xl whitespace-pre-line break-words text-sm text-muted">
               <span className="font-semibold text-ink">{OUTPUT_COPY.yourInstructions}</span> {output.instructions}
@@ -173,14 +198,22 @@ export default async function OutputPage({ params }: Params) {
           <div className="flex flex-col items-end gap-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <CopyButton content={output.content!} references={refs} />
-              <ExportButton
+              {chaptered && prices && !itPreview && (
+                <a href="#document-text" className={buttonClass("secondary", "sm")}>
+                  {OUTPUT_COPY.rewriteChapter}
+                </a>
+              )}
+              <DownloadMenu
                 outputId={output.id}
                 projectId={projectId}
-                state={exportLock}
+                pdf={exportLock}
+                docx={docxLock}
                 projectStyle={style}
-                lockedMessage={plan.canExport && user.planStatus === "lapsed" ? EXPORT_COPY.lapsed : undefined}
+                lockedMessage={lapsedMessage}
+                docxUpgradeMessage={UPGRADE_COPY.friction.docx}
               />
             </div>
+            {lapsedMessage && <p className="max-w-56 text-right text-xs leading-relaxed text-muted">{lapsedMessage}</p>}
             <p className="text-right text-xs text-faint" title={EXPORT_COPY.layout.hint}>
               <span className="sr-only">{EXPORT_COPY.layout.label}: </span>
               {layoutSummary(layout.formatting)}
@@ -248,7 +281,8 @@ export default async function OutputPage({ params }: Params) {
                     <CitationStyleToggle projectId={projectId} style={style} />
                   </div>
                 )}
-                {!plan.canExport && (
+                {itPreview && <Badge tone="accent">{IT_REPORT_COPY.previewBadge}</Badge>}
+                {plan.exportWatermark && (
                   <span className="select-none rounded-full bg-sunken px-2 py-0.5 text-[0.6875rem] font-medium text-faint">
                     {UPGRADE_COPY.watermark}
                   </span>
@@ -274,13 +308,52 @@ export default async function OutputPage({ params }: Params) {
               <p className="border-t border-line px-5 py-3 text-xs text-faint sm:px-8">{OUTPUT_COPY.disclosure}</p>
             </section>
 
+            {chaptered && !itPreview && (
+              <VersionHistory
+                projectId={projectId}
+                outputId={output.id}
+                basePath={`/projects/${projectId}/outputs/${output.id}`}
+                versions={versionRows}
+                locked={historyLocked}
+                limit={VERSION_LIMIT}
+                viewing={viewing?.id ?? null}
+              />
+            )}
+            {viewing && (
+              <section id="version-view" aria-labelledby="version-view-title" className="rounded-2xl border border-dashed border-line bg-surface shadow-soft">
+                <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-8">
+                  <ClockIcon className="size-4 text-muted" />
+                  <h2 id="version-view-title" className="text-xs font-semibold uppercase tracking-wide text-muted">
+                    {VERSIONS_COPY.reasons[viewing.reason === "restore" ? "restore" : "rewrite"]} ·{" "}
+                    {`${relativeDay(viewing.createdAt)}, ${viewing.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`}
+                  </h2>
+                </div>
+                <article className="px-5 py-6 sm:px-8">
+                  <OutputDocument markdown={viewing.content} references={refs} layout={screen} />
+                </article>
+              </section>
+            )}
+
+            {itPreview && (
+              <LockedChapters
+                title={IT_REPORT_COPY.lockedTitle}
+                body={IT_REPORT_COPY.lockedBody}
+                chapters={IT_REPORT_LOCKED_CHAPTERS.filter((c) => c.number != null).map((c) => `Chapter ${c.number}: ${c.title}`)}
+              />
+            )}
+
             {sourceRefs.length > 0 && (
               <section aria-labelledby="sources" className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-8">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <BookmarkIcon className="size-4 text-oa" />
                   <h2 id="sources" className="text-xs font-semibold uppercase tracking-wide text-oa">
                     {OUTPUT_COPY.sourcesLabel}
                   </h2>
+                  {sourceRefs.some((r) => r.cited && r.basis !== "upload") && (
+                    <div className="ml-auto">
+                      <CitationExportButton projectId={projectId} outputId={output.id} state={exportFormatState(plan, "citations", user.planStatus)} />
+                    </div>
+                  )}
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-muted">
                   {chaptered ? IT_REPORT_COPY.sourcesNotice : OUTPUT_COPY.sourcesNotice}

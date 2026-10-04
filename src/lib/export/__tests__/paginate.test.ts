@@ -71,4 +71,31 @@ describe("paginate", () => {
     const items = (await (await pdf.getPage(2)).getTextContent()).items.map((it) => ("str" in it ? it.str : ""));
     expect(items).toContain("Oja credit study");
   });
+
+  it("draws a light diagonal watermark on every page, after the page numbers", async () => {
+    const text = "Prepared with Academic Research — Free plan";
+    const out = await paginate(await blank(1), await blank(2), { ...OPTIONS, watermark: text });
+    const pdf = await getDocumentProxy(new Uint8Array(out));
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const items = (await (await pdf.getPage(i)).getTextContent()).items.filter((it) => "str" in it && it.str.trim()) as { str: string; transform: number[] }[];
+      const mark = items.find((it) => it.str.includes("Free plan"));
+      expect(mark?.str).toBe(text);
+      const [a, b] = mark!.transform;
+      expect((Math.atan2(b, a) * 180) / Math.PI).toBeCloseTo((Math.atan2(A4[1], A4[0]) * 180) / Math.PI, 0);
+    }
+    const { stamps } = await read(out);
+    // The title page has no number, so its first text is the watermark; body pages still lead with their number.
+    expect(stamps.slice(1).map((s) => s.text)).toEqual(["1", "2"]);
+    const doc = await PDFDocument.load(out);
+    const page = doc.getPage(1);
+    const resources = page.node.Resources()!;
+    expect(resources.toString()).toContain("ExtGState");
+  });
+
+  it("adds no watermark by default", async () => {
+    const out = await paginate(null, await blank(1), { ...OPTIONS, titlePage: false });
+    const pdf = await getDocumentProxy(new Uint8Array(out));
+    const items = (await (await pdf.getPage(1)).getTextContent()).items.map((it) => ("str" in it ? it.str : ""));
+    expect(items.join(" ")).not.toContain("Free plan");
+  });
 });

@@ -52,8 +52,23 @@ describe("defaults", () => {
     expect(ACTION_COST_DEFAULTS["lit-review"]).toBe(60);
     expect(ACTION_COST_DEFAULTS["lit-review-short"]).toBe(35);
     expect(PLAN_DEFAULTS.student).toMatchObject({ priceKobo: 750_000, dailyCap: 80, monthlyPool: 500, topicLimit: 5 });
-    expect(PLAN_DEFAULTS.pro).toMatchObject({ priceKobo: 2_250_000, dailyCap: 250, monthlyPool: 1500, topicLimit: null });
-    expect(PLAN_DEFAULTS.free).toMatchObject({ freeWallet: 60, topicLimit: 1, canExport: false, uploadKinds: [] });
+    expect(PLAN_DEFAULTS.pro).toMatchObject({ priceKobo: 2_250_000, dailyCap: 250, monthlyPool: 2000, topicLimit: null, versionHistory: true });
+    expect(PLAN_DEFAULTS.free).toMatchObject({
+      freeWallet: 60,
+      weeklyTopUp: 15,
+      freeBalanceCap: 100,
+      topicLimit: 2,
+      uploadKinds: ["pdf"],
+      pdfPerMonth: 1,
+      maxFileBytes: 5 * 1024 * 1024,
+      exportFormats: ["pdf"],
+      exportWatermark: true,
+      documentPreview: true,
+    });
+    expect(PLAN_DEFAULTS.free.documentKinds).not.toContain("presentation");
+    expect(PLAN_DEFAULTS.free.documentKinds).not.toContain("full-higher-degree");
+    expect(PLAN_DEFAULTS.student).toMatchObject({ semesterPriceKobo: 3_600_000, exportFormats: ["pdf", "docx"] });
+    expect(PLAN_DEFAULTS.pro).toMatchObject({ semesterPriceKobo: 10_800_000, exportFormats: ["pdf", "docx", "citations"] });
   });
 
   it("gives every paid plan both a daily cap and a monthly pool", () => {

@@ -63,6 +63,13 @@ describe("buildCover", () => {
     expect([cover.documentType, cover.question]).toEqual(["Answer", "What limits access to credit?"]);
   });
 
+  it("prints the month and year of submission from the details, the current month otherwise", () => {
+    const brief = normaliseBrief({ end_date: "June 2027" });
+    expect(buildCover({ brief, project, kind: "full-document", now: NOW })).toMatchObject({ monthYear: "June 2027", session: "2026/2027", date: "3 October 2026" });
+    expect(buildCover({ brief: null, project, kind: "full-document", now: NOW }).monthYear).toBe("October 2026");
+    expect(buildCover({ brief, project, kind: "it-report", now: NOW }).monthYear).toBe("October 2026");
+  });
+
   it("formats the date in British form on Nigerian time", () => {
     expect(coverDate(new Date("2026-12-31T23:30:00Z"))).toBe("1 January 2027");
   });

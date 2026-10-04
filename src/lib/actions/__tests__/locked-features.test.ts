@@ -40,10 +40,12 @@ describe("locked feature actions", () => {
     await expect(exportPdfAction("g1")).resolves.toEqual({ ok: false, reason: "NEED_UPGRADE", message: "Renew to continue." });
   });
 
-  it("rejects uploads on Free with NEED_UPGRADE", async () => {
+  it("rejects uploads with NEED_UPGRADE when the plan has no upload kinds", async () => {
     mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "free", planStatus: "active" });
-    mocks.getPlanConfig.mockResolvedValue(PLAN_DEFAULTS.free);
+    mocks.getPlanConfig.mockResolvedValue({ ...PLAN_DEFAULTS.free, uploadKinds: [] });
     await expect(startUploadAction("p1")).resolves.toMatchObject({ ok: false, reason: "NEED_UPGRADE" });
+    mocks.getPlanConfig.mockResolvedValue(PLAN_DEFAULTS.free);
+    await expect(startUploadAction("p1")).resolves.toMatchObject({ comingSoon: true });
     expect(mocks.project.findFirst).toHaveBeenCalledWith({ where: { id: "p1", userId: "u1" }, select: { id: true } });
   });
 

@@ -1,16 +1,22 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ExportButton } from "@/components/export-button";
+import { DownloadMenu } from "@/components/export-button";
 import { FullDocumentProgress, type ProgressView } from "@/components/full-document-progress";
-import { ArrowLeftIcon, BookmarkIcon, FileTextIcon } from "@/components/icons";
+import { ArrowLeftIcon, BookmarkIcon, ClockIcon, FileTextIcon } from "@/components/icons";
 import { OutputDocument, ReferenceList } from "@/components/output-document";
 import { RecentExports } from "@/components/recent-exports";
 import { ReportChapters } from "@/components/report-chapters";
 import { Badge } from "@/components/ui";
 import { getPlanConfig } from "@/lib/billing/config";
 import { previewActions } from "@/lib/billing/gate";
-import { exportState } from "@/lib/billing/locks";
+import { exportFormatState, versionHistoryState } from "@/lib/billing/locks";
+import { CitationExportButton } from "@/components/citation-export-button";
+import { VersionHistory, type VersionRow } from "@/components/version-history";
+import { VERSIONS_COPY } from "@/lib/copy/versions";
+import { relativeDay } from "@/lib/format";
+import { getVersion, listVersions, VERSION_LIMIT } from "@/lib/versions/history";
+import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { EXPORT_COPY } from "@/lib/copy/export";
 import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
@@ -37,10 +43,12 @@ const PRO_CHAPTER_KINDS: UploadKind[] = ["xlsx", "csv", "image"];
 
 export const metadata: Metadata = { title: P.metaTitle };
 
-type Params = { params: Promise<{ id: string; docId: string }> };
+type Params = { params: Promise<{ id: string; docId: string }>; searchParams?: Promise<{ version?: string | string[] }> };
 
-export default async function FullDocumentPage({ params }: Params) {
+export default async function FullDocumentPage({ params, searchParams }: Params) {
   const { id: projectId, docId } = await params;
+  const versionParam = (await searchParams)?.version;
+  const viewingId = typeof versionParam === "string" ? versionParam : null;
   const user = await requireUser();
   const [view, plan] = await Promise.all([getDocumentView(user.id, docId), getPlanConfig(user.plan)]);
   if (!view || view.projectId !== projectId) notFound();
@@ -68,6 +76,8 @@ export default async function FullDocumentPage({ params }: Params) {
     higherDegree: view.higherDegree,
     coinsCharged: view.coinsCharged,
     price: view.price,
+    preview: view.preview,
+    remainingPrice: view.remainingPrice,
     outputId: view.outputId,
     segments: view.segments.map((s) => ({
       ...s,
@@ -85,7 +95,8 @@ export default async function FullDocumentPage({ params }: Params) {
   const entries = storedRefs?.entries ?? [];
   const refs = output ? (style === "harvard" ? entries : styleReferences(entries, await loadReferencePapers(entries), style)) : [];
   const cited = refs.filter((r) => r.cited);
-  const exportLock = exportState(plan, user.planStatus);
+  const exportLock = exportFormatState(plan, "pdf", user.planStatus);
+  const lapsedMessage = plan.canExport && user.planStatus === "lapsed" ? EXPORT_COPY.lapsed : undefined;
   const [versions, prices, exports, { layout }] = output
     ? await Promise.all([
         chapterVersions(user.id, output.id),
@@ -95,30 +106,53 @@ export default async function FullDocumentPage({ params }: Params) {
       ])
     : [[], null, [], { layout: null }];
   const front = frontContentOf(doc.segments);
+  const historyLocked = versionHistoryState(plan) !== "open" || user.planStatus === "lapsed";
+  const showHistory = Boolean(output?.content && chaptered && view.status !== "preview");
+  const [kept, viewing] =
+    output && showHistory && !historyLocked
+      ? await Promise.all([listVersions(user.id, output.id), viewingId ? getVersion(user.id, output.id, viewingId) : null])
+      : [[], null];
+  const stamp = (d: Date) => `${relativeDay(d)}, ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  const versionRows: VersionRow[] = kept.map((v) => ({
+    id: v.id,
+    reason: v.reason,
+    chapter: v.section?.startsWith("chapter-") ? `Chapter ${v.section.slice(8).split("-")[0]}` : null,
+    when: stamp(v.createdAt),
+    words: v.words,
+  }));
   const screen = layout ? screenLayout(layout) : undefined;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-4 sm:px-6">
-      <Link href={`/projects/${projectId}`} className="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">
+      <Link
+        href={`/projects/${projectId}`}
+        title={view.projectTitle}
+        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-muted shadow-sm transition-all hover:border-line-strong hover:text-ink active:scale-[0.98]"
+      >
         <ArrowLeftIcon className="size-4" />
-        <span className="truncate">{view.projectTitle}</span>
+        {OUTPUT_COPY.backToProject}
       </Link>
 
-      <header className="mt-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
+      <header className="mt-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-4 rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">{FULL_DOCUMENT_COPY.listTitle(documentNounFor(view.action))}</h1>
             {view.higherDegree && <Badge tone="accent">{FULL_DOCUMENT_COPY.higherDegree}</Badge>}
           </div>
         </div>
         {output?.content && (
-          <ExportButton
-            outputId={output.id}
-            projectId={projectId}
-            state={exportLock}
-            projectStyle={style}
-            lockedMessage={plan.canExport && user.planStatus === "lapsed" ? EXPORT_COPY.lapsed : undefined}
-          />
+          <div className="flex flex-col items-end gap-1.5">
+            <DownloadMenu
+              outputId={output.id}
+              projectId={projectId}
+              pdf={exportLock}
+              docx={exportFormatState(plan, "docx", user.planStatus)}
+              projectStyle={style}
+              lockedMessage={lapsedMessage}
+              docxUpgradeMessage={UPGRADE_COPY.friction.docx}
+            />
+            {lapsedMessage && <p className="max-w-56 text-right text-xs leading-relaxed text-muted">{lapsedMessage}</p>}
+          </div>
         )}
       </header>
       {output?.content && exports.length > 0 && (
@@ -128,7 +162,12 @@ export default async function FullDocumentPage({ params }: Params) {
       )}
 
       <div className="mt-6">
-        <FullDocumentProgress initial={initial} uploadKinds={uploadKinds} labels={labels} />
+        <FullDocumentProgress
+          initial={initial}
+          uploadKinds={uploadKinds}
+          labels={labels}
+          canContinue={!plan.documentPreview && plan.documentKinds.includes(view.higherDegree ? "full-higher-degree" : "full-document")}
+        />
       </div>
 
       {output?.content && prices && (
@@ -154,6 +193,7 @@ export default async function FullDocumentPage({ params }: Params) {
                   plan={plan.id}
                   layout={screen}
                   lockedChapters={storedRefs?.ownChapters ?? []}
+                  rewrites={view.status !== "preview"}
                 />
               ) : (
                 <OutputDocument markdown={output.content} references={refs} layout={screen} />
@@ -162,13 +202,43 @@ export default async function FullDocumentPage({ params }: Params) {
             <p className="border-t border-line px-5 py-3 text-xs text-faint sm:px-8">{OUTPUT_COPY.disclosure}</p>
           </section>
 
+          {showHistory && (
+            <VersionHistory
+              projectId={projectId}
+              outputId={output.id}
+              basePath={`/projects/${projectId}/documents/${docId}`}
+              versions={versionRows}
+              locked={historyLocked}
+              limit={VERSION_LIMIT}
+              viewing={viewing?.id ?? null}
+            />
+          )}
+          {viewing && (
+            <section id="version-view" aria-labelledby="version-view-title" className="rounded-2xl border border-dashed border-line bg-surface shadow-soft">
+              <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-8">
+                <ClockIcon className="size-4 text-muted" />
+                <h2 id="version-view-title" className="text-xs font-semibold uppercase tracking-wide text-muted">
+                  {VERSIONS_COPY.reasons[viewing.reason === "restore" ? "restore" : "rewrite"]} · {stamp(viewing.createdAt)}
+                </h2>
+              </div>
+              <article className="px-5 py-6 sm:px-8">
+                <OutputDocument markdown={viewing.content} references={refs} layout={screen} />
+              </article>
+            </section>
+          )}
+
           {cited.length > 0 && (
             <section aria-labelledby="sources" className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-8">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <BookmarkIcon className="size-4 text-oa" />
                 <h2 id="sources" className="text-xs font-semibold uppercase tracking-wide text-oa">
                   {OUTPUT_COPY.sourcesLabel}
                 </h2>
+                {cited.some((r) => r.basis !== "upload") && (
+                  <div className="ml-auto">
+                    <CitationExportButton projectId={projectId} outputId={output.id} state={exportFormatState(plan, "citations", user.planStatus)} />
+                  </div>
+                )}
               </div>
               <p className="mt-1 text-xs leading-relaxed text-muted">{IT_REPORT_COPY.sourcesNotice}</p>
               <h3 className="mt-5 text-lg font-bold tracking-tight text-ink">{OUTPUT_COPY.referencesHeading}</h3>

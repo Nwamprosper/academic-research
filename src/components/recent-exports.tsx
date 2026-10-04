@@ -9,7 +9,7 @@ function size(bytes: number): string {
 const when = (date: Date) =>
   date.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" });
 
-/** Stored PDF exports of an output (newest first), each downloadable until it expires after 7 days. */
+/** Stored PDF and Word exports of an output (newest first), each downloadable until it expires after 7 days. */
 export function RecentExports({ exports }: { exports: ExportListItem[] }) {
   if (!exports.length) return null;
   return (
@@ -24,6 +24,7 @@ export function RecentExports({ exports }: { exports: ExportListItem[] }) {
         {exports.map((item) => (
           <li key={item.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 text-sm">
             <span className="min-w-0 text-ink">
+              <span className="font-medium">{EXPORT_COPY.formats[item.format].label}</span> <span className="text-faint">·</span>{" "}
               {EXPORT_COPY.styles[item.citationStyle]} <span className="text-faint">·</span> {when(item.createdAt)}{" "}
               <span className="text-faint">·</span> <span className="text-muted">{size(item.bytes)}</span>
               <span className="block text-xs text-faint">{EXPORT_COPY.expiresOn(when(item.expiresAt))}</span>

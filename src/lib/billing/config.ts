@@ -16,11 +16,15 @@ function toLimits(row: PlanConfig): PlanLimits {
   return {
     id: row.id,
     priceKobo: row.priceKobo,
+    semesterPriceKobo: row.semesterPriceKobo,
     dailyCap: row.dailyCap,
     monthlyPool: row.monthlyPool,
     freeWallet: row.freeWallet,
+    weeklyTopUp: row.weeklyTopUp,
+    freeBalanceCap: row.freeBalanceCap,
     topicLimit: row.topicLimit,
     documentKinds: row.documentKinds,
+    documentPreview: row.documentPreview,
     uploadKinds: row.uploadKinds,
     pdfPerMonth: row.pdfPerMonth,
     imagesPerMonth: row.imagesPerMonth,
@@ -30,6 +34,9 @@ function toLimits(row: PlanConfig): PlanLimits {
     maxPdfPages: row.maxPdfPages,
     storageQuotaBytes: row.storageQuotaBytes,
     canExport: row.canExport,
+    exportFormats: row.exportFormats ?? [],
+    exportWatermark: row.exportWatermark,
+    versionHistory: row.versionHistory,
     freeDocumentShort: row.freeDocumentShort,
   };
 }
@@ -67,6 +74,14 @@ async function current(): Promise<Snapshot> {
   });
   snapshot = await loading;
   return snapshot;
+}
+
+/** All action costs (configured values over the defaults), e.g. for the plans page coin explainer. */
+export async function getActionCosts(): Promise<Record<ActionId, number>> {
+  const { costs } = await current();
+  return Object.fromEntries(
+    (Object.keys(ACTION_COST_DEFAULTS) as ActionId[]).map((action) => [action, costs.get(action) ?? ACTION_COST_DEFAULTS[action]]),
+  ) as Record<ActionId, number>;
 }
 
 /** Unknown plan names fall back to Free. */

@@ -6,6 +6,8 @@ export const WORK_TYPE_COPY = {
   projectLabel: "Work type",
   saved: "Work type updated.",
   saveFailed: "The work type could not be changed. Please try again.",
+  /** Option text of a work type the plan does not include. */
+  lockedOption: (label: string) => `${label} (upgrade)`,
   labels: {
     general: "General research",
     "undergraduate-project": "Undergraduate project (BSc / HND)",

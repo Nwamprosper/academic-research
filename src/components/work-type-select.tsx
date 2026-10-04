@@ -2,20 +2,23 @@
 
 import { useState, useTransition } from "react";
 import { setWorkTypeAction } from "@/lib/actions/work-type";
+import { workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { WORK_TYPE_COPY } from "@/lib/copy/work-types";
 import { isGuidedWorkType, RESEARCH_WORK_TYPES, type WorkType } from "@/lib/work-types";
 import { ChevronDownIcon } from "./icons";
 import { Loader } from "./loader";
 import { cx } from "./ui";
+import { useUpgradePrompt } from "./upgrade-prompt";
 
 /**
  * Compact "Work type" on the project page. Research projects can switch between the research types;
  * IT reports and presentations show their type only (they have their own guided page).
  */
-export function WorkTypeSelect({ projectId, value }: { projectId: string; value: WorkType }) {
+export function WorkTypeSelect({ projectId, value, lockedTypes = [] }: { projectId: string; value: WorkType; lockedTypes?: WorkType[] }) {
   const [current, setCurrent] = useState(value);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const { openUpgrade } = useUpgradePrompt();
 
   if (isGuidedWorkType(value)) {
     return (
@@ -27,6 +30,10 @@ export function WorkTypeSelect({ projectId, value }: { projectId: string; value:
   }
 
   function change(next: WorkType) {
+    if (lockedTypes.includes(next)) {
+      openUpgrade({ reason: "NEED_UPGRADE", message: workTypeUpgradeMessage(next) });
+      return;
+    }
     const previous = current;
     setCurrent(next);
     setError(null);
@@ -59,7 +66,7 @@ export function WorkTypeSelect({ projectId, value }: { projectId: string; value:
         >
           {RESEARCH_WORK_TYPES.map((type) => (
             <option key={type} value={type}>
-              {WORK_TYPE_COPY.labels[type]}
+              {lockedTypes.includes(type) && type !== current ? WORK_TYPE_COPY.lockedOption(WORK_TYPE_COPY.labels[type]) : WORK_TYPE_COPY.labels[type]}
             </option>
           ))}
         </select>

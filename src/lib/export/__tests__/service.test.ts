@@ -4,6 +4,7 @@ import { EXPORT_COPY } from "@/lib/copy/export";
 const mocks = vi.hoisted(() => {
   const db = {
     generation: { findFirst: vi.fn() },
+    user: { findUnique: vi.fn() },
     export: { count: vi.fn(), create: vi.fn() },
     paper: { findMany: vi.fn() },
     projectFile: { findFirst: vi.fn(), updateMany: vi.fn() },
@@ -22,6 +23,10 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/lib/db", () => ({ db: mocks.db }));
 vi.mock("@/lib/billing/gate", () => ({ canExport: mocks.canExport, chargeAction: mocks.chargeAction }));
+vi.mock("@/lib/billing/config", async () => {
+  const { PLAN_DEFAULTS } = await import("@/lib/billing/defaults");
+  return { getPlanConfig: async (plan: string) => PLAN_DEFAULTS[plan as keyof typeof PLAN_DEFAULTS] };
+});
 vi.mock("@/lib/uploads/blob", () => ({ blobConfigured: () => mocks.blobConfigured.value, writeBlob: mocks.writeBlob }));
 vi.mock("../assets", () => ({ printAssets: async () => ({ fontCss: "", sansCss: "", mathCss: "" }) }));
 vi.mock("../pdf", async () => {
@@ -65,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.blobConfigured.value = false;
   mocks.db.generation.findFirst.mockResolvedValue(output());
+  mocks.db.user.findUnique.mockResolvedValue({ plan: "student" });
   mocks.db.export.count.mockResolvedValue(0);
   mocks.db.export.create.mockResolvedValue({ id: "e1" });
   mocks.db.paper.findMany.mockResolvedValue([{ id: "p1", authors: [{ name: "Jane Smith" }], year: 2021, title: "T", venue: null, doi: null, landingUrl: null }]);
@@ -128,7 +134,7 @@ describe("createExport gating", () => {
 describe("createExport output", () => {
   it("streams the PDF directly without a Blob store and records a streamed row", async () => {
     const result = await createExport("u1", args({ style: "harvard" }), NOW);
-    expect(result).toEqual({ stored: false, exportId: "e1", pdf: PDF, filename: "Microfinance-Literature-review.pdf" });
+    expect(result).toEqual({ stored: false, exportId: "e1", file: PDF, contentType: "application/pdf", filename: "Microfinance-Literature-review.pdf" });
     expect(mocks.db.export.create.mock.calls[0][0].data).toMatchObject({
       userId: "u1",
       projectId: "pr1",
@@ -245,10 +251,51 @@ describe("createExport output", () => {
     expect(mocks.renderPdf.mock.calls[0][2]).toMatchObject({ size: "Letter" });
   });
 
+  it("marks Free plan PDFs with the watermark and leaves paid plans unmarked", async () => {
+    await createExport("u1", args(), NOW);
+    expect(mocks.renderPdf.mock.calls[0][2].paginate.watermark).toBeUndefined();
+    mocks.db.user.findUnique.mockResolvedValue({ plan: "pro" });
+    await createExport("u1", args(), NOW);
+    expect(mocks.renderPdf.mock.calls[1][2].paginate.watermark).toBeUndefined();
+    mocks.db.user.findUnique.mockResolvedValue({ plan: "free" });
+    await createExport("u1", args(), NOW);
+    expect(mocks.renderPdf.mock.calls[2][2].paginate.watermark).toBe(EXPORT_COPY.watermark);
+    expect(EXPORT_COPY.watermark).toBe("Prepared with Academic Research — Free plan");
+  });
+
   it("falls back to a direct download when storing fails", async () => {
     mocks.blobConfigured.value = true;
     mocks.writeBlob.mockRejectedValue(new Error("network"));
-    await expect(createExport("u1", args(), NOW)).resolves.toMatchObject({ stored: false, pdf: PDF });
+    await expect(createExport("u1", args(), NOW)).resolves.toMatchObject({ stored: false, file: PDF });
+  });
+
+  it("exports Word on request: no browser, a .docx stored for 7 days, charged as export-docx", async () => {
+    mocks.blobConfigured.value = true;
+    mocks.writeBlob.mockResolvedValue(undefined);
+    await expect(createExport("u1", args({ format: "docx" }), NOW)).resolves.toEqual({ stored: true, exportId: "e1" });
+    expect(mocks.canExport).toHaveBeenCalledWith("u1", "export-docx");
+    expect(mocks.renderPdf).not.toHaveBeenCalled();
+    const [path, bytes, type] = mocks.writeBlob.mock.calls[0];
+    expect(path).toBe(`exports/u1/pr1/g1-${NOW.getTime()}.docx`);
+    expect(type).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    expect(Buffer.from((bytes as Uint8Array).slice(0, 2)).toString()).toBe("PK");
+    expect(mocks.db.export.create.mock.calls[0][0].data).toMatchObject({ format: "docx", status: "ready", expiresAt: new Date(NOW.getTime() + EXPORT_TTL_MS) });
+    expect(mocks.chargeAction).toHaveBeenCalledWith("u1", "export-docx", { note: "export:e1" });
+  });
+
+  it("streams Word with its own name and type without a Blob store", async () => {
+    const result = await createExport("u1", args({ format: "docx" }), NOW);
+    expect(result).toMatchObject({ stored: false, filename: "Microfinance-Literature-review.docx", contentType: expect.stringContaining("wordprocessingml") });
+  });
+
+  it("refuses Word when the plan does not include it, and unknown formats", async () => {
+    mocks.canExport.mockImplementation(async (_u: string, action: string) =>
+      action === "export-docx" ? { ok: false, reason: "NEED_UPGRADE", message: "Upgrade.", cost: 0 } : { ok: true, cost: 0 },
+    );
+    const error = await rejection(createExport("u1", args({ format: "docx" }), NOW));
+    expect([error.status, error.reason]).toEqual([402, "NEED_UPGRADE"]);
+    await expect(createExport("u1", args({ format: "pdf" }), NOW)).resolves.toMatchObject({ exportId: "e1" });
+    expect((await rejection(createExport("u1", args({ format: "rtf" }), NOW))).message).toBe(E.badFormat);
   });
 
   it("builds ASCII-safe download names", () => {

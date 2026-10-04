@@ -21,6 +21,8 @@ const STATUS_DOT: Record<string, string> = {
   failed: "bg-danger",
 };
 
+const DONE = new Set(["complete", "flagged", "failed"]);
+
 export function OutputList({ projectId, outputs }: { projectId: string; outputs: OutputItem[] }) {
   if (outputs.length === 0) {
     return <p className="px-3 py-4 text-center text-xs leading-relaxed text-muted">{OUTPUT_COPY.listEmpty}</p>;
@@ -47,6 +49,9 @@ export function OutputList({ projectId, outputs }: { projectId: string; outputs:
                   {output.meta} · {output.statusLabel ?? OUTPUT_COPY.status[output.status] ?? output.status}
                 </span>
               </span>
+            </span>
+            <span className="shrink-0 self-center rounded-full bg-accent-soft px-2.5 py-1 text-[0.6875rem] font-semibold text-accent transition-colors group-hover:bg-accent group-hover:text-white">
+              {DONE.has(output.status) ? OUTPUT_COPY.open : OUTPUT_COPY.resume}
             </span>
           </Link>
         </li>

@@ -107,8 +107,10 @@ import { GateError } from "../errors";
 import {
   canStartFullDocument,
   chargeSegment,
+  defaultPreviewPricer,
   FullDocumentBillingError,
   fullDocumentActionFor,
+  reholdFullDocument,
   releaseFullDocument,
   reserveFullDocument,
   segmentChargeNote,
@@ -187,10 +189,16 @@ describe("fullDocumentActionFor", () => {
 });
 
 describe("canStartFullDocument", () => {
-  it("refuses Free, and higher degrees on Student", async () => {
+  it("offers Free a preview priced at the preliminary pages and Chapter One, and refuses higher degrees on Free and Student", async () => {
     setUser("free");
-    expect(await canStartFullDocument("u1", "undergraduate-project")).toMatchObject({ ok: false, reason: "NEED_UPGRADE", price: 180 });
+    const preview = await canStartFullDocument("u1", "undergraduate-project");
+    expect(preview).toMatchObject({ ok: true, preview: true, fullPrice: 180 });
+    expect(preview.price).toBeGreaterThan(10);
+    expect(preview.price).toBeLessThanOrEqual(60);
+    expect(await canStartFullDocument("u1", "undergraduate-project", { previewOf: () => 61 })).toMatchObject({ ok: false, reason: "OUT_OF_COINS", price: 61 });
+    expect(await canStartFullDocument("u1", "masters-dissertation")).toMatchObject({ ok: false, reason: "NEED_UPGRADE" });
     setUser("student");
+    expect(await canStartFullDocument("u1", "undergraduate-project")).toMatchObject({ ok: true, preview: false, price: 180, fullPrice: 180 });
     expect(await canStartFullDocument("u1", "masters-dissertation")).toMatchObject({ ok: false, reason: "NEED_UPGRADE", action: "full-dissertation" });
     expect(await canStartFullDocument("u1", "phd-thesis")).toMatchObject({ ok: false, reason: "NEED_UPGRADE" });
   });
@@ -353,6 +361,43 @@ describe("releaseFullDocument", () => {
   });
 });
 
+describe("Free-plan previews", () => {
+  it("holds only the preview share on Free and the whole price on paid plans", async () => {
+    setUser("free");
+    const doc = addDoc();
+    expect(await reserveFullDocument("u1", doc.id as string, "full-project", { previewOf: () => 46 })).toMatchObject({ price: 46, preview: true });
+    expect(doc.coinsReserved).toBe(46);
+    setUser("student");
+    const paid = addDoc();
+    expect(await reserveFullDocument("u1", paid.id as string, "full-project", { previewOf: () => 46 })).toMatchObject({ price: 180, preview: false });
+  });
+
+  it("continues a preview only once the plan has full documents, holding what is still owed", async () => {
+    setUser("free");
+    const doc = addDoc({ status: "preview", coinsReserved: 46, coinsCharged: 46 });
+    await expect(reholdFullDocument("u1", doc.id as string, 180, { from: "preview" })).rejects.toMatchObject({ reason: "NEED_UPGRADE" });
+    expect(doc.status).toBe("preview");
+
+    setUser("student", { monthBalance: 100 });
+    await expect(reholdFullDocument("u1", doc.id as string, 180, { from: "preview" })).rejects.toMatchObject({ reason: "POOL_EMPTY" });
+
+    setUser("student");
+    let held = false;
+    expect(await reholdFullDocument("u1", doc.id as string, 180, { from: "preview", onHeld: async () => void (held = true) })).toMatchObject({ price: 134 });
+    expect(held).toBe(true);
+    expect(doc).toMatchObject({ status: "running", coinsReserved: 180, coinsCharged: 46 });
+    // A finished or running document is not a preview.
+    await expect(reholdFullDocument("u1", doc.id as string, 180, { from: "preview" })).rejects.toMatchObject({ code: "FINISHED" });
+  });
+
+  it("prices the default preview from the work type's template, about a quarter of a project", async () => {
+    const price = defaultPreviewPricer("full-project", "undergraduate-project")(180);
+    expect(price).toBeGreaterThanOrEqual(30);
+    expect(price).toBeLessThanOrEqual(60);
+    expect(defaultPreviewPricer("full-paper", "seminar-paper")(70)).toBeLessThan(70);
+  });
+});
+
 describe("pool-only rules", () => {
   const student = PLAN_DEFAULTS.student as PlanLimits;
   const wallet: WalletState = {
@@ -366,6 +411,7 @@ describe("pool-only rules", () => {
     lastDailyRefillAt: null,
     monthResetAt: null,
     freeGranted: false,
+    lastWeeklyTopUpAt: null,
   };
   const verified = { emailVerified: true, planStatus: "active", freeDocumentType: null };
 

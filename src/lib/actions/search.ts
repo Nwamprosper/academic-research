@@ -9,6 +9,7 @@ import { searchAcademicSources, upsertPapers } from "@/lib/academic/search";
 import { AcademicSearchError } from "@/lib/academic/types";
 import { getPlanConfig } from "@/lib/billing/config";
 import { canCreateTopic } from "@/lib/billing/gate";
+import { lockedWorkTypes, workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { PLANS_HREF } from "@/lib/billing/links";
 import { SEARCH_COPY } from "@/lib/copy";
 import { COINS_COPY } from "@/lib/copy/coins";
@@ -124,6 +125,7 @@ async function startGuidedProject(userId: string, plan: string, workType: "it-re
 export async function startResearchAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const user = await requireUser();
   const workType = normaliseWorkType(String(formData.get("workType") ?? ""));
+  if (lockedWorkTypes(await getPlanConfig(user.plan)).includes(workType)) return { error: workTypeUpgradeMessage(workType), upgradeHref: PLANS_HREF };
   if (homeRouteFor(workType) === "guided") {
     return startGuidedProject(user.id, user.plan, workType as "it-report" | "presentation", formData.get("query"));
   }

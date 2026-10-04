@@ -95,7 +95,8 @@ export function UpgradePrompt({
                 <span className="text-xs text-muted">{UPGRADE_COPY.perMonth}</span>
               </p>
               <p className="mt-0.5 text-[0.6875rem] text-faint">{UPGRADE_COPY.vat}</p>
-              <ul className="mt-3 flex-1 space-y-1.5 text-[0.8125rem]">
+              {plan.lead && <p className="mt-3 text-xs font-semibold text-ink">{plan.lead}</p>}
+              <ul className={`${plan.lead ? "mt-1.5" : "mt-3"} flex-1 space-y-1.5 text-[0.8125rem]`}>
                 {plan.features.map((feature) => (
                   <li key={feature} className="flex items-start gap-2 text-ink">
                     <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-oa" strokeWidth={2.2} />

@@ -9,20 +9,13 @@ import { SINCE_VISIT_MAX_DAYS } from "@/lib/dashboard/since-visit";
 import { shortDate } from "@/lib/format";
 import { ArrowRightIcon } from "../icons";
 import { CardMessage } from "./dashboard-card";
-import { EmergingCarousel } from "./emerging-carousel";
+import { DiscoverPanel } from "./discover-panel";
 import { TopicSearchButton } from "./topic-search-button";
-import { TrendingPanel } from "./trending-panel";
 
-export async function TrendingBody({ data }: { data: Promise<TrendingGroup[]> }) {
-  const groups = await data;
-  if (groups.length === 0) return <CardMessage>{DASHBOARD_COPY.trending.empty}</CardMessage>;
-  return <TrendingPanel groups={groups} />;
-}
-
-export async function EmergingBody({ data }: { data: Promise<DashboardPaper[]> }) {
-  const papers = await data;
-  if (papers.length === 0) return <CardMessage>{DASHBOARD_COPY.emerging.empty}</CardMessage>;
-  return <EmergingCarousel papers={papers} />;
+/** Discover card: each source can fail on its own without hiding the other tab. */
+export async function DiscoverBody({ headingId, emerging, trending }: { headingId: string; emerging: Promise<DashboardPaper[]>; trending: Promise<TrendingGroup[]> }) {
+  const [papers, groups] = await Promise.all([emerging.catch(() => []), trending.catch(() => [])]);
+  return <DiscoverPanel headingId={headingId} papers={papers} groups={groups} />;
 }
 
 const POPULAR_COPY = DASHBOARD_COPY.popular;
@@ -74,7 +67,19 @@ export async function PopularBody({ data }: { data: Promise<PopularResult | null
 }
 
 const SINCE_COPY = DASHBOARD_COPY.sinceVisit;
-const MAX_PAPERS_SHOWN = 4;
+const SINCE_CARD = DASHBOARD_COPY.sinceVisitCard;
+const MAX_PAPERS_SHOWN = 2;
+
+/** The card header's count link ("3 new papers"); nothing until there are new papers. */
+export async function SinceVisitCount({ data }: { data: Promise<SinceVisitResult> }) {
+  const result = await data;
+  if (result.state !== "ready" || result.total === 0) return null;
+  return (
+    <Link href={`/projects/${result.groups[0].projectId}`} className="shrink-0 pt-0.5 text-sm font-semibold text-accent-ink underline-offset-2 hover:underline">
+      {SINCE_CARD.count(result.total)}
+    </Link>
+  );
+}
 
 export async function SinceVisitBody({ data }: { data: Promise<SinceVisitResult> }) {
   const result = await data;
@@ -90,52 +95,38 @@ export async function SinceVisitBody({ data }: { data: Promise<SinceVisitResult>
 
   return (
     <div className="dash-fade flex flex-1 flex-col">
-      <div className="flex items-end gap-3">
-        <p className="dash-tone-text text-4xl font-bold leading-none tracking-tight tabular-nums">
-          {result.total.toLocaleString("en-GB")}
-        </p>
-        <div className="min-w-0 pb-0.5">
-          <p className="text-sm font-semibold text-ink">{SINCE_COPY.totalLabel(result.total)}</p>
-          <p className="text-xs text-muted">
-            {result.capped ? SINCE_COPY.sinceCapped(SINCE_VISIT_MAX_DAYS) : SINCE_COPY.since(shortDate(result.since))}
-          </p>
-        </div>
-      </div>
-
-      <Link
-        href={`/projects/${lead.projectId}`}
-        className="group mt-4 flex items-center gap-2 rounded-lg bg-sunken/60 px-3 py-2 text-sm text-ink transition-colors hover:bg-sunken"
-      >
-        <span className="min-w-0 flex-1 truncate">{SINCE_COPY.headline(lead.count, lead.topic)}</span>
-        <ArrowRightIcon className="size-3.5 shrink-0 text-faint transition-transform group-hover:translate-x-0.5" />
-        <span className="sr-only">{SINCE_COPY.openProject(lead.topic)}</span>
-      </Link>
-
-      <ul className="mt-3 space-y-3">
+      <p className="text-xs text-muted">{result.capped ? SINCE_COPY.sinceCapped(SINCE_VISIT_MAX_DAYS) : SINCE_COPY.since(shortDate(result.since))}</p>
+      <ul className="mt-2 divide-y divide-line">
         {shown.map(({ paper, group }) => (
-          <li key={`${group.projectId}-${paper.id}`} className="min-w-0">
+          <li key={`${group.projectId}-${paper.id}`} className="min-w-0 py-3">
             <a
               href={paper.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="line-clamp-2 text-sm font-medium leading-snug text-ink underline-offset-2 hover:underline"
+              className="line-clamp-2 text-sm font-semibold leading-snug text-ink underline-offset-2 hover:underline"
             >
               {paper.title}
               <span className="sr-only"> ({SINCE_COPY.openPaper})</span>
             </a>
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
-              <span className="truncate">{group.topic}</span>
-              <span aria-hidden="true">·</span>
+            <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
               <time dateTime={paper.date}>{shortDate(paper.date)}</time>
               {paper.openAccess && (
-                <span className="rounded-full bg-oa-bg px-1.5 text-[0.6875rem] font-semibold text-oa">
-                  {DASHBOARD_COPY.emerging.openAccess}
-                </span>
+                <span className="rounded-full bg-oa-bg px-1.5 text-[0.6875rem] font-semibold text-oa">{DASHBOARD_COPY.emerging.openAccess}</span>
               )}
+              <span aria-hidden="true">·</span>
+              <span className="truncate">{group.topic}</span>
             </p>
           </li>
         ))}
       </ul>
+      <Link
+        href={`/projects/${lead.projectId}`}
+        className="group mt-auto inline-flex items-center gap-1 self-start pt-2 text-sm font-semibold text-accent-ink underline-offset-2 hover:underline"
+      >
+        {SINCE_CARD.viewAll(result.total)}
+        <ArrowRightIcon className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+        <span className="sr-only">: {SINCE_COPY.openProject(lead.topic)}</span>
+      </Link>
     </div>
   );
 }

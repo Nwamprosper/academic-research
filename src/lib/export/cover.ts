@@ -3,7 +3,7 @@
  * give appears as a visible bracket placeholder (e.g. "[Student name]") for them to fill in, never invented.
  * Pure and client-safe.
  */
-import type { Brief } from "@/lib/brief/schema";
+import { parseLooseDate, type Brief } from "@/lib/brief/schema";
 import { EXPORT_COPY } from "@/lib/copy/export";
 import type { LayoutKind } from "@/lib/templates/layout";
 
@@ -73,7 +73,10 @@ export function buildCover(input: {
     training_organization: organisation,
     period,
   } as Record<CoverKey, CoverField>;
+  // Research work keeps its month and year of submission in end_date; an IT report's end_date is the training end.
+  const submitted = kind !== "it-report" && brief?.end_date ? parseLooseDate(brief.end_date) : null;
   const now = input.now ?? new Date();
+  const printed = submitted ?? now;
   return {
     title: titleText || PLACEHOLDERS.title,
     titlePlaceholder: !titleText,
@@ -82,8 +85,8 @@ export function buildCover(input: {
     fields,
     details,
     date: coverDate(now),
-    monthYear: now.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "Africa/Lagos" }),
-    session: academicSession(now),
+    monthYear: printed.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "Africa/Lagos" }),
+    session: academicSession(printed),
   };
 }
 

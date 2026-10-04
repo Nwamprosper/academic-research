@@ -5,7 +5,7 @@ import { PLANS_COPY } from "@/lib/copy/plans";
 import { buttonClass } from "./ui";
 
 /** Paystack checkout arrives in Phase 3F; until then the button explains that payments are coming. */
-export function UpgradeButton({ label = PLANS_COPY.upgrade }: { label?: string }) {
+export function UpgradeButton({ label = PLANS_COPY.upgrade, notice: noticeText = PLANS_COPY.comingSoon }: { label?: string; notice?: string }) {
   const [notice, setNotice] = useState(false);
   return (
     <div>
@@ -14,7 +14,7 @@ export function UpgradeButton({ label = PLANS_COPY.upgrade }: { label?: string }
       </button>
       {notice && (
         <p role="status" className="animate-fade-up mt-2 text-xs leading-relaxed text-muted">
-          {PLANS_COPY.comingSoon}
+          {noticeText}
         </p>
       )}
     </div>

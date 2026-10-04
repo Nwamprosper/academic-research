@@ -5,7 +5,7 @@
  * Arabic restarting at 1 where the body begins. PDF page labels are set to match, so viewers show
  * "i, ii, … 1, 2" too. Pure (no browser).
  */
-import { PDFDocument, PDFName, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { degrees, PDFDocument, PDFName, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import type { PageNumberPosition } from "@/lib/templates/schema";
 
 export type PaginateOptions = {
@@ -19,6 +19,8 @@ export type PaginateOptions = {
   sans: boolean;
   headerText?: string | null;
   footerText?: string | null;
+  /** Light diagonal text across every page (Free plan exports). */
+  watermark?: string | null;
 };
 
 const ROMAN: [number, string][] = [
@@ -59,6 +61,35 @@ function stamp(page: PDFPage, text: string, font: PDFFont, size: number, positio
   page.drawText(text, { x, y, size, font });
 }
 
+/** Standard fonts encode WinAnsi, which has the en and em dashes; other characters are reduced to ASCII. */
+function winAnsiWithDashes(text: string): string {
+  return text
+    .split(/([\u2013\u2014])/)
+    .map((part) => (part === "\u2013" || part === "\u2014" ? part : winAnsi(part)))
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Centred along the page diagonal, light grey and mostly transparent so the text beneath stays readable. */
+function drawWatermark(page: PDFPage, text: string, font: PDFFont) {
+  const { width, height } = page.getSize();
+  const angle = Math.atan2(height, width);
+  const size = Math.min(40, (Math.hypot(width, height) * 0.6) / Math.max(1, font.widthOfTextAtSize(text, 1)));
+  const textWidth = font.widthOfTextAtSize(text, size);
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const lift = size * 0.35;
+  page.drawText(text, {
+    x: width / 2 - (textWidth / 2) * cos + lift * sin,
+    y: height / 2 - (textWidth / 2) * sin - lift * cos,
+    size,
+    font,
+    color: rgb(0.55, 0.55, 0.55),
+    opacity: 0.14,
+    rotate: degrees((angle * 180) / Math.PI),
+  });
+}
+
 /**
  * Joins the preliminary part (or null) and the body, stamps page numbers and sets page labels. Without a
  * preliminary part the body is numbered 1, 2, 3 from its first page; with `restart: false` numbering is
@@ -91,6 +122,12 @@ export async function paginate(front: Uint8Array | null, body: Uint8Array, optio
     if (!inFront && header) page.drawText(header, { x, y: height - (options.marginsCm.top * PT_PER_CM) / 2 - size / 3, size: size - 2, font });
     if (!inFront && footer) page.drawText(footer, { x, y: (options.marginsCm.bottom * PT_PER_CM) / 2 - size / 3, size: size - 2, font });
   });
+
+  const mark = options.watermark ? winAnsiWithDashes(options.watermark) : "";
+  if (mark) {
+    const markFont = await doc.embedFont(StandardFonts.Helvetica);
+    for (const page of doc.getPages()) drawWatermark(page, mark, markFont);
+  }
 
   const nums = continuous ? [0, { S: "D" }] : [0, { S: "r" }, frontCount, { S: "D" }];
   doc.catalog.set(PDFName.of("PageLabels"), doc.context.obj({ Nums: nums }));

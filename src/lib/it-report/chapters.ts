@@ -57,6 +57,12 @@ export const IT_REPORT_CHAPTERS: ReportChapter[] = [
   },
 ];
 
+/** Free-plan preview ("it-report-preview"): Chapter One and the References line; the rest is shown locked. */
+export const IT_REPORT_PREVIEW_CHAPTERS: ReportChapter[] = IT_REPORT_CHAPTERS.filter((c) => c.number === 1 || c.number == null);
+
+/** Chapters a preview leaves out, in order (listed as locked under the report). */
+export const IT_REPORT_LOCKED_CHAPTERS: ReportChapter[] = IT_REPORT_CHAPTERS.filter((c) => !IT_REPORT_PREVIEW_CHAPTERS.includes(c));
+
 /** Placeholder written in the References chapter when nothing was cited. */
 export const NO_REFERENCES_PLACEHOLDER = "[Add references if required by your institution]";
 

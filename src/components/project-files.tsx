@@ -512,12 +512,23 @@ function FileRow({
             </button>
             <button
               type="button"
+              role="switch"
               onClick={toggleGuide}
               disabled={pending}
-              aria-pressed={guide}
-              className="text-xs font-semibold text-accent hover:underline disabled:opacity-60"
+              aria-checked={guide}
+              title={guide ? C.formatGuide.stop : C.formatGuide.use}
+              className="group inline-flex items-center gap-2 text-xs font-semibold text-ink disabled:opacity-60"
             >
-              {guide ? C.formatGuide.stop : C.formatGuide.use}
+              <span
+                className={cx(
+                  "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors motion-reduce:transition-none",
+                  guide ? "bg-accent" : "bg-line-strong group-hover:bg-faint",
+                )}
+                aria-hidden
+              >
+                <span className={cx("size-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none", guide ? "translate-x-4.5" : "translate-x-0.5")} />
+              </span>
+              {C.formatGuide.use}
             </button>
           </div>
           {guide && <p className="mt-1 text-xs text-muted">{C.formatGuide.note}</p>}

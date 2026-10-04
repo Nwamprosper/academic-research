@@ -2,10 +2,14 @@
  * Pure coin and permission rules. No database access: `gate.ts` loads rows, calls these functions
  * and writes the results, so every rule here is unit-tested in isolation.
  */
-import { DAILY_RESET_TIMEZONE, DOCUMENT_ACTIONS, type ActionId, type PlanDefaults } from "./defaults";
+import { DAILY_RESET_TIMEZONE, DOCUMENT_ACTIONS, FREE_ONE_DOCUMENT_KINDS, type ActionId, type ExportFormat, type PlanDefaults } from "./defaults";
 import type { ReasonCode, WalletSummary, WalletTransaction } from "./types";
 
-export type PlanLimits = Omit<PlanDefaults, "id" | "currency" | "documentKinds"> & { id: string; documentKinds: string[] };
+export type PlanLimits = Omit<PlanDefaults, "id" | "currency" | "documentKinds" | "exportFormats"> & {
+  id: string;
+  documentKinds: string[];
+  exportFormats: string[];
+};
 
 export type WalletState = {
   plan: string;
@@ -18,9 +22,10 @@ export type WalletState = {
   lastDailyRefillAt: Date | null;
   monthResetAt: Date | null;
   freeGranted: boolean;
+  lastWeeklyTopUpAt: Date | null;
 };
 
-export type WalletGrant = { action: "grant" | "refill" | "reset"; coins: number; note: string };
+export type WalletGrant = { action: "grant" | "refill" | "reset" | "top-up"; coins: number; note: string };
 
 export function isPaidPlan(plan: Pick<PlanLimits, "dailyCap" | "monthlyPool">): boolean {
   return plan.dailyCap != null && plan.monthlyPool != null;
@@ -55,6 +60,36 @@ export function nextDailyRefill(now: Date, timeZone = DAILY_RESET_TIMEZONE): Dat
   return new Date(localMidnight - zoneOffsetMs(new Date(localMidnight), timeZone));
 }
 
+/** Monday ("YYYY-MM-DD") of the week containing `date`, in the reset time zone: one weekly top-up per key. */
+export function resetWeekKey(date: Date, timeZone = DAILY_RESET_TIMEZONE): string {
+  const [y, m, d] = resetDayKey(date, timeZone).split("-").map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d));
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return day.toISOString().slice(0, 10);
+}
+
+/** The next Monday midnight in the reset time zone after `now` (when the next weekly top-up becomes due). */
+export function nextWeeklyTopUp(now: Date, timeZone = DAILY_RESET_TIMEZONE): Date {
+  const [y, m, d] = resetWeekKey(now, timeZone).split("-").map(Number);
+  const localMidnight = Date.UTC(y, m - 1, d + 7);
+  return new Date(localMidnight - zoneOffsetMs(new Date(localMidnight), timeZone));
+}
+
+/** Whether a weekly top-up has not been applied yet this WAT week (eligibility is checked separately). */
+export function weeklyTopUpDue(wallet: Pick<WalletState, "freeGranted" | "lastWeeklyTopUpAt">, plan: Pick<PlanLimits, "weeklyTopUp" | "dailyCap" | "monthlyPool">, now: Date): boolean {
+  if (isPaidPlan(plan) || plan.weeklyTopUp <= 0 || !wallet.freeGranted) return false;
+  return !wallet.lastWeeklyTopUpAt || resetWeekKey(wallet.lastWeeklyTopUpAt) !== resetWeekKey(now);
+}
+
+/** A free account qualifies for the weekly top-up when its email is verified and it was active in the last 30 days. */
+export const TOP_UP_ACTIVITY_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function weeklyTopUpEligible(input: { emailVerified: boolean; createdAt: Date; lastSpendAt: Date | null; now: Date }): boolean {
+  if (!input.emailVerified) return false;
+  const since = input.now.getTime() - TOP_UP_ACTIVITY_MS;
+  return input.createdAt.getTime() > since || (input.lastSpendAt != null && input.lastSpendAt.getTime() > since);
+}
+
 /** Same day of month `months` later, clamped to the last day of shorter months. */
 export function addMonths(date: Date, months: number): Date {
   const result = new Date(date.getTime());
@@ -67,13 +102,15 @@ export function addMonths(date: Date, months: number): Date {
 }
 
 /**
- * Applies lazy provisioning to a wallet: plan changes, the one-off free grant, the daily refill when
- * the WAT day has changed, and the monthly pool reset once `monthResetAt` has passed.
+ * Applies lazy provisioning to a wallet: plan changes, the one-off free grant, the free weekly top-up
+ * (once per WAT week, only when `weeklyTopUpEligible`, never above the free balance cap), the daily
+ * refill when the WAT day has changed, and the monthly pool reset once `monthResetAt` has passed.
  */
 export function refreshWallet(
   wallet: WalletState,
   plan: PlanLimits,
   now: Date,
+  options: { weeklyTopUpEligible?: boolean } = {},
 ): { wallet: WalletState; grants: WalletGrant[]; changed: boolean } {
   const next: WalletState = { ...wallet };
   const grants: WalletGrant[] = [];
@@ -123,7 +160,15 @@ export function refreshWallet(
     if (!next.freeGranted && (plan.freeWallet ?? 0) > 0) {
       next.freeBalance += plan.freeWallet!;
       next.freeGranted = true;
+      // The first weekly top-up comes the Monday after signup.
+      next.lastWeeklyTopUpAt = now;
       grants.push({ action: "grant", coins: plan.freeWallet!, note: "free" });
+    } else if (options.weeklyTopUpEligible && weeklyTopUpDue(next, plan, now)) {
+      const cap = plan.freeBalanceCap ?? Number.POSITIVE_INFINITY;
+      const added = Math.max(0, Math.min(plan.weeklyTopUp, cap - next.freeBalance));
+      next.freeBalance += added;
+      next.lastWeeklyTopUpAt = now;
+      if (added > 0) grants.push({ action: "top-up", coins: added, note: "weekly" });
     }
   }
 
@@ -153,8 +198,24 @@ export type GateInput = {
   reservedPool?: number;
   /** Full documents only: the daily cap is not checked (the monthly pool still is). */
   ignoreDailyCap?: boolean;
-  /** A free-plan document is already being drafted. */
+  /** A free-plan literature review or background is already being drafted. */
   inFlightDocument?: boolean;
+};
+
+/** Formats the plan exports. Rows seeded before formats existed export PDF when `canExport` is set. */
+export function exportFormatsOf(plan: Pick<PlanLimits, "canExport" | "exportFormats">): string[] {
+  if (!plan.canExport) return [];
+  return plan.exportFormats?.length ? plan.exportFormats : ["pdf"];
+}
+
+export function canExportFormat(plan: Pick<PlanLimits, "canExport" | "exportFormats">, format: ExportFormat): boolean {
+  return exportFormatsOf(plan).includes(format);
+}
+
+const EXPORT_ACTION_FORMAT: Partial<Record<ActionId, ExportFormat>> = {
+  "export-pdf": "pdf",
+  "export-docx": "docx",
+  "export-citations": "citations",
 };
 
 export type GateDecision = { ok: true; cost: number } | { ok: false; reason: ReasonCode; cost: number };
@@ -173,9 +234,10 @@ export function evaluateAction(input: GateInput): GateDecision {
   const documentKind = DOCUMENT_ACTIONS[action];
   if (documentKind) {
     if (!plan.documentKinds.includes(documentKind)) return deny("NEED_UPGRADE");
-    if (!paid && (user.freeDocumentType || input.inFlightDocument)) return deny("DOC_LOCKED");
+    if (!paid && FREE_ONE_DOCUMENT_KINDS.includes(documentKind) && (user.freeDocumentType || input.inFlightDocument)) return deny("DOC_LOCKED");
   }
-  if (action === "export-pdf" && !plan.canExport) return deny("EXPORT_LOCKED");
+  const exportFormat = EXPORT_ACTION_FORMAT[action];
+  if (exportFormat && !canExportFormat(plan, exportFormat)) return deny("EXPORT_LOCKED");
 
   if (cost > 0) {
     if (paid) {
@@ -319,8 +381,10 @@ export function summariseWallet(
       ? null
       : {
           remaining: wallet.freeBalance,
-          total: plan.freeWallet ?? 0,
-          spent: Math.max(0, (plan.freeWallet ?? 0) - wallet.freeBalance),
+          total: Math.max(plan.freeBalanceCap ?? plan.freeWallet ?? 0, wallet.freeBalance),
+          spent: wallet.spentTotal,
+          weeklyTopUp: plan.weeklyTopUp,
+          nextTopUpAt: plan.weeklyTopUp > 0 ? nextWeeklyTopUp(options.now).toISOString() : null,
         },
     nextRefillAt: paid ? nextDailyRefill(options.now).toISOString() : null,
     transactions: options.transactions,

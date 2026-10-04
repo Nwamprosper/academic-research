@@ -108,7 +108,7 @@ describe("instruction texts", () => {
 
 describe("resolveFormat / resolveLayout", () => {
   it("uses the Nigerian default when the user gave no format", () => {
-    const layout = resolveFormat("lit-review", "");
+    const layout = resolveFormat("full-document", "");
     expect(layout.custom).toBe(false);
     expect(layout.titlePage).toBe(true);
     expect(layout.front.map((f) => f.type)).toEqual([
@@ -126,7 +126,7 @@ describe("resolveFormat / resolveLayout", () => {
   });
 
   it("applies only what the user's format states", () => {
-    const layout = resolveFormat("background", "Letter paper, Arial 11pt, double spacing, no dedication, without abstract", null, { citationStyle: "harvard" });
+    const layout = resolveFormat("full-document", "Letter paper, Arial 11pt, double spacing, no dedication, without abstract", null, { citationStyle: "harvard" });
     expect(layout.custom).toBe(true);
     expect(layout.formatting.page.size).toBe("Letter");
     expect(layout.formatting.typography).toMatchObject({ body_font: "Arial", body_size_pt: 11, alignment: "justified" });
@@ -141,16 +141,18 @@ describe("resolveFormat / resolveLayout", () => {
   });
 
   it("prefers a cached reader diff over the offline reading", () => {
-    const layout = resolveFormat("lit-review", "my department's usual format", null, {
+    const layout = resolveFormat("full-document", "my department's usual format", null, {
       cached: () => ({ formatting: { numbering: { chapter_style: "CHAPTER 1" } }, ops: [{ op: "remove", target_id: "declaration" }] }),
     });
     expect(layout.formatting.numbering.chapter_style).toBe("CHAPTER 1");
     expect(layout.front.map((f) => f.type)).not.toContain("declaration");
   });
 
-  it("gives a summary a title page only and an answer neither, whatever the user asks", () => {
-    const summary = resolveFormat("summary");
-    expect([summary.titlePage, summary.front]).toEqual([true, []]);
+  it("gives a literature review, background, summary and answer no preliminary pages, whatever the user asks", () => {
+    for (const kind of ["lit-review", "background", "summary"] as const) {
+      const layout = resolveFormat(kind, "include a title page, a dedication and a table of contents");
+      expect([layout.titlePage, layout.front], kind).toEqual([false, []]);
+    }
     const qa = resolveFormat("qa", "include a title page and a table of contents");
     expect([qa.titlePage, qa.front]).toEqual([false, []]);
   });

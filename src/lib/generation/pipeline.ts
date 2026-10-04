@@ -13,6 +13,7 @@ import { canPerform, chargeAction, reserveAction } from "@/lib/billing/gate";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { autoPickBackgroundPapers } from "@/lib/it-report/background-papers";
+import { IT_REPORT_PREVIEW_CHAPTERS } from "@/lib/it-report/chapters";
 import { validationOptionsFor } from "@/lib/it-report/report";
 import { assembleDeck, DEFAULT_SLIDE_STYLE, isSlideStyle, parsePresentationOutput, type Deck, type SlideStyle } from "@/lib/presentation/schema";
 import { normaliseWorkType } from "@/lib/work-types";
@@ -707,6 +708,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
           topic: project.topic,
           question: generation.question ?? undefined,
           short: generation.coinAction === "lit-review-short",
+          ...(itReport && generation.coinAction === "it-report-preview" ? { chapters: IT_REPORT_PREVIEW_CHAPTERS } : {}),
           brief,
           instructions: generation.instructions,
           workType,

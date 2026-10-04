@@ -202,7 +202,7 @@ beforeEach(() => {
   tables.generation = [];
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
-  billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-project", price: 1000, reason: null, wallet: {} });
+  billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-project", price: 1000, fullPrice: 1000, preview: false, reason: null, wallet: {} });
   billing.reserveFullDocument.mockResolvedValue({ price: 1000, wallet: {} });
   billing.chargeSegment.mockImplementation(async (_u: string, documentId: string, segmentId: string, coins: number) => {
     const s = tables.documentSegment.find((r) => r.id === segmentId)!;
@@ -212,7 +212,8 @@ beforeEach(() => {
     return { charged: coins, alreadyCharged: false };
   });
   billing.releaseFullDocument.mockResolvedValue({ released: 0 });
-  billing.reholdFullDocument.mockImplementation(async (_u: string, documentId: string) => {
+  billing.reholdFullDocument.mockImplementation(async (_u: string, documentId: string, _price: number, options?: { onHeld?: (tx: unknown) => Promise<void> }) => {
+    await options?.onHeld?.(fakeDb);
     doc(documentId).status = "running";
     return { price: 0, wallet: {} };
   });
@@ -247,19 +248,19 @@ describe("starting a full document", () => {
     ]);
     expect(doc(id).status).toBe("running");
     expect((doc(id).setup as { sourceOrder: { paperIds: string[] }; price: number }).sourceOrder.paperIds).toEqual(["p1", "p2", "p3"]);
-    expect(billing.reserveFullDocument).toHaveBeenCalledWith(USER, id, "full-project");
+    expect(billing.reserveFullDocument).toHaveBeenCalledWith(USER, id, "full-project", { previewOf: expect.any(Function) });
     expect(schedule.requestAdvance).toHaveBeenCalledWith(id, expect.any(Function));
   });
 
   it("refuses without enough sources, without a brief, or with a document already in progress", async () => {
     seedProject("masters-dissertation");
-    billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-dissertation", price: 5000, reason: null, wallet: {} });
+    billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-dissertation", price: 5000, fullPrice: 5000, preview: false, reason: null, wallet: {} });
     const few = await runner.startFullDocument(USER, "proj-1", SETUP);
     expect(few).toMatchObject({ ok: false, reason: "SOURCES" });
 
     seedProject("undergraduate-project");
     tables.project[0].briefConfirmedAt = null;
-    billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-project", price: 1000, reason: null, wallet: {} });
+    billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-project", price: 1000, fullPrice: 1000, preview: false, reason: null, wallet: {} });
     expect(await runner.startFullDocument(USER, "proj-1", SETUP)).toMatchObject({ ok: false, reason: "BRIEF" });
 
     const id = await start();
@@ -268,7 +269,7 @@ describe("starting a full document", () => {
 
   it("passes on a plan lock", async () => {
     seedProject("phd-thesis");
-    billing.canStartFullDocument.mockResolvedValue({ ok: false, action: "full-thesis", price: 9000, reason: "NEED_UPGRADE", message: "Upgrade", wallet: null });
+    billing.canStartFullDocument.mockResolvedValue({ ok: false, action: "full-thesis", price: 9000, fullPrice: 9000, preview: false, reason: "NEED_UPGRADE", message: "Upgrade", wallet: null });
     expect(await runner.startFullDocument(USER, "proj-1", SETUP)).toMatchObject({ ok: false, reason: "NEED_UPGRADE" });
     expect(tables.fullDocument).toHaveLength(0);
   });
@@ -354,7 +355,7 @@ describe("running segments", () => {
 
 describe("higher-degree approvals", () => {
   beforeEach(() => {
-    billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-dissertation", price: 5000, reason: null, wallet: {} });
+    billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-dissertation", price: 5000, fullPrice: 5000, preview: false, reason: null, wallet: {} });
     store.loadSelectedPapers.mockResolvedValue({ papers: Array.from({ length: 15 }, (_, i) => ({ id: `p${i}` })) });
   });
 
@@ -379,6 +380,90 @@ describe("higher-degree approvals", () => {
     await runUntilStop(id);
     expect(seg(id, "ch2").status).toBe("awaiting_approval");
     expect(await runner.approveSegment(USER, id, "ch1")).toMatchObject({ ok: false });
+  });
+});
+
+describe("Free-plan preview", () => {
+  beforeEach(() => {
+    billing.canStartFullDocument.mockResolvedValue({ ok: true, action: "full-project", price: 46, fullPrice: 1000, preview: true, reason: null, wallet: {} });
+    billing.reserveFullDocument.mockImplementation(async (_u: string, documentId: string, _a: string, options: { previewOf: (full: number) => number }) => {
+      const price = options.previewOf(1000);
+      doc(documentId).coinsReserved = price;
+      return { price, wallet: {}, preview: true };
+    });
+  });
+
+  it("writes the preliminary pages and Chapter One only, charging just their shares", async () => {
+    const id = await start();
+    expect(segments(id).map((s) => [s.key, s.status])).toEqual([
+      ["prelims", "queued"],
+      ["ch1", "queued"],
+      ["ch2", "locked"],
+      ["ch3", "locked"],
+      ["ch4", "locked"],
+      ["ch5", "locked"],
+      ["abstract", "locked"],
+      ["consistency", "locked"],
+    ]);
+    expect(doc(id).setup).toMatchObject({ price: 1000, preview: true });
+    const held = doc(id).coinsReserved as number;
+    expect(held).toBeGreaterThan(0);
+    expect(held).toBeLessThan(1000);
+
+    await runUntilStop(id);
+    expect(doc(id).status).toBe("preview");
+    expect(writers.writeChapter).toHaveBeenCalledTimes(1);
+    expect(writers.writeAbstract).not.toHaveBeenCalled();
+    expect(doc(id).coinsCharged).toBe(held);
+    const out = tables.generation.find((g) => g.id === doc(id).outputId)!;
+    expect(out.content).toMatch(/^## Chapter 1:/);
+    expect(out.content).not.toMatch(/Chapter 2/);
+    expect(billing.releaseFullDocument).toHaveBeenCalledWith(id);
+    // A preview stays the project's document in progress, and nothing runs on its own.
+    expect(await runner.activeDocument(USER, "proj-1")).toMatchObject({ id, status: "preview" });
+    expect(await runner.advanceOnce(id)).toEqual({ continue: false });
+  });
+
+  it("continues the same document after an upgrade, holding the rest of the price", async () => {
+    const id = await start();
+    await runUntilStop(id);
+    const previewOutput = doc(id).outputId;
+    const charged = doc(id).coinsCharged as number;
+
+    expect(await runner.unlockPreview(USER, id)).toEqual({ ok: true });
+    expect(billing.reholdFullDocument).toHaveBeenCalledWith(USER, id, 1000, expect.objectContaining({ from: "preview" }));
+    expect(segments(id).filter((s) => s.status === "locked")).toHaveLength(0);
+    expect(doc(id)).toMatchObject({ status: "running", outputId: null });
+    expect(doc(id).setup).toMatchObject({ preview: false });
+
+    await runUntilStop(id);
+    expect(seg(id, "ch2").status).toBe("complete");
+    expect(seg(id, "ch3").status).toBe("awaiting_upload");
+    // Chapter One is not written or charged again.
+    expect(writers.writeChapter.mock.calls.filter((c) => (c[1] as { key: string }).key === "ch1")).toHaveLength(1);
+    expect((doc(id).coinsCharged as number) - charged).toBe(seg(id, "ch2").coins);
+    expect(doc(id).outputId).not.toBe(previewOutput);
+  });
+
+  it("refuses to continue while the plan still has previews", async () => {
+    const id = await start();
+    await runUntilStop(id);
+    const { GateError } = await import("@/lib/billing/errors");
+    billing.reholdFullDocument.mockRejectedValueOnce(new GateError("NEED_UPGRADE", "Upgrade", null));
+    expect(await runner.unlockPreview(USER, id)).toMatchObject({ ok: false, reason: "NEED_UPGRADE" });
+    expect(doc(id).status).toBe("preview");
+    expect(segments(id).filter((s) => s.status === "locked").length).toBeGreaterThan(0);
+  });
+
+  it("holds only the preview share again when a preview is retried", async () => {
+    const id = await start();
+    writers.writePrelims.mockRejectedValue(new Error("boom"));
+    await runUntilStop(id);
+    expect(doc(id).status).toBe("failed");
+    writers.writePrelims.mockReset();
+    expect(await runner.retryDocument(USER, id)).toEqual({ ok: true });
+    const price = billing.reholdFullDocument.mock.calls.at(-1)![2] as number;
+    expect(price).toBe(doc(id).coinsReserved);
   });
 });
 

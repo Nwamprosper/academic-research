@@ -94,22 +94,14 @@ export function AppShell({
           </button>
         </div>
 
-        <div className="px-3">
-          <Link
-            href="/"
-            className="flex h-10 items-center gap-2.5 rounded-xl border border-line bg-surface px-2.5 text-sm font-semibold text-ink shadow-soft transition-colors hover:border-line-strong"
-          >
-            <span className="grid size-5 place-items-center rounded-full bg-accent text-white">
-              <PlusIcon className="size-3.5" strokeWidth={2.4} />
-            </span>
-            New project
-          </Link>
-        </div>
-
-        <nav className="mt-4 flex min-h-0 flex-1 flex-col px-3">
-          <Link href="/" className={navItem(pathname === "/")}>
+        <nav className="flex min-h-0 flex-1 flex-col gap-0.5 px-3">
+          <Link href="/" className={navItem(pathname === "/")} aria-current={pathname === "/" ? "page" : undefined}>
             <HomeIcon className="size-4" />
             Home
+          </Link>
+          <Link href="/#home-search" className={navItem(false)}>
+            <PlusIcon className="size-4" strokeWidth={2.2} />
+            New project
           </Link>
 
           {user && (

@@ -67,8 +67,31 @@ export const DASHBOARD_COPY = {
     itReportHint: "Guided industrial training report",
     presentation: "Create a presentation",
     presentationHint: "Slides from your own files",
-    continue: "Continue your latest project",
+    continue: "Continue latest project",
     continueEmpty: "Start a new search",
     continueEmptyHint: "Enter a topic above to begin",
+    locked: "needs an upgrade",
+  },
+
+  pickUp: {
+    title: "Pick up where you left off",
+    tabsLabel: "Show",
+    recent: "Recent",
+    mostSearched: "Most searched",
+  },
+
+  sinceVisitCard: {
+    count: (n: number) => (n === 1 ? "1 new paper" : `${n.toLocaleString("en-GB")} new papers`),
+    viewAll: (n: number) => `View all ${n.toLocaleString("en-GB")}`,
+  },
+
+  discover: {
+    title: "Discover",
+    tabsLabel: "What to discover",
+    emerging: "Emerging",
+    trending: "Trending",
+    countryLabel: "Country or region",
+    emergingHint: "Well-cited papers from the last three weeks",
+    trendingHint: (country: string) => `Most-published topics in ${country} in the last 30 days. Choose one to search it.`,
   },
 };

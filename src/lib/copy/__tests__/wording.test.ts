@@ -24,9 +24,12 @@ const COMPONENTS = [
   "plan-badge",
   "presentation-preview",
   "project-brief",
+  "paper-card",
   "project-files",
+  "project-outputs",
   "project-view",
   "project-workspace",
+  "step-indicator",
   "report-chapters",
   "user-menu",
   "work-type-select",
@@ -87,11 +90,13 @@ describe("coins appear only in the header meter", () => {
     for (const message of messages) expect(message).not.toMatch(/\d/);
   });
 
-  it("shows no coin amounts in the action components", () => {
-    for (const file of COMPONENTS) {
+  it("shows coin amounts only on the Step 2 option cards, not in other action components", () => {
+    for (const file of COMPONENTS.filter((f) => !f.endsWith("/next-step-bar.tsx"))) {
       const source = readFileSync(file, "utf8");
       expect(source, file).not.toMatch(/price\.coins|\.coins\}|usesAbout|costNote|coinsUsed/);
     }
+    expect(NEXT_STEP_COPY.costNote).toBe("Cost shown before you start");
+    expect(NEXT_STEP_COPY.coins(1200)).toBe("1,200 coins");
   });
 
   it("offers APA first and labels the export default by the page's style", () => {

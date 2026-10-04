@@ -11,6 +11,7 @@ import {
   retryDocument,
   rewriteSegment,
   startFullDocument,
+  unlockPreview,
   type ActionResult,
 } from "@/lib/full-document/runner";
 import { MAX_SETUP_TEXT, setupInputSchema } from "@/lib/full-document/types";
@@ -71,6 +72,21 @@ export async function cancelDocumentAction(documentId: string): Promise<ActionRe
 
 export async function retryDocumentAction(documentId: string): Promise<ActionResult> {
   return run(documentId, retryDocument);
+}
+
+/** Continues a Free-plan preview after an upgrade. `upgrade`: the plan still has previews (open the plans page). */
+export async function unlockPreviewAction(documentId: string): Promise<ActionResult | { ok: false; message: string; upgrade: true }> {
+  const user = await getCurrentUser();
+  const id = idSchema.safeParse(documentId);
+  if (!user || !id.success) return { ok: false, message: E.notFound };
+  try {
+    const result = await unlockPreview(user.id, id.data);
+    if (!result.ok && result.reason === "NEED_UPGRADE") return { ok: false, message: result.message, upgrade: true };
+    return result.ok ? { ok: true } : { ok: false, message: result.message };
+  } catch (error) {
+    console.error(JSON.stringify({ event: "full_document.unlock_failed", error: error instanceof Error ? error.name : "UnknownError" }));
+    return { ok: false, message: E.generic };
+  }
 }
 
 export async function attachChapterUploadAction(documentId: string, key: string, fileId: string): Promise<ActionResult> {

@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { resolveLayout } from "@/lib/templates/layout";
-import { appliesTo, chapterTask, nextStep, planSegments, planShares, requiredUploads, sectionBatches, type SegmentState } from "../plan";
+import {
+  appliesTo,
+  chapterTask,
+  nextStep,
+  planSegments,
+  planShares,
+  previewKeys,
+  previewPrice,
+  requiredUploads,
+  sectionBatches,
+  type SegmentState,
+} from "../plan";
 
 const templateFor = (workType: string) => resolveLayout({ kind: "full-document", workType }).template;
 const plan = (workType: string, studyType: "quantitative" | "qualitative" | "mixed" = "quantitative", lengthScale?: number) =>
@@ -95,5 +106,28 @@ describe("what runs next", () => {
     expect(nextStep([seg("ch1", 1, "awaiting_approval"), seg("ch2", 2, "queued")])).toEqual({ type: "wait", status: "awaiting_approval", key: "ch1" });
     expect(nextStep([seg("ch1", 1, "writing"), seg("ch2", 2, "queued")])).toEqual({ type: "busy", key: "ch1" });
     expect(nextStep([seg("ch1", 1, "failed"), seg("ch2", 2, "queued")])).toEqual({ type: "failed", key: "ch1" });
+  });
+
+  it("stops at the first locked segment once everything before it is finished (a preview)", () => {
+    expect(nextStep([seg("prelims", 0, "complete"), seg("ch1", 1, "queued"), seg("ch2", 2, "locked")])).toEqual({ type: "run", key: "ch1" });
+    expect(nextStep([seg("prelims", 0, "complete"), seg("ch1", 1, "complete"), seg("ch2", 2, "locked")])).toEqual({ type: "preview", key: "ch2" });
+  });
+});
+
+describe("Free-plan previews", () => {
+  it("writes the preliminary pages and the first chapter", () => {
+    expect([...previewKeys(plan("undergraduate-project"))]).toEqual(["prelims", "ch1"]);
+    const paper = plan("seminar-paper");
+    const keys = previewKeys(paper);
+    expect(keys.has(paper.find((s) => s.role === "chapter")!.key)).toBe(true);
+    expect(keys.has("abstract")).toBe(false);
+    expect(keys.has("consistency")).toBe(false);
+  });
+
+  it("prices a preview at exactly the shares of its segments, so an upgrade holds the rest", () => {
+    const segments = plan("undergraduate-project");
+    const shares = planShares("full-project", segments, 180);
+    expect(previewPrice("full-project", segments, 180)).toBe((shares.get("prelims") ?? 0) + (shares.get("ch1") ?? 0));
+    expect(previewPrice("full-project", segments, 180)).toBeLessThanOrEqual(60);
   });
 });

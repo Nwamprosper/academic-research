@@ -219,8 +219,14 @@ export function CoinMeter({ initial }: { initial: WalletSummary }) {
                 <dd className="text-right font-medium text-ink">{formatResetDate(month.resetAt)}</dd>
               </div>
             )}
+            {free?.nextTopUpAt && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted">{COINS_COPY.nextTopUp}</dt>
+                <dd className="text-right font-medium text-ink">{formatResetDate(free.nextTopUpAt)}</dd>
+              </div>
+            )}
           </dl>
-          {free && <p className="mt-2 text-[0.6875rem] leading-relaxed text-faint">{COINS_COPY.freeNote}</p>}
+          {free && <p className="mt-2 text-[0.6875rem] leading-relaxed text-faint">{COINS_COPY.freeNote(free.weeklyTopUp, free.total)}</p>}
 
           <p className="mt-4 text-xs font-semibold text-faint">{COINS_COPY.recent}</p>
           {summary.transactions.length ? (

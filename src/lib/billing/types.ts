@@ -31,8 +31,8 @@ export type WalletSummary = {
   daily: { remaining: number; cap: number; spent: number } | null;
   /** Paid plans: this month's pool. */
   month: { remaining: number; pool: number; spent: number; resetAt: string | null } | null;
-  /** Free plan: the one-off allowance. */
-  free: { remaining: number; total: number; spent: number } | null;
+  /** Free plan: the balance against its cap, the weekly top-up and when it is next due (ISO, WAT Monday). */
+  free: { remaining: number; total: number; spent: number; weeklyTopUp: number; nextTopUpAt: string | null } | null;
   /** ISO time of the next daily refill (midnight WAT), paid plans only. */
   nextRefillAt: string | null;
   transactions: WalletTransaction[];

@@ -6,10 +6,15 @@ import {
   checkTopicLimit,
   checkUpload,
   evaluateAction,
+  exportFormatsOf,
   nextDailyRefill,
+  nextWeeklyTopUp,
   refreshWallet,
   resetDayKey,
+  resetWeekKey,
   summariseWallet,
+  weeklyTopUpDue,
+  weeklyTopUpEligible,
   type GateInput,
   type PlanLimits,
   type WalletState,
@@ -32,6 +37,7 @@ function wallet(overrides: Partial<WalletState> = {}): WalletState {
     lastDailyRefillAt: new Date("2026-10-03T10:00:00Z"),
     monthResetAt: new Date("2026-11-03T10:00:00Z"),
     freeGranted: false,
+    lastWeeklyTopUpAt: null,
     ...overrides,
   };
 }
@@ -101,13 +107,72 @@ describe("refreshWallet", () => {
   it("provisions daily and monthly coins when a user moves to a paid plan", () => {
     const now = new Date("2026-10-03T12:00:00Z");
     const next = refreshWallet(wallet({ plan: "free", freeBalance: 25, freeGranted: true }), pro, now).wallet;
-    expect(next).toMatchObject({ plan: "pro", dailyBalance: 250, monthBalance: 1500, freeBalance: 25 });
+    expect(next).toMatchObject({ plan: "pro", dailyBalance: 250, monthBalance: 2000, freeBalance: 25 });
     expect(next.monthResetAt?.toISOString()).toBe("2026-11-03T12:00:00.000Z");
   });
 
   it("keeps the spent free allowance after a downgrade to Free", () => {
     const next = refreshWallet(wallet({ plan: "student", freeBalance: 0, freeGranted: true }), free, new Date()).wallet;
     expect(next).toMatchObject({ plan: "free", freeBalance: 0, dailyBalance: 0, monthBalance: 0 });
+  });
+});
+
+describe("weekly top-up (Free)", () => {
+  // 2026-10-05 is a Monday; WAT midnight is 23:00 UTC the day before.
+  const signup = new Date("2026-10-01T09:00:00Z");
+  const granted = (overrides: Partial<WalletState> = {}) =>
+    wallet({ plan: "free", dailyBalance: 0, monthBalance: 0, freeBalance: 20, freeGranted: true, lastWeeklyTopUpAt: signup, ...overrides });
+
+  it("uses Monday as the WAT week key", () => {
+    expect(resetWeekKey(new Date("2026-10-04T22:59:00Z"))).toBe("2026-09-28");
+    expect(resetWeekKey(new Date("2026-10-04T23:00:00Z"))).toBe("2026-10-05");
+    expect(nextWeeklyTopUp(new Date("2026-10-01T09:00:00Z")).toISOString()).toBe("2026-10-04T23:00:00.000Z");
+  });
+
+  it("starts the week clock with the signup grant", () => {
+    const fresh = wallet({ plan: "", dailyBalance: 0, monthBalance: 0, freeBalance: 0, freeGranted: false });
+    const first = refreshWallet(fresh, free, signup, { weeklyTopUpEligible: true });
+    expect(first.wallet.freeBalance).toBe(60);
+    expect(first.grants).toEqual([{ action: "grant", coins: 60, note: "free" }]);
+    expect(weeklyTopUpDue(first.wallet, free, new Date("2026-10-03T12:00:00Z"))).toBe(false);
+  });
+
+  it("adds 15 coins once per week when eligible", () => {
+    const monday = new Date("2026-10-05T08:00:00Z");
+    const next = refreshWallet(granted(), free, monday, { weeklyTopUpEligible: true });
+    expect(next.wallet.freeBalance).toBe(35);
+    expect(next.grants).toEqual([{ action: "top-up", coins: 15, note: "weekly" }]);
+    const again = refreshWallet(next.wallet, free, new Date("2026-10-08T08:00:00Z"), { weeklyTopUpEligible: true });
+    expect(again.changed).toBe(false);
+    expect(again.wallet.freeBalance).toBe(35);
+  });
+
+  it("never tops up above the cap of 100", () => {
+    const monday = new Date("2026-10-05T08:00:00Z");
+    expect(refreshWallet(granted({ freeBalance: 92 }), free, monday, { weeklyTopUpEligible: true }).wallet.freeBalance).toBe(100);
+    const full = refreshWallet(granted({ freeBalance: 100 }), free, monday, { weeklyTopUpEligible: true });
+    expect(full.wallet.freeBalance).toBe(100);
+    expect(full.grants).toEqual([]);
+  });
+
+  it("skips ineligible accounts without using up the week", () => {
+    const monday = new Date("2026-10-05T08:00:00Z");
+    const skipped = refreshWallet(granted(), free, monday, { weeklyTopUpEligible: false });
+    expect(skipped.changed).toBe(false);
+    expect(weeklyTopUpDue(skipped.wallet, free, monday)).toBe(true);
+  });
+
+  it("does not top up paid plans", () => {
+    expect(weeklyTopUpDue(granted({ plan: "student" }), student, new Date("2026-10-05T08:00:00Z"))).toBe(false);
+  });
+
+  it("requires a verified email and activity in the last 30 days", () => {
+    const now = new Date("2026-12-01T12:00:00Z");
+    const old = new Date("2026-09-01T12:00:00Z");
+    expect(weeklyTopUpEligible({ emailVerified: false, createdAt: now, lastSpendAt: now, now })).toBe(false);
+    expect(weeklyTopUpEligible({ emailVerified: true, createdAt: old, lastSpendAt: null, now })).toBe(false);
+    expect(weeklyTopUpEligible({ emailVerified: true, createdAt: old, lastSpendAt: new Date("2026-11-20T12:00:00Z"), now })).toBe(true);
+    expect(weeklyTopUpEligible({ emailVerified: true, createdAt: new Date("2026-11-25T12:00:00Z"), lastSpendAt: null, now })).toBe(true);
   });
 });
 
@@ -146,6 +211,8 @@ describe("evaluateAction", () => {
     expect(gate({ ...base, inFlightDocument: true, action: "background", cost: 45 })).toMatchObject({ reason: "DOC_LOCKED" });
     // Summaries and questions still work with the remaining coins.
     expect(gate({ ...base, user: used, action: "summary-basic", cost: 2 })).toMatchObject({ ok: true });
+    // Other undergraduate work is limited by coins only.
+    expect(gate({ ...base, user: used, action: "it-report-preview", cost: 11 })).toMatchObject({ ok: true });
   });
 
   it("does not apply the free document rule to paid plans", () => {
@@ -154,15 +221,24 @@ describe("evaluateAction", () => {
   });
 
   it("requires the document kind to be in the plan", () => {
-    expect(gate({ plan: free, wallet: wallet({ freeBalance: 60 }), action: "it-report", cost: 35 })).toMatchObject({
+    expect(gate({ plan: free, wallet: wallet({ freeBalance: 60 }), action: "it-report-preview", cost: 11 })).toMatchObject({ ok: true });
+    expect(gate({ plan: free, wallet: wallet({ freeBalance: 60 }), action: "presentation", cost: 35 })).toMatchObject({
       reason: "NEED_UPGRADE",
     });
     expect(gate({ action: "it-report", cost: 35 })).toMatchObject({ ok: true });
   });
 
-  it("locks export on Free", () => {
-    expect(gate({ plan: free, action: "export-pdf", cost: 0 })).toMatchObject({ reason: "EXPORT_LOCKED" });
-    expect(gate({ action: "export-pdf", cost: 0 })).toMatchObject({ ok: true });
+  it("gates export formats by plan", () => {
+    expect(gate({ plan: free, action: "export-pdf", cost: 0 })).toMatchObject({ ok: true });
+    expect(gate({ plan: free, action: "export-docx", cost: 0 })).toMatchObject({ reason: "EXPORT_LOCKED" });
+    expect(gate({ action: "export-docx", cost: 0 })).toMatchObject({ ok: true });
+    expect(gate({ action: "export-citations", cost: 0 })).toMatchObject({ reason: "EXPORT_LOCKED" });
+    expect(gate({ plan: pro, wallet: wallet({ plan: "pro", dailyBalance: 250, monthBalance: 2000 }), action: "export-citations", cost: 0 })).toMatchObject({ ok: true });
+  });
+
+  it("treats a legacy row without formats as PDF only", () => {
+    expect(exportFormatsOf({ canExport: true, exportFormats: [] })).toEqual(["pdf"]);
+    expect(exportFormatsOf({ canExport: false, exportFormats: ["pdf"] })).toEqual([]);
   });
 
   it("blocks unverified email addresses and lapsed plans first", () => {
@@ -197,8 +273,8 @@ describe("applyCharge", () => {
 
 describe("limits", () => {
   it("enforces the topic limit (null = unlimited)", () => {
-    expect(checkTopicLimit(free, 0)).toBeNull();
-    expect(checkTopicLimit(free, 1)).toBe("LIMIT_REACHED");
+    expect(checkTopicLimit(free, 1)).toBeNull();
+    expect(checkTopicLimit(free, 2)).toBe("LIMIT_REACHED");
     expect(checkTopicLimit(student, 4)).toBeNull();
     expect(checkTopicLimit(student, 5)).toBe("LIMIT_REACHED");
     expect(checkTopicLimit(pro, 10_000)).toBeNull();
@@ -206,7 +282,11 @@ describe("limits", () => {
 
   it("checks uploads by type, size, quota and monthly count", () => {
     const ok = { kind: "pdf", bytes: 1024, storageBytesUsed: 0, monthlyCount: 0 };
-    expect(checkUpload(free, ok)).toBe("NEED_UPGRADE");
+    expect(checkUpload(free, ok)).toBeNull();
+    expect(checkUpload(free, { ...ok, monthlyCount: 1 })).toBe("LIMIT_REACHED");
+    expect(checkUpload(free, { ...ok, bytes: 6 * 1024 * 1024 })).toBe("FILE_TOO_LARGE");
+    expect(checkUpload(free, { ...ok, kind: "image" })).toBe("TYPE_NOT_ALLOWED");
+    expect(checkUpload(free, { ...ok, storageBytesUsed: 50 * 1024 * 1024 })).toBe("QUOTA_FULL");
     expect(checkUpload(student, ok)).toBeNull();
     expect(checkUpload(student, { ...ok, kind: "docx" })).toBeNull();
     expect(checkUpload(student, { ...ok, kind: "pptx" })).toBe("TYPE_NOT_ALLOWED");
@@ -231,7 +311,7 @@ describe("summary and meter", () => {
     expect(paid.nextRefillAt).toBe("2026-10-03T23:00:00.000Z");
 
     const freeSummary = summariseWallet(wallet({ plan: "free", freeBalance: 45 }), free, { emailVerified: true, transactions: [], now });
-    expect(freeSummary.free).toEqual({ remaining: 45, total: 60, spent: 15 });
+    expect(freeSummary.free).toEqual({ remaining: 45, total: 100, spent: 0, weeklyTopUp: 15, nextTopUpAt: "2026-10-04T23:00:00.000Z" });
     expect(freeSummary.daily).toBeNull();
     expect(freeSummary.nextRefillAt).toBeNull();
   });

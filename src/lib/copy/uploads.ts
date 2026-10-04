@@ -101,6 +101,7 @@ export const UPLOADS_COPY = {
     "You are about to upload files related to this project, such as your results, logbook pages, notes or reference documents. They stay private to your account. Your files are used together with your selected papers when writing.",
   addDialogTypes: "Accepted file types on your plan",
   addDialogChoose: "Choose files",
+  addDialogDrop: "Drag files here, or click to choose",
   dropOnBar: "Drop files to add them to this project",
   /** A file marked as the project's format guide (one per project; the newest replaces the previous one). */
   formatGuide: {

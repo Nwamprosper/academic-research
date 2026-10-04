@@ -1,5 +1,6 @@
 import "server-only";
 import type { CitationStyleId } from "@/lib/ai/citations";
+import { getPlanConfig } from "@/lib/billing/config";
 import { canExport, chargeAction } from "@/lib/billing/gate";
 import type { ReasonCode } from "@/lib/billing/types";
 import { EXPORT_COPY } from "@/lib/copy/export";
@@ -11,7 +12,9 @@ import { blobConfigured, writeBlob } from "@/lib/uploads/blob";
 import { addStorage } from "@/lib/uploads/storage";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import { printAssets } from "./assets";
-import { buildPrintDocument } from "./html";
+import { buildDocx } from "./docx";
+import { EXPORT_MIME, isDocumentFormat, type DocumentFormat } from "./formats";
+import { buildPrintDocument, type PrintInput } from "./html";
 import { BrowserUnavailableError, renderPdf, type RenderTimings } from "./pdf";
 import { coverFor, exportFileName, loadReferencePapers } from "./queries";
 import { buildPrintReferences, citationStyleOf, isCitationStyle } from "./references";
@@ -38,24 +41,33 @@ export class ExportError extends Error {
 
 export type ExportResult =
   | { stored: true; exportId: string }
-  /** No Blob store (or storing failed): the PDF goes back in the response and is not kept. */
-  | { stored: false; exportId: string; pdf: Uint8Array; filename: string };
+  /** No Blob store (or storing failed): the file goes back in the response and is not kept. */
+  | { stored: false; exportId: string; file: Uint8Array; contentType: string; filename: string };
 
-export function exportPath(userId: string, projectId: string, generationId: string, now: Date): string {
-  return `exports/${userId}/${projectId}/${generationId}-${now.getTime()}.pdf`;
+async function planOf(userId: string) {
+  const account = await db.user.findUnique({ where: { id: userId }, select: { plan: true } });
+  return getPlanConfig(account?.plan ?? "free");
+}
+
+export function exportPath(userId: string, projectId: string, generationId: string, now: Date, format: DocumentFormat = "pdf"): string {
+  return `exports/${userId}/${projectId}/${generationId}-${now.getTime()}.${format}`;
 }
 
 /**
- * Builds the PDF of a finished output and stores it privately for 7 days (or returns it directly when no
- * Blob store is configured). The reference style defaults to the project's. Checks: ownership, finished output, plan (Free: EXPORT_LOCKED; lapsed:
- * NEED_UPGRADE; unverified email: EMAIL_UNVERIFIED) and the per-minute rate limit.
+ * Builds the PDF (or, on Student and Pro, the Word file) of a finished output and stores it privately for
+ * 7 days (or returns it directly when no Blob store is configured). The reference style defaults to the
+ * project's. Checks: ownership, finished output, plan (format not in the plan: NEED_UPGRADE; lapsed:
+ * NEED_UPGRADE; unverified email: EMAIL_UNVERIFIED) and the per-minute rate limit. Free PDFs carry the
+ * light Free plan watermark.
  */
 export async function createExport(
   userId: string,
-  input: { projectId: string; outputId: string; style?: unknown },
+  input: { projectId: string; outputId: string; style?: unknown; format?: unknown },
   now = new Date(),
 ): Promise<ExportResult> {
   if (input.style !== undefined && input.style !== null && !isCitationStyle(input.style)) throw new ExportError(E.badRequest, 400);
+  if (input.format !== undefined && input.format !== null && !isDocumentFormat(input.format)) throw new ExportError(E.badFormat, 400);
+  const format: DocumentFormat = isDocumentFormat(input.format) ? input.format : "pdf";
   const output = await db.generation.findFirst({
     where: { id: input.outputId, projectId: input.projectId, userId, OR: [{ task: { notIn: HIDDEN_TASKS } }, { task: FULL_DOCUMENT_TASK }] },
     select: {
@@ -74,8 +86,10 @@ export async function createExport(
   if (!output) throw new ExportError(E.notFound, 404);
   if ((output.status !== "complete" && output.status !== "flagged") || !output.content) throw new ExportError(E.notFinished, 409);
 
-  const gate = await canExport(userId);
+  const gate = await canExport(userId, format === "docx" ? "export-docx" : "export-pdf");
   if (!gate.ok) throw new ExportError(gate.message, 402, gate.reason);
+
+  const plan = await planOf(userId);
 
   const recent = await db.export.count({ where: { userId, createdAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) } } });
   if (recent >= EXPORT_RATE_LIMIT) throw new ExportError(E.tooMany, 429);
@@ -90,7 +104,7 @@ export async function createExport(
   const started = performance.now();
   const [paperMap, assets, resolved] = await Promise.all([
     loadReferencePapers(stored),
-    printAssets(),
+    format === "pdf" ? printAssets() : null,
     resolveProjectLayout({
       kind,
       project: output.project,
@@ -103,52 +117,41 @@ export async function createExport(
   const layout = full ? frozenLayout(resolved.layout, full.template) : resolved.layout;
   const loadMs = Math.round(performance.now() - started);
 
-  let pdf: Uint8Array;
+  const printInput: PrintInput = {
+    cover,
+    kind,
+    markdown: output.content,
+    references: buildPrintReferences(stored, paperMap, style),
+    style,
+    layout,
+    ...(full ? { frontContent: full.frontContent, appendices: full.appendices } : {}),
+  };
+
+  let file: Uint8Array;
   try {
-    const htmlStarted = performance.now();
-    const doc = buildPrintDocument(
-      {
-        cover,
-        kind,
-        markdown: output.content,
-        references: buildPrintReferences(stored, paperMap, style),
-        style,
-        layout,
-        ...(full ? { frontContent: full.frontContent, appendices: full.appendices } : {}),
-      },
-      { assetCss: assets.fontCss, sansCss: assets.sansCss, mathCss: assets.mathCss },
-    );
-    const html = doc.html;
-    const htmlMs = Math.round(performance.now() - htmlStarted);
-    const timings: Partial<RenderTimings> = {};
-    pdf = await renderPdf(html, timings, doc.print);
-    console.info(
-      JSON.stringify({
-        event: "export.timing",
-        loadMs,
-        htmlMs,
-        htmlKb: Math.round(html.length / 1024),
-        ...timings,
-        totalMs: Math.round(performance.now() - started),
-      }),
-    );
+    if (format === "docx") {
+      file = await buildDocx(printInput);
+      console.info(JSON.stringify({ event: "export.timing", format, loadMs, totalMs: Math.round(performance.now() - started) }));
+    } else {
+      file = await printPdf(printInput, assets!, plan.exportWatermark, loadMs, started);
+    }
   } catch (error) {
     const unavailable = error instanceof BrowserUnavailableError;
-    console.error(JSON.stringify({ event: "export.render_failed", unavailable, error: error instanceof Error ? error.name : "UnknownError" }));
+    console.error(JSON.stringify({ event: "export.render_failed", format, unavailable, error: error instanceof Error ? error.name : "UnknownError" }));
     throw new ExportError(unavailable ? E.unavailable : E.failed, unavailable ? 503 : 500);
   }
 
   const expiresAt = new Date(now.getTime() + EXPORT_TTL_MS);
-  const base = { userId, projectId: input.projectId, generationId: output.id, format: "pdf", citationStyle: style, bytes: pdf.byteLength, expiresAt };
+  const base = { userId, projectId: input.projectId, generationId: output.id, format, citationStyle: style, bytes: file.byteLength, expiresAt };
   let result: ExportResult | null = null;
 
   if (blobConfigured()) {
-    const blobPath = exportPath(userId, input.projectId, output.id, now);
+    const blobPath = exportPath(userId, input.projectId, output.id, now, format);
     try {
-      await writeBlob(blobPath, pdf, "application/pdf");
+      await writeBlob(blobPath, file, EXPORT_MIME[format]);
       const row = await db.$transaction(async (tx) => {
         const created = await tx.export.create({ data: { ...base, blobPath, status: "ready" }, select: { id: true } });
-        await addStorage(tx, userId, pdf.byteLength);
+        await addStorage(tx, userId, file.byteLength);
         return created;
       });
       result = { stored: true, exportId: row.id };
@@ -158,13 +161,36 @@ export async function createExport(
   }
   if (!result) {
     const row = await db.export.create({ data: { ...base, blobPath: null, status: "streamed" }, select: { id: true } });
-    result = { stored: false, exportId: row.id, pdf, filename: exportFileName(cover.title, cover.documentType) };
+    result = { stored: false, exportId: row.id, file, contentType: EXPORT_MIME[format], filename: exportFileName(cover.title, cover.documentType, format) };
   }
 
+  const action = format === "docx" ? "export-docx" : "export-pdf";
   try {
-    await chargeAction(userId, "export-pdf", { note: `export:${result.exportId}` });
+    await chargeAction(userId, action, { note: `export:${result.exportId}` });
   } catch (error) {
-    console.error(JSON.stringify({ event: "billing.charge_failed", action: "export-pdf", error: error instanceof Error ? error.name : "UnknownError" }));
+    console.error(JSON.stringify({ event: "billing.charge_failed", action, error: error instanceof Error ? error.name : "UnknownError" }));
   }
   return result;
+}
+
+async function printPdf(input: PrintInput, assets: Awaited<ReturnType<typeof printAssets>>, watermark: boolean, loadMs: number, started: number): Promise<Uint8Array> {
+  const htmlStarted = performance.now();
+  const doc = buildPrintDocument(input, { assetCss: assets.fontCss, sansCss: assets.sansCss, mathCss: assets.mathCss });
+  const html = doc.html;
+  const htmlMs = Math.round(performance.now() - htmlStarted);
+  const timings: Partial<RenderTimings> = {};
+  const print = watermark ? { ...doc.print, paginate: { ...doc.print.paginate, watermark: EXPORT_COPY.watermark } } : doc.print;
+  const pdf = await renderPdf(html, timings, print);
+  console.info(
+    JSON.stringify({
+      event: "export.timing",
+      format: "pdf",
+      loadMs,
+      htmlMs,
+      htmlKb: Math.round(html.length / 1024),
+      ...timings,
+      totalMs: Math.round(performance.now() - started),
+    }),
+  );
+  return pdf;
 }

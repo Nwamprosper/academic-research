@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyBrief, type Brief } from "@/lib/brief/schema";
-import { IT_REPORT_CHAPTERS, NO_REFERENCES_PLACEHOLDER } from "@/lib/it-report/chapters";
+import { IT_REPORT_CHAPTERS, IT_REPORT_LOCKED_CHAPTERS, IT_REPORT_PREVIEW_CHAPTERS, NO_REFERENCES_PLACEHOLDER } from "@/lib/it-report/chapters";
 import { buildContext } from "@/lib/rag/context";
 import { chunk } from "@/lib/rag/__tests__/fixtures";
 import { fileSourceKey } from "@/lib/rag/types";
@@ -65,6 +65,17 @@ describe("IT report task", () => {
       last = at;
       expect(content).toContain(chapter.guidance);
     }
+  });
+
+  it("asks only for Chapter One (and the References line) in the Free-plan preview", () => {
+    const content = buildPrompt("it-report", { context: noSources, brief, chapters: IT_REPORT_PREVIEW_CHAPTERS }).messages.at(-1)!.content;
+    expect(content).toMatch(/Write only the opening part/);
+    expect(content).toContain(`## Chapter 1: ${IT_REPORT_CHAPTERS[0].title}`);
+    expect(content).toContain("## References");
+    expect(content).not.toContain("## Chapter 2:");
+    expect(IT_REPORT_LOCKED_CHAPTERS.map((c) => c.number)).toEqual([2, 3, 4, 5]);
+    const full = buildPrompt("it-report", { context: noSources, brief }).messages.at(-1)!.content;
+    expect(full).not.toMatch(/Write only the opening part/);
   });
 
   it("asks for the references placeholder only when nothing can be cited", () => {

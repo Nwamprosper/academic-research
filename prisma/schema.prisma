@@ -46,6 +46,7 @@ model User {
   projectFiles       ProjectFile[]
   exports            Export[]
   fullDocuments      FullDocument[]
+  outputVersions     OutputVersion[]
 }
 
 /// Links an OAuth identity (e.g. google) to a user. Sessions stay JWT, so no tokens are stored.
@@ -112,6 +113,20 @@ model PlanConfig {
   storageQuotaBytes BigInt   @default(0)
   canExport         Boolean  @default(false)
   freeDocumentShort Boolean  @default(false)
+  /// Semester pass price (display only until payments); 0 = none.
+  semesterPriceKobo Int      @default(0)
+  /// Free plan: coins added every Monday (WAT) to an active, verified account, up to freeBalanceCap.
+  weeklyTopUp       Int      @default(0)
+  /// Free plan: the weekly top-up never takes the balance above this.
+  freeBalanceCap    Int?
+  /// Full documents and IT reports are written as a preview (preliminary pages and the first chapter).
+  documentPreview   Boolean  @default(false)
+  /// "pdf" | "docx" | "citations"
+  exportFormats     String[] @default([])
+  /// Exported PDFs carry a light "Free plan" watermark.
+  exportWatermark   Boolean  @default(false)
+  /// Earlier versions of rewritten outputs are kept.
+  versionHistory    Boolean  @default(false)
   updatedAt         DateTime @updatedAt
 }
 
@@ -137,6 +152,8 @@ model CoinWallet {
   lastDailyRefillAt DateTime?
   monthResetAt      DateTime?
   freeGranted       Boolean   @default(false)
+  /// Free plan: when the last weekly top-up was applied (one per WAT week, Monday to Sunday).
+  lastWeeklyTopUpAt DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -518,6 +535,7 @@ model Generation {
   exports   Export[]
   segments  DocumentSegment[]
   fullDocument FullDocument?     @relation("FullDocumentOutput")
+  versions  OutputVersion[]
 
   @@index([userId, createdAt])
   @@index([projectId, createdAt])
@@ -532,7 +550,7 @@ model Export {
   userId        String
   projectId     String
   generationId  String
-  /// "pdf" ("docx" later)
+  /// "pdf" | "docx"
   format        String   @default("pdf")
   /// "harvard" | "apa"
   citationStyle String
@@ -551,6 +569,28 @@ model Export {
   @@index([userId, createdAt])
   @@index([generationId, createdAt])
   @@index([expiresAt])
+}
+
+/// An earlier version of an output, kept when the output is rewritten or restored (plans with version
+/// history; the newest VERSION_LIMIT per output are kept).
+model OutputVersion {
+  id           String   @id @default(cuid())
+  userId       String
+  generationId String
+  content      String
+  rawContent   String?
+  references   Json?
+  /// "rewrite" | "restore"
+  reason       String
+  /// Chapter id when a chapter rewrite replaced this version, e.g. "chapter-3".
+  section      String?
+  createdAt    DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation Generation @relation(fields: [generationId], references: [id], onDelete: Cascade)
+
+  @@index([generationId, createdAt])
+  @@index([userId])
 }
 
 model GenerationCitation {

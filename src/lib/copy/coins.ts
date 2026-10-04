@@ -6,6 +6,9 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en
 export const COINS_COPY = {
   meterLabel: "Coins",
   meterOpen: "Show coin details",
+  pillLeft: (n: number) => `${n.toLocaleString("en-GB")} ${n === 1 ? "coin" : "coins"} left`,
+  pillToday: (n: number) => `${n.toLocaleString("en-GB")} today`,
+  pillLabel: "Coins left. See plans",
   today: "Today",
   thisMonth: "This month",
   coins: "Coins",
@@ -16,7 +19,11 @@ export const COINS_COPY = {
   spentTotal: "Spent",
   nextRefill: "Next daily refill",
   monthReset: "Month renews",
-  freeNote: "Free coins are granted once and do not refill.",
+  freeNote: (weekly: number, cap: number) =>
+    weekly > 0
+      ? `${plural(weekly, "coin is", "coins are")} added every Monday while you are active, up to ${cap.toLocaleString("en-GB")}.`
+      : "Free coins are granted once and do not refill.",
+  nextTopUp: "Next weekly coins",
   recent: "Recent activity",
   noActivity: "No coins spent yet.",
   viewPlans: "View plans",
@@ -39,6 +46,7 @@ export const COINS_COPY = {
     "lit-review-short": "Literature review (short)",
     background: "Background of the study",
     "it-report": "IT report",
+    "it-report-preview": "IT report (Chapter One)",
     presentation: "Presentation",
     rewrite: "Section rewrite",
     qa: "Question answered",
@@ -46,6 +54,8 @@ export const COINS_COPY = {
     "summary-detailed": "Detailed summary",
     "summary-academic": "Academic summary",
     "export-pdf": "PDF export",
+    "export-docx": "Word export",
+    "export-citations": "Citation export",
     "full-project": "Full project",
     "full-proposal": "Full research proposal",
     "full-paper": "Full paper",
@@ -55,6 +65,7 @@ export const COINS_COPY = {
     grant: "Free coins",
     refill: "Daily refill",
     reset: "Monthly coins",
+    "top-up": "Weekly coins",
   } as Record<string, string>,
   reasons: {
     NEED_UPGRADE: "This feature is not included in your plan. Upgrade to continue.",

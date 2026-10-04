@@ -21,7 +21,7 @@ import { isDocumentUsed, isPlanLocked, opensUpgradeScreen, type LockState } from
 import { WALLET_EVENT, type ActionPrice, type NextStepPricing, type ReasonCode } from "@/lib/billing/types";
 import type { Brief } from "@/lib/brief/schema";
 import type { FullDocumentOffer } from "@/lib/full-document/types";
-import { NEXT_STEP_COPY, OUTPUT_COPY, PICKS_COPY, type NextStepId } from "@/lib/copy";
+import { NEXT_STEP_COPY, OUTPUT_COPY, type NextStepId } from "@/lib/copy";
 import { COINS_COPY, suggestsUpgrade } from "@/lib/copy/coins";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
@@ -34,10 +34,10 @@ import {
   type OutputKind,
   type SummaryFormat,
 } from "@/lib/generation/types";
-import { AddMaterialsButton, AddMaterialsDialog } from "./add-materials-dialog";
-import { AlertIcon, ArrowRightIcon, BookmarkIcon, ChevronDownIcon, FileTextIcon, LockIcon, XIcon } from "./icons";
+import { AddMaterialsDialog } from "./add-materials-dialog";
+import { AlertIcon, ArrowRightIcon, ChevronDownIcon, FileTextIcon, LockIcon, PlusIcon, XIcon } from "./icons";
 import { Loader } from "./loader";
-import { closesOnKey, closesOnPointer } from "./panel-dismiss";
+import { closesOnKey } from "./panel-dismiss";
 import { ProjectBrief, type BriefFlush } from "./project-brief";
 import { ProjectFiles, type FilesConfig, type ProjectUploads } from "./project-files";
 import { cx } from "./ui";
@@ -48,7 +48,7 @@ import { VoiceInputButton } from "./voice-input-button";
 
 type Reply = { text: string; tone: "info" | "error"; upgrade?: boolean };
 
-/** Sections of the optional area under the bar. */
+/** Sections of the optional area inside the panel. */
 export type PanelSection = "instructions" | "details" | "files";
 export type PanelState = { open: boolean; focus: PanelSection | null };
 
@@ -56,7 +56,7 @@ export type PanelState = { open: boolean; focus: PanelSection | null };
 export type ProjectPanelData = {
   brief: { initial: Brief | null; raw: string | null; price: ActionPrice; analysisAvailable: boolean };
   uploads: { state: LockState; config: FilesConfig | null };
-  /** "Write full project" (or dissertation, thesis…) when the work type offers it. */
+  /** "Full project" (or dissertation, thesis…) when the work type offers it. */
   fullDocument?: FullDocumentOffer | null;
 };
 
@@ -66,6 +66,9 @@ const SECTION_ID: Record<PanelSection, string> = {
   files: "next-step-files",
 };
 
+/** Cards in the order of the picture: the quickest first, the full document last. */
+const CARD_ORDER: NextStepId[] = ["summary", "background", "lit-review"];
+
 const WIDE_QUERY = "(min-width: 40rem)";
 
 function subscribeWide(onChange: () => void) {
@@ -74,7 +77,7 @@ function subscribeWide(onChange: () => void) {
   return () => query.removeEventListener("change", onChange);
 }
 
-/** True from the `sm` breakpoint up; the optional area is inline there and a bottom sheet below it. */
+/** True from the `sm` breakpoint up; the panel is inline there and a bottom sheet below it. */
 function useWide(): boolean {
   return useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE_QUERY).matches, () => true);
 }
@@ -85,15 +88,15 @@ function priceFor(pricing: NextStepPricing, kind: OutputKind, format: SummaryFor
 }
 
 /**
- * "Choose a next step": question input with "+" (add materials) and voice input, the three next-step options
- * once a paper is selected or a file is ready, and a closable "Optional instructions" area with the
- * per-request instructions, Project details and Files.
+ * "Step 2": what to create from the selected papers and ready files. Option cards show their cost and
+ * requirement; a question box answers from the same sources; "Add materials" and a closable
+ * "Optional instructions" area (instructions, project details, files) sit underneath. On phones the
+ * panel opens as a bottom sheet from a sticky button.
  */
 export function NextStepBar({
   projectId,
   count,
   pricing,
-  onOpenPicks,
   data,
   uploads,
   panel,
@@ -103,7 +106,6 @@ export function NextStepBar({
   /** Selected papers. */
   count: number;
   pricing: NextStepPricing;
-  onOpenPicks: () => void;
   data: ProjectPanelData;
   /** The project's uploads (ready files count as sources together with the selected papers). */
   uploads: ProjectUploads;
@@ -118,13 +120,13 @@ export function NextStepBar({
   const [busy, setBusy] = useState<NextStepId | "qa" | null>(null);
   const [instructions, setInstructions] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [savedBrief, setSavedBrief] = useState<Brief | null>(data.brief.initial);
   const flushBrief = useRef<BriefFlush | null>(null);
   const [, startTransition] = useTransition();
   const { openUpgrade } = useUpgradePrompt();
   const inputRef = useRef<HTMLInputElement>(null);
-  const barRef = useRef<HTMLDivElement>(null);
   const dictation = useDictation({ value: text, onChange: setText, maxLength: MAX_QUESTION_LENGTH * 2, inputRef });
   const wide = useWide();
   const readyFiles = uploads.files.filter((f) => f.status === "ready").length;
@@ -134,25 +136,15 @@ export function NextStepBar({
   const openPanel = useCallback((focus: PanelSection | null = null) => onPanelChange({ open: true, focus }), [onPanelChange]);
   const closePanel = useCallback(() => onPanelChange({ open: false, focus: null }), [onPanelChange]);
 
-  // Inline area (wide screens): Esc and a press outside the bar close it; the bottom sheet handles its own.
+  // Esc closes the optional area (the bottom sheet handles its own Esc first).
   useEffect(() => {
-    if (!panel.open || !wide) return;
+    if (!panel.open || sheetOpen) return;
     const onKey = (event: KeyboardEvent) => {
       if (!event.defaultPrevented && closesOnKey(true, event.key)) closePanel();
     };
-    const onPointer = (event: PointerEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      const insideBar = Boolean(target && barRef.current?.contains(target));
-      const insideDialog = Boolean(target?.closest('[role="dialog"], [role="alertdialog"]'));
-      if (closesOnPointer({ open: true, wide, insidePanel: insideBar, insideToggle: insideBar, insideDialog })) closePanel();
-    };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
-    };
-  }, [panel.open, wide, closePanel]);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panel.open, sheetOpen, closePanel]);
 
   /** Explains a blocked option; plan locks and empty coins also open the upgrade screen. */
   function explainBlocked(reason: ReasonCode, message: string) {
@@ -220,8 +212,7 @@ export function NextStepBar({
     dictation.accept();
     const question = text.trim();
     if (!question) {
-      if (selected === "summary") start("summary", "summary", { format });
-      else setReply({ text: hasSources ? NEXT_STEP_COPY.questionEmpty : NEXT_STEP_COPY.selectFirst, tone: "info" });
+      setReply({ text: hasSources ? NEXT_STEP_COPY.questionEmpty : NEXT_STEP_COPY.selectFirst, tone: "info" });
       return;
     }
     if (question.length > MAX_QUESTION_LENGTH) {
@@ -231,7 +222,7 @@ export function NextStepBar({
     start("qa", "qa", { question });
   }
 
-  /** "+": Free sees the upgrade screen (uploads are locked); paid plans get the add-materials dialog. */
+  /** Plans without uploads see the upgrade screen; others get the add-materials dialog. */
   function addMaterials() {
     if (!uploads.enabled) {
       openUpgrade({ reason: "NEED_UPGRADE" });
@@ -246,13 +237,13 @@ export function NextStepBar({
     openPanel("files");
   }
 
-  function onDragOver(event: DragEvent<HTMLDivElement>) {
+  function onDragOver(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault();
     setDragging(true);
   }
 
-  function onDrop(event: DragEvent<HTMLDivElement>) {
+  function onDrop(event: DragEvent<HTMLElement>) {
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
     setDragging(false);
@@ -267,37 +258,33 @@ export function NextStepBar({
     addChosen(Array.from(event.dataTransfer.files));
   }
 
-  const hasInstructions = instructions.trim().length > 0;
-  const panelContent = (
-    <OptionsPanel
-      projectId={projectId}
-      plan={pricing.plan}
-      data={data}
-      brief={savedBrief}
-      flushRef={flushBrief}
-      uploads={uploads}
-      instructions={instructions}
-      onInstructions={setInstructions}
-      disabled={busy !== null}
-      onBriefSaved={setSavedBrief}
-    />
-  );
+  function cardMeta(id: NextStepId): string {
+    const coins = id === "summary" ? NEXT_STEP_COPY.fromCoins(Math.min(...SUMMARY_FORMATS.map((f) => pricing.summary[f].coins))) : NEXT_STEP_COPY.coins(pricing[id].coins);
+    return MIN_SOURCES[id] > 1 ? `${coins} · ${NEXT_STEP_COPY.needs(MIN_SOURCES[id])}` : coins;
+  }
 
-  return (
-    <div ref={barRef} className="animate-fade-up sticky bottom-4 z-20 mt-8">
+  const hasInstructions = instructions.trim().length > 0;
+  const titleId = "step2-title";
+
+  const body = (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id={titleId} className="text-lg font-bold tracking-tight text-ink">
+          {dragging ? UPLOADS_COPY.dropOnBar : NEXT_STEP_COPY.step2Title(sources)}
+        </h2>
+        <p className="text-xs font-medium text-muted">{NEXT_STEP_COPY.costNote}</p>
+      </div>
+      {!hasSources && <p className="mt-1 text-sm text-muted">{NEXT_STEP_COPY.step2Empty}</p>}
+
       {reply && (
         <div
           role={reply.tone === "error" ? "alert" : "status"}
           className={cx(
-            "animate-fade-up mb-2 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm shadow-pop",
-            reply.tone === "error" ? "border-danger/30 bg-danger-bg text-danger" : "border-line bg-surface text-ink",
+            "animate-fade-up mt-3 flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm",
+            reply.tone === "error" ? "border-danger/30 bg-danger-bg text-danger" : "border-accent/30 bg-accent-soft text-ink",
           )}
         >
-          {reply.tone === "error" ? (
-            <AlertIcon className="mt-0.5 size-4 shrink-0 text-danger" />
-          ) : (
-            <FileTextIcon className="mt-0.5 size-4 shrink-0 text-accent" />
-          )}
+          {reply.tone === "error" ? <AlertIcon className="mt-0.5 size-4 shrink-0 text-danger" /> : <FileTextIcon className="mt-0.5 size-4 shrink-0 text-accent" />}
           <p className="flex-1 leading-relaxed">
             {reply.text}
             {reply.upgrade && (
@@ -314,188 +301,219 @@ export function NextStepBar({
             onClick={() => setReply(null)}
             className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:bg-sunken hover:text-ink"
             aria-label={NEXT_STEP_COPY.dismiss}
+            title={NEXT_STEP_COPY.dismiss}
           >
             <XIcon className="size-3.5" />
           </button>
         </div>
       )}
 
-      <div
-        onDragOver={onDragOver}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={onDrop}
-        className={cx(
-          "rounded-3xl border bg-surface p-3 shadow-pop transition-colors motion-reduce:transition-none",
-          dragging ? "border-accent ring-4 ring-accent/15" : "border-line",
-        )}
-      >
-        <form onSubmit={submit}>
-          <div className="flex items-center justify-between gap-3 px-2 pt-0.5">
-            <p className={cx("text-sm font-semibold", hasSources ? "text-ink" : "text-muted")}>
-              {dragging ? UPLOADS_COPY.dropOnBar : hasSources ? NEXT_STEP_COPY.prompt : NEXT_STEP_COPY.promptEmpty}
-            </p>
-            {hasSources && (
-              <button
-                type="button"
-                onClick={onOpenPicks}
-                className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-ink @4xl:hidden"
-              >
-                <BookmarkIcon className="size-3.5" />
-                {PICKS_COPY.count(sources)}
-              </button>
-            )}
-          </div>
-
-          <div className="mt-2 flex items-center gap-1.5 rounded-2xl bg-sunken py-1.5 pl-1.5 pr-1.5">
-            <AddMaterialsButton enabled={uploads.enabled} disabled={busy !== null} onClick={addMaterials} />
-
-            <input
-              ref={inputRef}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={hasSources ? NEXT_STEP_COPY.inputPlaceholder : NEXT_STEP_COPY.inputPlaceholderEmpty}
-              aria-label={NEXT_STEP_COPY.inputLabel}
-              aria-describedby="next-step-hint"
-              maxLength={MAX_QUESTION_LENGTH * 2}
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {CARD_ORDER.map((id) => {
+          const blocked = isBlocked(id);
+          const price = id === "lit-review" || id === "background" ? pricing[id] : undefined;
+          const locked = isPlanLocked(price);
+          const used = isDocumentUsed(price);
+          const short = !hasEnoughSources(id, count, readyFiles);
+          const note = used ? UPGRADE_COPY.documentUsed : locked ? NEXT_STEP_COPY.locked : blocked ? COINS_COPY.reasonShort : null;
+          return (
+            <OptionCard
+              key={id}
+              title={NEXT_STEP_COPY.cards[id]}
+              meta={cardMeta(id)}
+              note={note}
+              short={short}
+              active={selected === id && !blocked}
+              locked={locked}
+              blocked={blocked}
+              busy={busy === id}
               disabled={busy !== null}
-              readOnly={dictation.listening}
-              className="h-9 min-w-0 flex-1 bg-transparent pl-1 text-sm text-ink placeholder:text-faint focus:outline-none disabled:opacity-60"
+              expanded={id === "summary" ? selected === "summary" : undefined}
+              onClick={() => pick(id)}
             />
-            <VoiceInputButton dictation={dictation} placement="above" disabled={busy !== null} />
-            <button
-              type="submit"
-              aria-label={NEXT_STEP_COPY.send}
-              disabled={busy !== null}
-              className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-white transition-colors hover:bg-accent-hover disabled:opacity-60"
-            >
-              {busy === "qa" ? <Loader label={NEXT_STEP_COPY.starting} /> : <ArrowRightIcon className="size-4" strokeWidth={2.2} />}
-            </button>
-          </div>
-          <p id="next-step-hint" className="sr-only">
-            {NEXT_STEP_COPY.questionHint}
-          </p>
-
-          {hasSources && (
-            <div className="mt-2.5 flex flex-wrap gap-1.5 px-1 pb-0.5">
-              {NEXT_STEP_COPY.options.map((option) => {
-                const blocked = isBlocked(option.id);
-                const active = selected === option.id && !blocked;
-                const price = option.id === "lit-review" || option.id === "background" ? pricing[option.id] : undefined;
-                const locked = isPlanLocked(price);
-                const used = isDocumentUsed(price);
-                const note = used ? UPGRADE_COPY.documentUsed : blocked ? COINS_COPY.reasonShort : null;
-                return (
-                  <OptionChip
-                    key={option.id}
-                    label={option.label}
-                    note={note}
-                    active={active}
-                    blocked={blocked}
-                    locked={locked}
-                    busy={busy === option.id}
-                    disabled={busy !== null}
-                    expanded={option.id === "summary" ? selected === "summary" : undefined}
-                    onClick={() => pick(option.id)}
-                  />
-                );
-              })}
-              {data.fullDocument && <FullDocumentChip offer={data.fullDocument} disabled={busy !== null} onUpgrade={() => openUpgrade({ reason: "NEED_UPGRADE" })} />}
-            </div>
-          )}
-
-          {selected === "summary" && hasSources && (
-            <div className="animate-fade-up mt-3 rounded-2xl border border-line bg-canvas/60 p-3">
-              <p className="px-1 text-xs font-semibold text-ink" id="summary-format-label">
-                {NEXT_STEP_COPY.formatTitle}
-              </p>
-              <div role="radiogroup" aria-labelledby="summary-format-label" className="mt-2 grid gap-1.5 sm:grid-cols-3">
-                {SUMMARY_FORMATS.map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    role="radio"
-                    aria-checked={format === f}
-                    onClick={() => setFormat(f)}
-                    className={cx(
-                      "rounded-xl border px-3 py-2 text-left transition-colors",
-                      format === f ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong",
-                    )}
-                  >
-                    <span className={cx("block text-xs font-semibold", format === f ? "text-accent-ink" : "text-ink")}>
-                      {NEXT_STEP_COPY.formats[f].label}
-                    </span>
-                    <span className="mt-0.5 block text-[0.6875rem] leading-snug text-muted">{NEXT_STEP_COPY.formats[f].hint}</span>
-                    {pricing.summary[f].blocked && (
-                      <span className="mt-1 block text-[0.6875rem] font-medium text-faint">{COINS_COPY.reasonShort}</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-2.5 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => start("summary", "summary", { format })}
-                  disabled={busy !== null}
-                  className="inline-flex h-8 items-center gap-2 rounded-lg bg-accent px-3 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover disabled:opacity-60"
-                >
-                  {busy === "summary" ? <Loader label={NEXT_STEP_COPY.starting} showLabel /> : NEXT_STEP_COPY.summarise}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
-            <button
-              type="button"
-              onClick={() => (panel.open ? closePanel() : openPanel())}
-              aria-expanded={panel.open}
-              aria-controls="next-step-options"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-accent-ink hover:underline"
-            >
-              {panel.open ? NEXT_STEP_COPY.instructionsHide : NEXT_STEP_COPY.instructionsToggle}
-              <ChevronDownIcon className={cx("size-3.5 transition-transform motion-reduce:transition-none", panel.open && "rotate-180")} />
-            </button>
-            {!panel.open && hasInstructions && <span className="text-[0.6875rem] text-faint">{NEXT_STEP_COPY.instructionsAdded}</span>}
-          </div>
-        </form>
-
-        {wide ? (
-          <div
-            id="next-step-options"
-            role="region"
-            aria-labelledby="next-step-options-title"
-            hidden={!panel.open}
-            className="animate-fade-up mt-3 max-h-[min(60dvh,40rem)] overflow-y-auto rounded-2xl border border-line bg-canvas/60 p-3 sm:p-4"
-          >
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <h2 id="next-step-options-title" className="text-sm font-semibold text-ink">
-                {NEXT_STEP_COPY.instructionsToggle}
-              </h2>
-              <CloseButton onClick={closePanel} />
-            </div>
-            <PanelScroller open={panel.open} focus={panel.focus} />
-            {panelContent}
-          </div>
-        ) : (
-          <OptionsSheet open={panel.open} onClose={closePanel}>
-            <PanelScroller open={panel.open} focus={panel.focus} />
-            {panelContent}
-          </OptionsSheet>
+          );
+        })}
+        {data.fullDocument && (
+          <FullDocumentCard
+            offer={data.fullDocument}
+            short={data.fullDocument.minSources != null && sources < data.fullDocument.minSources}
+            disabled={busy !== null}
+            onUpgrade={() => openUpgrade({ reason: "NEED_UPGRADE", message: data.fullDocument?.upgradeMessage })}
+          />
         )}
       </div>
 
-      {uploads.enabled && (
-        <AddMaterialsDialog
-          open={dialogOpen}
-          config={uploads.config}
-          configured={uploads.configured}
-          onClose={() => setDialogOpen(false)}
-          onFiles={addChosen}
-        />
+      {selected === "summary" && (
+        <div className="animate-fade-up mt-3 rounded-2xl border border-line bg-canvas/60 p-3">
+          <p className="px-1 text-sm font-semibold text-ink" id="summary-format-label">
+            {NEXT_STEP_COPY.formatTitle}
+          </p>
+          <div role="radiogroup" aria-labelledby="summary-format-label" className="mt-2 grid gap-2 sm:grid-cols-3">
+            {SUMMARY_FORMATS.map((f) => (
+              <button
+                key={f}
+                type="button"
+                role="radio"
+                aria-checked={format === f}
+                onClick={() => setFormat(f)}
+                className={cx(
+                  "rounded-xl border-2 px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  format === f ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong",
+                )}
+              >
+                <span className={cx("flex items-baseline justify-between gap-2 text-sm font-semibold", format === f ? "text-accent-ink" : "text-ink")}>
+                  {NEXT_STEP_COPY.formats[f].label}
+                  <span className="text-xs font-medium text-muted">{NEXT_STEP_COPY.coins(pricing.summary[f].coins)}</span>
+                </span>
+                <span className="mt-0.5 block text-xs leading-snug text-muted">{NEXT_STEP_COPY.formats[f].hint}</span>
+                {pricing.summary[f].blocked && <span className="mt-1 block text-xs font-medium text-faint">{COINS_COPY.reasonShort}</span>}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={() => start("summary", "summary", { format })}
+              disabled={busy !== null}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-[0.98] disabled:opacity-60 motion-reduce:active:scale-100"
+            >
+              {busy === "summary" ? <Loader label={NEXT_STEP_COPY.starting} showLabel /> : NEXT_STEP_COPY.summarise}
+            </button>
+          </div>
+        </div>
       )}
-    </div>
+
+      <form onSubmit={submit} className="mt-5">
+        <label htmlFor="next-step-question" className="block text-sm font-semibold text-ink">
+          {NEXT_STEP_COPY.askTitle}
+        </label>
+        <div className="mt-2 flex items-center gap-1.5 rounded-2xl border border-line bg-canvas/60 py-1.5 pl-3 pr-1.5 transition focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10">
+          <input
+            id="next-step-question"
+            ref={inputRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={hasSources ? NEXT_STEP_COPY.inputPlaceholder : NEXT_STEP_COPY.inputPlaceholderEmpty}
+            aria-describedby="next-step-hint"
+            maxLength={MAX_QUESTION_LENGTH * 2}
+            disabled={busy !== null}
+            readOnly={dictation.listening}
+            className="h-9 min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-faint focus:outline-none disabled:opacity-60"
+          />
+          <VoiceInputButton dictation={dictation} placement="above" disabled={busy !== null} />
+          <button
+            type="submit"
+            aria-label={NEXT_STEP_COPY.send}
+            title={NEXT_STEP_COPY.send}
+            disabled={busy !== null}
+            className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-60 motion-reduce:active:scale-100"
+          >
+            {busy === "qa" ? <Loader label={NEXT_STEP_COPY.starting} /> : <ArrowRightIcon className="size-4" strokeWidth={2.2} />}
+          </button>
+        </div>
+        <p id="next-step-hint" className="mt-1 text-xs text-faint">
+          {NEXT_STEP_COPY.questionHint}
+        </p>
+      </form>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+        <button
+          type="button"
+          onClick={addMaterials}
+          disabled={busy !== null}
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink transition hover:border-accent/50 hover:bg-accent-soft hover:text-accent-ink disabled:opacity-60"
+        >
+          {uploads.enabled ? <PlusIcon className="size-4" strokeWidth={2.2} /> : <LockIcon className="size-4" />}
+          {NEXT_STEP_COPY.addMaterials}
+        </button>
+        <button
+          type="button"
+          onClick={() => (panel.open ? closePanel() : openPanel())}
+          aria-expanded={panel.open}
+          aria-controls="next-step-options"
+          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-ink transition hover:border-accent/50 hover:bg-accent-soft hover:text-accent-ink"
+        >
+          {panel.open ? NEXT_STEP_COPY.instructionsHide : NEXT_STEP_COPY.instructionsToggle}
+          <ChevronDownIcon className={cx("size-4 transition-transform motion-reduce:transition-none", panel.open && "rotate-180")} />
+        </button>
+        {!panel.open && hasInstructions && <span className="text-xs text-oa">{NEXT_STEP_COPY.instructionsAdded}</span>}
+      </div>
+
+      <div
+        id="next-step-options"
+        role="region"
+        aria-labelledby="next-step-options-title"
+        hidden={!panel.open}
+        className="animate-fade-up mt-3 rounded-2xl border border-line bg-canvas/60 p-3 sm:p-4"
+      >
+        <div className="mb-2 flex items-center justify-between gap-3">
+          <h3 id="next-step-options-title" className="text-sm font-semibold text-ink">
+            {NEXT_STEP_COPY.instructionsToggle}
+          </h3>
+          <CloseButton onClick={closePanel} />
+        </div>
+        <PanelScroller open={panel.open} focus={panel.focus} />
+        <OptionsPanel
+          projectId={projectId}
+          plan={pricing.plan}
+          data={data}
+          brief={savedBrief}
+          flushRef={flushBrief}
+          uploads={uploads}
+          instructions={instructions}
+          onInstructions={setInstructions}
+          disabled={busy !== null}
+          onBriefSaved={setSavedBrief}
+        />
+      </div>
+    </>
+  );
+
+  const dialog = uploads.enabled && (
+    <AddMaterialsDialog open={dialogOpen} config={uploads.config} configured={uploads.configured} onClose={() => setDialogOpen(false)} onFiles={addChosen} />
+  );
+
+  if (!wide) {
+    return (
+      <>
+        <div className="sticky bottom-3 z-20 mt-6">
+          <button
+            type="button"
+            onClick={() => setSheetOpen(true)}
+            aria-haspopup="dialog"
+            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-accent px-4 py-3.5 text-left text-white shadow-pop transition active:scale-[0.99] motion-reduce:active:scale-100"
+          >
+            <span className="min-w-0">
+              <span className="block text-sm font-bold">{NEXT_STEP_COPY.openSheet}</span>
+              <span className="block truncate text-xs text-white/80">{NEXT_STEP_COPY.step2Title(sources)}</span>
+            </span>
+            <ChevronDownIcon className="size-5 shrink-0 rotate-180" />
+          </button>
+        </div>
+        <Step2Sheet open={sheetOpen} onClose={() => setSheetOpen(false)} labelledBy={titleId}>
+          {body}
+        </Step2Sheet>
+        {dialog}
+      </>
+    );
+  }
+
+  return (
+    <section
+      aria-labelledby={titleId}
+      onDragOver={onDragOver}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={onDrop}
+      className={cx(
+        "animate-fade-up mt-8 rounded-3xl border bg-surface p-4 shadow-soft transition-colors motion-reduce:transition-none sm:p-6",
+        dragging ? "border-accent ring-4 ring-accent/15" : "border-line",
+      )}
+    >
+      {body}
+      {dialog}
+    </section>
   );
 }
 
@@ -506,15 +524,28 @@ function CloseButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       className="grid size-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-sunken hover:text-ink"
       aria-label={NEXT_STEP_COPY.instructionsClose}
+      title={NEXT_STEP_COPY.instructionsClose}
     >
       <XIcon className="size-4" />
     </button>
   );
 }
 
-function OptionChip({
-  label,
+const cardClass = (state: { active: boolean; muted: boolean }) =>
+  cx(
+    "group flex min-h-[5.5rem] w-full flex-col justify-between rounded-2xl border-2 p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent active:scale-[0.99] motion-reduce:active:scale-100",
+    state.active
+      ? "border-accent bg-accent-soft"
+      : state.muted
+        ? "border-dashed border-line bg-surface hover:border-line-strong"
+        : "border-line bg-surface hover:border-accent/60 hover:bg-accent-soft/40 hover:shadow-soft",
+  );
+
+function OptionCard({
+  title,
+  meta,
   note,
+  short,
   active,
   blocked,
   locked,
@@ -523,8 +554,11 @@ function OptionChip({
   expanded,
   onClick,
 }: {
-  label: string;
+  title: string;
+  meta: string;
   note: string | null;
+  /** Not enough sources yet: the requirement is highlighted and choosing the card explains it. */
+  short: boolean;
   active: boolean;
   blocked: boolean;
   locked: boolean;
@@ -537,44 +571,47 @@ function OptionChip({
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={active}
+      aria-pressed={expanded === undefined ? active : undefined}
       aria-expanded={expanded}
       aria-disabled={blocked || undefined}
       disabled={disabled}
-      className={cx(
-        "inline-flex items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed",
-        active
-          ? "border-accent bg-accent text-white"
-          : blocked
-            ? "border-dashed border-line bg-surface text-faint hover:border-line-strong"
-            : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink disabled:opacity-60",
-      )}
+      className={cx(cardClass({ active, muted: blocked || short }), "disabled:cursor-not-allowed disabled:opacity-60")}
     >
-      {busy && <Loader label={NEXT_STEP_COPY.starting} />}
-      {locked && !busy && <LockIcon className="size-3.5 shrink-0" />}
-      <span>
-        <span className="block">{label}</span>
-        {note && <span className={cx("block text-[0.6875rem] font-normal", active ? "text-white/80" : "text-faint")}>{note}</span>}
+      <span className="flex items-start justify-between gap-2">
+        <span className={cx("text-sm font-semibold", active ? "text-accent-ink" : blocked ? "text-muted" : "text-ink")}>{title}</span>
+        {busy ? (
+          <Loader label={NEXT_STEP_COPY.starting} className="text-accent" />
+        ) : locked ? (
+          <LockIcon className="size-4 shrink-0 text-faint" />
+        ) : (
+          <ArrowRightIcon className="size-4 shrink-0 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
+        )}
+      </span>
+      <span className="mt-3 block">
+        <span className={cx("block text-xs", short ? "font-medium text-paywall" : "text-muted")}>{meta}</span>
+        {note && <span className="mt-0.5 block text-xs font-medium text-faint">{note}</span>}
       </span>
     </button>
   );
 }
 
-/** "Write full …": opens the setup page, or the upgrade screen when the plan does not include it. */
-function FullDocumentChip({ offer, disabled, onUpgrade }: { offer: FullDocumentOffer; disabled: boolean; onUpgrade: () => void }) {
-  const className = cx(
-    "inline-flex items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-left text-xs font-semibold transition-colors",
-    offer.upgrade
-      ? "border-dashed border-line bg-surface text-faint hover:border-line-strong"
-      : "border-accent/40 bg-accent-soft text-accent-ink hover:border-accent",
-    disabled && "pointer-events-none opacity-60",
-  );
+/** The full document: opens the setup page, or the upgrade screen when the plan does not include it. */
+function FullDocumentCard({ offer, short, disabled, onUpgrade }: { offer: FullDocumentOffer; short: boolean; disabled: boolean; onUpgrade: () => void }) {
+  const className = cx(cardClass({ active: false, muted: offer.upgrade || short }), disabled && "pointer-events-none opacity-60");
+  const requirement = offer.minSources && offer.minSources > 1 && !offer.upgrade ? ` · ${NEXT_STEP_COPY.needs(offer.minSources)}` : "";
   const body = (
     <>
-      {offer.upgrade && <LockIcon className="size-3.5 shrink-0" />}
-      <span>
-        <span className="block">{offer.label}</span>
-        <span className="block text-[0.6875rem] font-normal text-faint">{offer.note}</span>
+      <span className="flex items-start justify-between gap-2">
+        <span className={cx("text-sm font-semibold", offer.upgrade ? "text-muted" : "text-ink")}>{offer.title ?? offer.label}</span>
+        {offer.upgrade ? (
+          <LockIcon className="size-4 shrink-0 text-faint" />
+        ) : (
+          <ArrowRightIcon className="size-4 shrink-0 text-faint transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
+        )}
+      </span>
+      <span className={cx("mt-3 block text-xs", short && !offer.upgrade ? "font-medium text-paywall" : "text-muted")}>
+        {offer.note}
+        {requirement}
       </span>
     </>
   );
@@ -604,12 +641,15 @@ function PanelScroller({ open, focus }: { open: boolean; focus: PanelSection | n
   return null;
 }
 
-/** Bottom sheet for the optional area on narrow screens (portal, so the sticky bar does not clip it). */
-function OptionsSheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+/** Bottom sheet holding the whole Step 2 panel on narrow screens (portal, so the sticky button does not clip it). */
+function Step2Sheet({ open, onClose, labelledBy, children }: { open: boolean; onClose: () => void; labelledBy: string; children: ReactNode }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (closesOnKey(open, e.key)) onClose();
+      if (closesOnKey(open, e.key)) {
+        e.preventDefault();
+        onClose();
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -620,14 +660,12 @@ function OptionsSheet({ open, onClose, children }: { open: boolean; onClose: () 
     <div className="fixed inset-0 z-50" hidden={!open}>
       <div className="absolute inset-0 bg-overlay" onClick={onClose} aria-hidden="true" />
       <div
-        id="next-step-options"
         role="dialog"
         aria-modal="true"
-        aria-label={NEXT_STEP_COPY.instructionsToggle}
-        className="animate-fade-up absolute inset-x-0 bottom-0 max-h-[85dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-surface p-4 pb-8 shadow-pop"
+        aria-labelledby={labelledBy}
+        className="animate-fade-up absolute inset-x-0 bottom-0 max-h-[88dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-surface p-4 pb-8 shadow-pop"
       >
-        <div className="mb-3 flex items-center justify-between px-1">
-          <h2 className="text-sm font-semibold text-ink">{NEXT_STEP_COPY.instructionsToggle}</h2>
+        <div className="mb-2 flex justify-end">
           <CloseButton onClick={onClose} />
         </div>
         {children}
@@ -678,7 +716,7 @@ function OptionsPanel({
           aria-describedby="next-step-instructions-hint"
           className="mt-1.5 w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-faint focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15 disabled:opacity-60"
         />
-        <p id="next-step-instructions-hint" className="mt-1 text-[0.6875rem] leading-snug text-faint">
+        <p id="next-step-instructions-hint" className="mt-1 text-xs leading-snug text-faint">
           {NEXT_STEP_COPY.instructionsHint}
         </p>
       </section>

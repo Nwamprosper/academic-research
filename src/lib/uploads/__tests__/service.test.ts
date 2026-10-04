@@ -158,8 +158,19 @@ describe("prepareUpload", () => {
     account.planStatus = "lapsed";
     expect(await reason()).toBe("NEED_UPGRADE");
     account = { ...account, plan: "free", planStatus: "active" };
-    expect(await reason()).toBe("NEED_UPGRADE");
+    expect(await reason({ name: "photo.png", contentType: "image/png" })).toBe("TYPE_NOT_ALLOWED");
+    expect(await reason({ size: 6 * MB })).toBe("FILE_TOO_LARGE");
+    setCounts({ monthly: 1 });
+    expect(await reason()).toBe("LIMIT_REACHED");
+    setCounts();
     expect(mocks.db.projectFile.create).not.toHaveBeenCalled();
+  });
+
+  it("lets Free upload one small PDF", async () => {
+    account = { ...account, plan: "free" };
+    const prepared = await prepareUpload(USER, body(), NOW);
+    expect(prepared.contentType).toBe("application/pdf");
+    expect(mocks.db.projectFile.create).toHaveBeenCalledTimes(1);
   });
 
   it("limits token requests per user per minute", async () => {
