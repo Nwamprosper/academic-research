@@ -208,7 +208,8 @@ describe("limits", () => {
     const ok = { kind: "pdf", bytes: 1024, storageBytesUsed: 0, monthlyCount: 0 };
     expect(checkUpload(free, ok)).toBe("NEED_UPGRADE");
     expect(checkUpload(student, ok)).toBeNull();
-    expect(checkUpload(student, { ...ok, kind: "docx" })).toBe("TYPE_NOT_ALLOWED");
+    expect(checkUpload(student, { ...ok, kind: "docx" })).toBeNull();
+    expect(checkUpload(student, { ...ok, kind: "pptx" })).toBe("TYPE_NOT_ALLOWED");
     expect(checkUpload(pro, { ...ok, kind: "docx" })).toBeNull();
     expect(checkUpload(student, { ...ok, bytes: 26 * 1024 * 1024 })).toBe("FILE_TOO_LARGE");
     expect(checkUpload(student, { ...ok, storageBytesUsed: 500 * 1024 * 1024 })).toBe("QUOTA_FULL");

@@ -53,7 +53,7 @@ function toState(row: CoinWallet): WalletState {
   };
 }
 
-function balances(state: WalletState) {
+export function balances(state: WalletState) {
   return { daily: state.dailyBalance, month: state.monthBalance, free: state.freeBalance };
 }
 
@@ -97,7 +97,7 @@ export async function getWallet(userId: string, client: Client = db): Promise<Lo
 }
 
 /** Locks the wallet row until the transaction ends (SELECT … FOR UPDATE). */
-async function lockWallet(tx: Prisma.TransactionClient, userId: string) {
+export async function lockWallet(tx: Prisma.TransactionClient, userId: string) {
   await ensureWalletRow(tx, userId);
   await tx.$queryRaw`SELECT "id" FROM "CoinWallet" WHERE "userId" = ${userId} FOR UPDATE`;
 }
@@ -124,21 +124,41 @@ export async function getWalletSummary(userId: string, client: Client = db): Pro
   const loaded = await getWallet(userId, client);
   return summaryOf(loaded, await recentTransactions(client, userId));
 }
+/** Full documents in these states no longer hold coins. */
+export const FULL_DOCUMENT_TERMINAL = ["complete", "failed", "cancelled"];
 
-/** Coins held by outputs still being drafted, and whether one of them is a document. */
-async function reservations(client: Client, userId: string) {
-  const rows = await client.generation.findMany({
-    where: {
-      userId,
-      status: { in: IN_FLIGHT },
-      coinCost: { not: null },
-      createdAt: { gt: new Date(Date.now() - RESERVATION_MS) },
-    },
-    select: { coinCost: true, coinAction: true },
+/** Coins still held by the user's full documents in progress (reserved minus already charged). */
+export async function fullDocumentHolds(client: Client, userId: string, excludeId?: string): Promise<number> {
+  const rows = await client.fullDocument.findMany({
+    where: { userId, status: { notIn: FULL_DOCUMENT_TERMINAL }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+    select: { coinsReserved: true, coinsCharged: true },
   });
+  return rows.reduce((sum, r) => sum + Math.max(0, r.coinsReserved - r.coinsCharged), 0);
+}
+
+/**
+ * Coins held by outputs still being drafted (daily cap and pool), coins held by full documents (pool
+ * only), and whether one of the outputs is a document. A full document's segment generations hold
+ * nothing themselves: their document holds the coins.
+ */
+export async function reservations(client: Client, userId: string, opts: { excludeFullDocumentId?: string } = {}) {
+  const [rows, reservedPool] = await Promise.all([
+    client.generation.findMany({
+      where: {
+        userId,
+        status: { in: IN_FLIGHT },
+        coinCost: { not: null },
+        createdAt: { gt: new Date(Date.now() - RESERVATION_MS) },
+      },
+      select: { coinCost: true, coinAction: true },
+    }),
+    fullDocumentHolds(client, userId, opts.excludeFullDocumentId),
+  ]);
+  const own = rows.filter((r) => !r.coinAction?.startsWith("full-"));
   return {
-    reserved: rows.reduce((sum, r) => sum + (r.coinCost ?? 0), 0),
-    inFlightDocument: rows.some((r) => r.coinAction && DOCUMENT_ACTIONS[r.coinAction as ActionId]),
+    reserved: own.reduce((sum, r) => sum + (r.coinCost ?? 0), 0),
+    reservedPool,
+    inFlightDocument: own.some((r) => r.coinAction && DOCUMENT_ACTIONS[r.coinAction as ActionId]),
   };
 }
 

@@ -2,7 +2,8 @@ import "server-only";
 import type { CitationStyleId, ReferencePaper } from "@/lib/ai/citations";
 import { storedBrief } from "@/lib/brief/schema";
 import { db } from "@/lib/db";
-import { outputKindOf, type OutputKind, type StoredReference } from "@/lib/generation/types";
+import { FULL_DOCUMENT_TASK, outputKindOf, type StoredReference } from "@/lib/generation/types";
+import type { LayoutKind } from "@/lib/templates/layout";
 import { sanitiseName } from "@/lib/uploads/kinds";
 import { buildCover } from "./cover";
 import { isCitationStyle } from "./references";
@@ -26,7 +27,7 @@ export function exportFileName(title: string, documentType: string): string {
 
 export type ProjectInfo = { topic: string; title: string; briefJson: unknown; briefConfirmedAt: Date | null };
 
-export function coverFor(project: ProjectInfo, kind: OutputKind, question: string | null, now: Date) {
+export function coverFor(project: ProjectInfo, kind: LayoutKind, question: string | null, now: Date) {
   const brief = storedBrief(project);
   return { brief, cover: buildCover({ brief, project, kind, question, now }) };
 }
@@ -44,7 +45,8 @@ export async function findDownloadableExport(userId: string, exportId: string, n
     },
   });
   if (!row?.blobPath) return null;
-  const { cover } = coverFor(row.project, outputKindOf(row.generation.task), row.generation.question, row.createdAt);
+  const kind: LayoutKind = row.generation.task === FULL_DOCUMENT_TASK ? "full-document" : outputKindOf(row.generation.task);
+  const { cover } = coverFor(row.project, kind, row.generation.question, row.createdAt);
   return { blobPath: row.blobPath, bytes: row.bytes, filename: exportFileName(cover.title, cover.documentType) };
 }
 

@@ -1,5 +1,6 @@
 /** Client-safe upload kinds, file-type rules, names and paths shared by the upload UI and the server. */
 import type { ActionId } from "@/lib/billing/defaults";
+import type { FileRole } from "@/lib/templates/format-guide";
 
 export const UPLOAD_KINDS = ["pdf", "image", "docx", "pptx", "txt", "md", "csv", "xlsx"] as const;
 export type UploadKind = (typeof UPLOAD_KINDS)[number];
@@ -150,6 +151,8 @@ export type FileItem = {
   indexed: boolean;
   /** Failed after the upload was verified: processing can be tried again. */
   retryable: boolean;
+  /** "material" (a source), "chapter_upload" (the user's own chapter) or "format_guide" (one per project). */
+  role: FileRole;
   createdAt: string;
 };
 

@@ -1,3 +1,5 @@
+import { FULL_DOCUMENT_PROMPTS } from "@/lib/full-document/prompts";
+import { FORMAT_GUIDE_SYSTEM } from "@/lib/templates/format-prompt";
 import type { GenerationTask } from "../models";
 import { NOT_REPORTED, STYLE_RULES, systemPrompt } from "./shared";
 
@@ -115,6 +117,7 @@ export const TASK_PROMPTS: Record<GenerationTask, string> = {
   "paper-summary-detailed": systemPrompt(SUMMARY_DETAILED),
   "paper-summary-academic": systemPrompt(SUMMARY_ACADEMIC),
   "extract-fields": systemPrompt(EXTRACT_FIELDS),
+  "format-guide": FORMAT_GUIDE_SYSTEM,
   qa: systemPrompt(QA),
   edit: systemPrompt(EDIT),
   "validate-citations": systemPrompt(VALIDATE_CITATIONS),
@@ -126,6 +129,7 @@ export const TASK_PROMPTS: Record<GenerationTask, string> = {
   "it-report": systemPrompt(IT_REPORT),
   // Slides carry no source labels or LaTeX, so the drafting grounding and maths rules are replaced by its own.
   presentation: `${PRESENTATION}\n\n${STYLE_RULES}`,
+  ...FULL_DOCUMENT_PROMPTS,
   "query-rewrite": QUERY_REWRITE,
   "topic-label": TOPIC_LABEL,
   "image-read": IMAGE_READ,

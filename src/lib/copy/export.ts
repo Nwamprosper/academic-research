@@ -19,6 +19,7 @@ export const EXPORT_COPY = {
     presentation: "Presentation",
     summary: "Summary",
     qa: "Answer",
+    "full-document": "Project",
   },
   contents: "Contents",
   references: "References",
@@ -36,6 +37,7 @@ export const EXPORT_COPY = {
     degreePlaceholder: "[Degree and programme]",
     pages: {
       title: "Title Page",
+      declaration: "Declaration",
       certification: "Certification",
       approval: "Approval Page",
       dedication: "Dedication",
@@ -44,13 +46,18 @@ export const EXPORT_COPY = {
       contents: "Table of Contents",
       tables: "List of Tables",
       figures: "List of Figures",
+      abbreviations: "List of Abbreviations",
+      appendices: "List of Appendices",
     },
+    declarationText: (work: string, name: string, regNo: string, department: string, institution: string) =>
+      `I, ${name} (${regNo}), declare that this ${work} was carried out by me in the Department of ${department}, ${institution}, and that every source used has been acknowledged.`,
     certificationText: (work: string, name: string, regNo: string, department: string, institution: string) =>
       `This is to certify that this ${work} was carried out by ${name} (${regNo}) in the Department of ${department}, ${institution}.`,
     approvalText: (work: string, department: string, institution: string) =>
       `This ${work} has been read and approved as meeting part of the requirements of the Department of ${department}, ${institution}.`,
     work: { report: "report", project: "work" },
     roles: {
+      student: "Student",
       supervisor: "Project Supervisor",
       hod: "Head of Department",
       external: "External Examiner",
@@ -64,10 +71,23 @@ export const EXPORT_COPY = {
       "[Write your abstract here once the document is final: about 250 words covering the aim, the method, the main findings and the conclusion.]",
     keywords: "Keywords:",
     keywordsPlaceholder: "[Four to six keywords]",
+    abbreviationsPlaceholder: "[List the abbreviations used in this document.]",
+    appendicesPlaceholder: "[List the appendices of this document.]",
+    appendicesTitle: "Appendices",
+    appendixPlaceholder: "[Add your appendices here, for example the questionnaire, interview guide or data tables.]",
+    customPlaceholder: "[Add the content of this page here.]",
+    session: (years: string) => `${years} Session`,
+  },
+  /** Short read-only summary of the layout an export will use, e.g. "A4 · Times New Roman 12 · 1.5 spacing · APA 7". */
+  layout: {
+    label: "PDF layout",
+    spacing: (lineSpacing: number) =>
+      lineSpacing === 1 ? "single spacing" : lineSpacing === 2 ? "double spacing" : `${lineSpacing} spacing`,
+    citation: { APA: "APA", Harvard: "Harvard" } as Record<string, string>,
+    chapterStyle: { "CHAPTER ONE": "CHAPTER ONE", "CHAPTER 1": "CHAPTER 1", "1": "chapters numbered 1, 2, 3" } as Record<string, string>,
+    hint: "Set in Project details under Document format.",
   },
   question: "Question",
-  footerPage: "Page",
-  footerOf: "of",
   cover: {
     labels: {
       student_name: "Student name",

@@ -1,0 +1,29 @@
+CHAPTER FOUR
+DATA PRESENTATION AND ANALYSIS
+
+This chapter presents the data collected from the 112 respondents and the results of the analysis.
+
+Respondents' characteristics
+Of the 112 respondents, 71 (63.4%) were female and 41 (36.6%) were male. 54 respondents were nurses and 58 were teachers. 48 respondents (42.9%) had more than ten years of service.
+
+Table 4.1: Sex of respondents
+Sex | Frequency | Percentage
+Female | 71 | 63.4
+Male | 41 | 36.6
+Total | 112 | 100
+
+Research question one: How aware are nurses and teachers of artificial intelligence tools?
+Most respondents agreed that they knew about tools such as chatbots and automatic marking (mean 3.12), but fewer had received any training on them (mean 2.21).
+
+Research question two: How often are the tools used at work?
+Respondents agreed that they used the tools for writing reports and lesson notes (mean 2.94). 79 respondents (70.5%) said they used at least one tool every week.
+
+Research question three: What stops staff from using the tools?
+Respondents agreed that poor internet (mean 3.31), cost of devices (mean 3.05) and fear of mistakes in patient or student records (mean 2.88) were barriers.
+
+Test of hypothesis
+H0: There is no significant difference between nurses and teachers in the use of artificial intelligence tools.
+The chi-square value was 18.42 with 3 degrees of freedom, and the p-value was 0.0004. Since p < 0.05, the null hypothesis was rejected.
+
+Discussion
+The results show that staff know about the tools and use them, but training, internet access and cost are problems. This agrees with other studies on artificial intelligence in health and education.

@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
     readImage: vi.fn(),
     imageReadingAvailable: vi.fn(),
     indexProjectFile: vi.fn(),
+    analyseFormatGuide: vi.fn(),
   };
 });
 
@@ -52,6 +53,7 @@ vi.mock("../blob", () => ({
 }));
 vi.mock("../image", () => ({ IMAGE_TASK: "image-read", readImage: mocks.readImage, imageReadingAvailable: mocks.imageReadingAvailable }));
 vi.mock("../index-file", () => ({ indexProjectFile: mocks.indexProjectFile }));
+vi.mock("@/lib/templates/format-guide-ai", () => ({ analyseFormatGuide: mocks.analyseFormatGuide }));
 
 import {
   authoriseUploadToken,
@@ -63,6 +65,8 @@ import {
   localUploadTarget,
   prepareUpload,
   processProjectFile,
+  setFileRole,
+  toFileItem,
   UPLOAD_RATE_LIMIT,
   UploadError,
 } from "../service";
@@ -131,7 +135,7 @@ describe("prepareUpload", () => {
   it("maps each plan rule to its reason code", async () => {
     const reason = async (over: Record<string, unknown> = {}) => (await rejection(prepareUpload(USER, body(over), NOW))).reason;
 
-    expect(await reason({ name: "notes.docx", contentType: "" })).toBe("TYPE_NOT_ALLOWED");
+    expect(await reason({ name: "slides.pptx", contentType: "" })).toBe("TYPE_NOT_ALLOWED");
     expect(await reason({ name: "virus.exe", contentType: "" })).toBe("TYPE_NOT_ALLOWED");
     expect(await reason({ size: 26 * MB })).toBe("FILE_TOO_LARGE");
 
@@ -323,6 +327,16 @@ describe("processProjectFile", () => {
     expect(ready.data).toMatchObject({ status: "ready", derivedText: "Interview notes from three schools in Ibadan.", coinsCharged: 1 });
     expect(mocks.chargeAction).toHaveBeenCalledWith(USER, "process-file", expect.objectContaining({ projectFileId: "f1", coins: 1 }));
     expect(mocks.indexProjectFile).toHaveBeenCalledWith("f1");
+    expect(mocks.analyseFormatGuide).not.toHaveBeenCalled();
+  });
+
+  it("reads the format of a file marked as format guide once it is ready", async () => {
+    mocks.db.projectFile.findUniqueOrThrow.mockResolvedValue({ ...file, role: "format_guide" });
+    await expect(processProjectFile("f1")).resolves.toBe("ready");
+    expect(mocks.analyseFormatGuide).toHaveBeenCalledWith("f1");
+    mocks.analyseFormatGuide.mockRejectedValueOnce(new Error("boom"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(processProjectFile("f1")).resolves.toBe("ready");
   });
 
   it("does not charge when the gate refuses", async () => {
@@ -417,5 +431,59 @@ describe("deletion bookkeeping", () => {
     mocks.db.project.deleteMany.mockResolvedValue({ count: 0 });
     await expect(deleteProjectWithFiles("other", "p1")).resolves.toBe(0);
     expect(mocks.db.$executeRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe("file roles", () => {
+  beforeEach(() => {
+    mocks.db.$transaction.mockImplementation(async (fn: (tx: typeof mocks.db) => unknown) => fn(mocks.db));
+    mocks.db.projectFile.updateMany.mockResolvedValue({ count: 1 });
+    mocks.db.projectFile.update.mockResolvedValue({});
+  });
+
+  it("keeps one format guide per project: the newest replaces the previous one", async () => {
+    mocks.db.projectFile.findFirst.mockResolvedValue({ id: "f2", projectId: "p1", status: "ready" });
+    await expect(setFileRole(USER, "f2", "format_guide")).resolves.toEqual({ ok: true, analyse: true });
+    expect(mocks.db.projectFile.findFirst.mock.calls[0][0].where).toEqual({ id: "f2", userId: USER });
+    expect(mocks.db.projectFile.updateMany).toHaveBeenCalledWith({
+      where: { projectId: "p1", role: "format_guide", NOT: { id: "f2" } },
+      data: { role: "material" },
+    });
+    expect(mocks.db.projectFile.update).toHaveBeenCalledWith({ where: { id: "f2" }, data: { role: "format_guide" } });
+  });
+
+  it("returns a guide to material without touching other files", async () => {
+    mocks.db.projectFile.findFirst.mockResolvedValue({ id: "f2", projectId: "p1", status: "ready" });
+    await expect(setFileRole(USER, "f2", "material")).resolves.toEqual({ ok: true, analyse: false });
+    expect(mocks.db.projectFile.updateMany).not.toHaveBeenCalled();
+    expect(mocks.db.projectFile.update).toHaveBeenCalledWith({ where: { id: "f2" }, data: { role: "material" } });
+  });
+
+  it("refuses files that are not ready, or not the caller's", async () => {
+    mocks.db.projectFile.findFirst.mockResolvedValue({ id: "f2", projectId: "p1", status: "processing" });
+    await expect(setFileRole(USER, "f2", "format_guide")).resolves.toEqual({ ok: false, message: UPLOADS_COPY.formatGuide.notReady });
+    mocks.db.projectFile.findFirst.mockResolvedValue(null);
+    await expect(setFileRole("other", "f2", "material")).resolves.toEqual({ ok: false, message: E.fileNotFound });
+    expect(mocks.db.projectFile.update).not.toHaveBeenCalled();
+  });
+
+  it("lists the role with each file (unknown values read as material)", () => {
+    const row = {
+      id: "f1",
+      kind: "docx",
+      originalName: "Guide.docx",
+      bytes: 10,
+      pages: null,
+      status: "ready",
+      error: null,
+      extractedPreview: "x",
+      userConfirmedText: false,
+      coinsCharged: 1,
+      blobUrl: "https://x",
+      createdAt: NOW,
+      document: null,
+    };
+    expect(toFileItem({ ...row, role: "format_guide" }).role).toBe("format_guide");
+    expect(toFileItem({ ...row, role: "nonsense" }).role).toBe("material");
   });
 });

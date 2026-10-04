@@ -1,7 +1,8 @@
 /** Client-safe types and constants shared by the generation routes, actions and output UI. */
 import type { ReasonCode, WalletSummary } from "@/lib/billing/types";
 
-export type OutputKind = "lit-review" | "background" | "summary" | "qa" | "it-report" | "presentation";
+export const OUTPUT_KINDS = ["lit-review", "background", "summary", "qa", "it-report", "presentation"] as const;
+export type OutputKind = (typeof OUTPUT_KINDS)[number];
 export type SummaryFormat = "basic" | "detailed" | "academic";
 
 export const SUMMARY_FORMATS: SummaryFormat[] = ["basic", "detailed", "academic"];
@@ -31,11 +32,26 @@ export const MAX_QUESTION_LENGTH = 1000;
 /** Optional per-request instructions for a literature review or background. */
 export const MAX_INSTRUCTIONS_LENGTH = 1000;
 
+/** Task of the assembled full document (a hidden Generation opened from its full document page). */
+export const FULL_DOCUMENT_TASK = "full-document";
+
 /**
  * Generation rows that are never listed or opened as outputs: coin reservations for the project brief
- * ("extract-fields") and chapter rewrites ("edit"), which live under their parent output.
+ * ("extract-fields"), chapter rewrites ("edit"), which live under their parent output, and the segments
+ * and assembled text of full documents, which live under their full document.
  */
-export const HIDDEN_TASKS = ["extract-fields", "edit"];
+export const HIDDEN_TASKS = [
+  "extract-fields",
+  "edit",
+  "full-prelims",
+  "full-chapter",
+  "full-chapter-sonnet",
+  "full-fit-upload",
+  "full-abstract",
+  "full-memory",
+  "full-consistency",
+  FULL_DOCUMENT_TASK,
+];
 
 /** Output kinds stored as a slide deck (JSON) rather than Markdown. */
 export const DECK_KINDS: ReadonlySet<OutputKind> = new Set<OutputKind>(["presentation"]);

@@ -9,6 +9,7 @@ import { toPlainText } from "@/lib/generation/plain";
 import { startGenerationAction } from "@/lib/actions/generations";
 import { STAGES, type OutputKind, type Stage, type StoredReference, type StreamEvent, type SummaryFormat } from "@/lib/generation/types";
 import type { SlideStyle } from "@/lib/presentation/schema";
+import type { ScreenLayout } from "@/lib/templates/layout";
 import { AlertIcon, CheckIcon, CopyIcon } from "./icons";
 import { OutputDocument } from "./output-document";
 import { Loader } from "./loader";
@@ -52,7 +53,18 @@ export function StageIndicator({ stage, detail }: { stage: Stage; detail?: strin
 }
 
 /** Starts the pending output on the matching route handler and renders its progress and text. */
-export function OutputStream({ endpoint, outputId, projectId }: { endpoint: string; outputId: string; projectId: string }) {
+export function OutputStream({
+  endpoint,
+  outputId,
+  projectId,
+  layout,
+}: {
+  endpoint: string;
+  outputId: string;
+  projectId: string;
+  /** The finished document's layout, so the text keeps its font and spacing when the stream ends. */
+  layout?: ScreenLayout;
+}) {
   const router = useRouter();
   const started = useRef(false);
   const [stage, setStage] = useState<Stage>("preparing");
@@ -141,7 +153,7 @@ export function OutputStream({ endpoint, outputId, projectId }: { endpoint: stri
       {regenerating && <p className="rounded-xl bg-paywall-bg px-4 py-2.5 text-xs text-paywall">{OUTPUT_COPY.regenerating}</p>}
       {markdown.trim() && (
         <article className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-8" aria-busy="true">
-          <OutputDocument markdown={markdown} references={[]} live />
+          <OutputDocument markdown={markdown} references={[]} layout={layout} live />
         </article>
       )}
     </div>

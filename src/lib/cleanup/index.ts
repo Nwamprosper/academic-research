@@ -12,6 +12,13 @@ export type CleanupTask = { name: string; run: (now: Date) => Promise<Record<str
 export const CLEANUP_TASKS: CleanupTask[] = [
   { name: "expired-exports", run: deleteExpiredExports },
   { name: "stale-generations", run: (now) => expireStaleGenerations(now) },
+  {
+    name: "stuck-full-documents",
+    run: async (now) => {
+      const { resumeStuckDocuments } = await import("@/lib/full-document/runner");
+      return resumeStuckDocuments(now);
+    },
+  },
 ];
 
 export type CleanupReport = Record<string, { ok: true; result: Record<string, number> } | { ok: false; error: string }>;

@@ -13,7 +13,9 @@ const ok = { kind: "pdf", bytes: MB, storageBytesUsed: 0, monthlyCount: 0 };
 describe("upload allowances", () => {
   it("gives images their own allowance and groups documents by plan", () => {
     expect(uploadGroup(student, "image")).toBe("image");
-    expect(uploadGroup(student, "pdf")).toBe("pdf");
+    expect(uploadGroup({ uploadKinds: ["pdf", "image"] }, "pdf")).toBe("pdf");
+    expect(uploadGroup(student, "pdf")).toBe("file");
+    expect(kindsInGroup(student, "docx")).toEqual(["pdf", "docx"]);
     expect(uploadGroup(pro, "pdf")).toBe("file");
     expect(uploadGroup(pro, "xlsx")).toBe("file");
     expect(kindsInGroup(pro, "docx")).toEqual(["pdf", "docx", "pptx", "txt", "md", "csv", "xlsx"]);
@@ -31,7 +33,8 @@ describe("upload allowances", () => {
   });
 
   it("returns the reason codes for type, size, count and storage", () => {
-    expect(checkUploadAllowed(student, verified, { ...ok, kind: "docx" })).toBe("TYPE_NOT_ALLOWED");
+    expect(checkUploadAllowed(student, verified, { ...ok, kind: "docx" })).toBeNull();
+    expect(checkUploadAllowed(student, verified, { ...ok, kind: "xlsx" })).toBe("TYPE_NOT_ALLOWED");
     expect(checkUploadAllowed(student, verified, { ...ok, kind: "image", bytes: 11 * MB })).toBe("FILE_TOO_LARGE");
     expect(checkUploadAllowed(pro, verified, { ...ok, bytes: 50 * MB })).toBeNull();
     expect(checkUploadAllowed(pro, verified, { ...ok, bytes: 50 * MB + 1 })).toBe("FILE_TOO_LARGE");

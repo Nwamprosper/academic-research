@@ -1,0 +1,832 @@
+import "server-only";
+import type { FullDocument, DocumentSegment } from "@/generated/prisma/client";
+import { AIConfigError } from "@/lib/ai/errors";
+import { resolveRoute } from "@/lib/ai/models";
+import { PROMPT_VERSION } from "@/lib/ai/prompts";
+import { roundUsd } from "@/lib/billing/cost";
+import { GateError } from "@/lib/billing/errors";
+import {
+  canStartFullDocument,
+  chargeSegment,
+  reholdFullDocument,
+  releaseFullDocument,
+  reserveFullDocument,
+  type FullDocumentAction,
+  type FullDocumentReason,
+} from "@/lib/billing/full-document";
+import { storedBrief, type Brief } from "@/lib/brief/schema";
+import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
+import { db } from "@/lib/db";
+import { citationStyleOf } from "@/lib/export/references";
+import { GenerationInputError, missingConfig } from "@/lib/generation/config";
+import type { UsageRecord } from "@/lib/generation/store";
+import { loadSelectedPapers } from "@/lib/generation/store";
+import { FULL_DOCUMENT_TASK, type StoredReference } from "@/lib/generation/types";
+import { resolveProjectLayout } from "@/lib/templates/project-layout";
+import type { ResolvedTemplate } from "@/lib/templates/schema";
+import { isHigherDegree } from "@/lib/work-types";
+import { joinSegments, mergeReferences, sortReferences } from "./assemble";
+import { readMemory, seedMemory, type ProjectMemory } from "./memory";
+import { findPlanned, nextStep, planSegments, planShares, type PlannedSegment } from "./plan";
+import { requestAdvance } from "./schedule";
+import {
+  FINISHED_STATUSES,
+  isChapteredWorkType,
+  MAX_SEGMENT_ATTEMPTS,
+  MAX_SEGMENT_REWRITES,
+  readSetup,
+  sourceMinimum,
+  STUCK_MS,
+  type DocumentSetup,
+  type SetupInput,
+} from "./types";
+import {
+  extractMemory,
+  fitUpload,
+  runConsistency,
+  usageCostUsd,
+  writeAbstract,
+  writeChapter,
+  writePrelims,
+  type DoneSegment,
+  type SegmentOutput,
+  type WriteContext,
+} from "./writers";
+
+/**
+ * Runs full documents one segment at a time. `startFullDocument` freezes the template and the sources,
+ * creates the segments and holds the price; each `advanceOnce` call claims the next runnable segment,
+ * writes it, saves it, charges its share and says whether another segment can run now. The caller
+ * (the advance route, or `runChain` in scripts and as a fallback) schedules the next call, so every
+ * segment runs in its own invocation.
+ */
+
+const E = FULL_DOCUMENT_COPY.errors;
+const SAVE_TX = { timeout: 60_000, maxWait: 15_000 };
+const FINISHED = [...FINISHED_STATUSES];
+
+type DocRow = FullDocument & {
+  segments: DocumentSegment[];
+  project: { id: string; topic: string; title: string | null; projectType: string | null; briefJson: unknown; briefConfirmedAt: Date | null };
+};
+
+/** What a segment row keeps besides its checks: rewrite count, revision request and finished batches. */
+type SegmentMeta = {
+  rewrites: number;
+  revision?: string;
+  batches?: { raw: string; display: string; references: StoredReference[] }[];
+};
+
+export function segmentMeta(checks: unknown): SegmentMeta {
+  const raw = (checks && typeof checks === "object" ? checks : {}) as Record<string, unknown>;
+  return {
+    rewrites: typeof raw.rewrites === "number" ? raw.rewrites : 0,
+    ...(typeof raw.revision === "string" && raw.revision ? { revision: raw.revision } : {}),
+    ...(Array.isArray(raw.batches) ? { batches: raw.batches as SegmentMeta["batches"] } : {}),
+  };
+}
+
+function withMeta(checks: object | null | undefined, meta: SegmentMeta): object {
+  const out: Record<string, unknown> = { ...(checks ?? {}), rewrites: meta.rewrites };
+  if (meta.revision) out.revision = meta.revision;
+  if (meta.batches?.length) out.batches = meta.batches;
+  return out;
+}
+
+function referencesOf(value: unknown): StoredReference[] {
+  const entries = (value as { entries?: unknown } | null)?.entries;
+  return Array.isArray(entries) ? (entries as StoredReference[]) : [];
+}
+
+async function loadDocument(documentId: string): Promise<DocRow | null> {
+  return db.fullDocument.findUnique({
+    where: { id: documentId },
+    include: {
+      segments: { orderBy: { order: "asc" } },
+      project: { select: { id: true, topic: true, title: true, projectType: true, briefJson: true, briefConfirmedAt: true } },
+    },
+  });
+}
+
+export function planOf(doc: Pick<FullDocument, "templateSnapshot" | "workType" | "setup">): PlannedSegment[] {
+  const setup = readSetup(doc.setup);
+  return planSegments(doc.templateSnapshot as ResolvedTemplate, { workType: doc.workType, studyType: setup.studyType, lengthScale: setup.lengthScale });
+}
+
+function promptBrief(brief: Brief | null, setup: DocumentSetup, workType: string): Brief | null {
+  if (!brief) return null;
+  return { ...brief, project_type: workType as Brief["project_type"], supervisor: setup.supervisor || brief.supervisor };
+}
+
+function contextFor(doc: DocRow, plan: PlannedSegment[], usage: UsageRecord[]): WriteContext {
+  const setup = readSetup(doc.setup);
+  const action = doc.coinAction as FullDocumentAction;
+  return {
+    documentId: doc.id,
+    userId: doc.userId,
+    projectId: doc.projectId,
+    workType: doc.workType,
+    topic: doc.project.title || doc.project.topic,
+    template: doc.templateSnapshot as ResolvedTemplate,
+    setup,
+    plan,
+    brief: promptBrief(storedBrief(doc.project), setup, doc.workType),
+    chaptered: isChapteredWorkType(doc.workType),
+    documentLabel: FULL_DOCUMENT_COPY.documentTypes[action] ?? FULL_DOCUMENT_COPY.documentTypes["full-document"],
+    usage,
+  };
+}
+
+/** Chapter uploads of a document whose text is ready. */
+async function readyUploadIds(doc: DocRow): Promise<Set<string>> {
+  const ids = doc.segments.flatMap((s) => s.uploadFileIds);
+  if (!ids.length) return new Set();
+  const rows = await db.projectFile.findMany({ where: { id: { in: ids }, userId: doc.userId, status: "ready" }, select: { id: true } });
+  return new Set(rows.map((r) => r.id));
+}
+
+function log(event: string, data: Record<string, unknown>) {
+  console.info(JSON.stringify({ event: `full_document.${event}`, ...data }));
+}
+
+/* ---------------------------------------------------------------- start */
+
+export type StartResult =
+  | { ok: true; documentId: string }
+  | { ok: false; message: string; reason?: FullDocumentReason | "BRIEF" | "SOURCES" | "RUNNING"; documentId?: string };
+
+/** Picked papers (in pick order) and ready material files: the sources every segment numbers the same way. */
+async function sourceOrderFor(userId: string, projectId: string) {
+  const [loaded, files] = await Promise.all([
+    loadSelectedPapers(userId, projectId),
+    db.projectFile.findMany({ where: { userId, projectId, status: "ready", role: "material" }, orderBy: { createdAt: "asc" }, select: { id: true } }),
+  ]);
+  return { paperIds: loaded?.papers.map((p) => p.id) ?? [], fileIds: files.map((f) => f.id) };
+}
+
+/** A document in progress for the project, if any. */
+export async function activeDocument(userId: string, projectId: string) {
+  return db.fullDocument.findFirst({
+    where: { userId, projectId, status: { notIn: FINISHED } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true },
+  });
+}
+
+/**
+ * Starts a full document: checks the brief, the sources and the coins, freezes the resolved template and
+ * the source order, creates the document with its planned segments, holds the price and schedules the
+ * first segment. `lengthScale` is for test runs only.
+ */
+export async function startFullDocument(
+  userId: string,
+  projectId: string,
+  setupInput: SetupInput,
+  options: { lengthScale?: number; schedule?: boolean } = {},
+): Promise<StartResult> {
+  const project = await db.project.findFirst({
+    where: { id: projectId, userId },
+    select: { id: true, topic: true, title: true, projectType: true, formatCache: true, briefJson: true, briefConfirmedAt: true, citationStyle: true },
+  });
+  if (!project) return { ok: false, message: E.notFound };
+  const check = await canStartFullDocument(userId, project.projectType);
+  if (!check.ok) return { ok: false, message: check.message, reason: check.reason };
+  const brief = storedBrief(project);
+  if (!brief) return { ok: false, message: E.needBrief, reason: "BRIEF" };
+  const running = await activeDocument(userId, projectId);
+  if (running) return { ok: false, message: E.alreadyRunning, reason: "RUNNING", documentId: running.id };
+
+  const sourceOrder = await sourceOrderFor(userId, projectId);
+  const need = sourceMinimum(check.action);
+  const have = sourceOrder.paperIds.length + sourceOrder.fileIds.length;
+  if (have < need) return { ok: false, message: E.tooFewSources(need, have), reason: "SOURCES" };
+  const missing = missingConfig("full-chapter");
+  if (missing) return { ok: false, message: missing.message };
+
+  const { layout } = await resolveProjectLayout({
+    kind: "full-document",
+    project,
+    documentFormat: brief.document_format,
+    instructions: setupInput.instructions,
+    citationStyle: citationStyleOf(project.citationStyle),
+    read: true,
+  });
+  const template = layout.template;
+  const workType = project.projectType ?? "";
+  const lengthScale = options.lengthScale && options.lengthScale > 0 && options.lengthScale <= 1 ? options.lengthScale : undefined;
+  const setup: DocumentSetup = { ...setupInput, sourceOrder, price: check.price, ...(lengthScale ? { lengthScale } : {}) };
+  const plan = planSegments(template, { workType, studyType: setup.studyType, lengthScale });
+
+  const doc = await db.fullDocument.create({
+    data: {
+      projectId,
+      userId,
+      workType,
+      templateSnapshot: template as object,
+      status: "setup",
+      higherDegree: isHigherDegree(workType),
+      coinAction: check.action,
+      setup: setup as object,
+      segments: {
+        create: plan.map((s) => ({ key: s.key, order: s.order, kind: s.kind, title: s.title, status: "queued" })),
+      },
+    },
+    select: { id: true },
+  });
+  try {
+    await reserveFullDocument(userId, doc.id, check.action);
+  } catch (error) {
+    await db.fullDocument.delete({ where: { id: doc.id } }).catch(() => {});
+    if (error instanceof GateError) return { ok: false, message: error.message, reason: error.reason };
+    throw error;
+  }
+  await db.fullDocument.update({ where: { id: doc.id }, data: { status: "running" } });
+  log("started", { documentId: doc.id, action: check.action, segments: plan.length, price: check.price });
+  if (options.schedule !== false) await continueDocument(doc.id);
+  return { ok: true, documentId: doc.id };
+}
+
+/* ---------------------------------------------------------------- advancing */
+
+export type AdvanceResult = { continue: boolean };
+
+/** Schedules the next segment in its own invocation (or runs the chain here when that is not possible). */
+export async function continueDocument(documentId: string): Promise<void> {
+  await requestAdvance(documentId, () => runChain(documentId));
+}
+
+/** Runs segments one after another in this process until the document waits, fails or finishes. */
+export async function runChain(documentId: string, maxSteps = 60): Promise<void> {
+  for (let i = 0; i < maxSteps; i++) {
+    const result = await advanceOnce(documentId);
+    if (!result.continue) return;
+  }
+}
+
+/**
+ * Advances a document by at most one segment: runs the next runnable segment, or records that the
+ * document waits (for an upload or an approval), or assembles it when every segment is done.
+ */
+export async function advanceOnce(documentId: string): Promise<AdvanceResult> {
+  const doc = await loadDocument(documentId);
+  if (!doc || doc.status === "setup" || FINISHED_STATUSES.has(doc.status)) return { continue: false };
+  const ready = await readyUploadIds(doc);
+  const step = nextStep(doc.segments.map((s) => ({ key: s.key, order: s.order, kind: s.kind, status: s.status, uploadReady: s.uploadFileIds.some((id) => ready.has(id)) })));
+  switch (step.type) {
+    case "done":
+      await finishDocument(doc);
+      return { continue: false };
+    case "busy":
+      return { continue: false };
+    case "failed":
+      await failDocument(doc.id, E.failed);
+      return { continue: false };
+    case "wait": {
+      const segment = doc.segments.find((s) => s.key === step.key)!;
+      await db.$transaction([
+        ...(segment.status === "queued" ? [db.documentSegment.update({ where: { id: segment.id }, data: { status: step.status } })] : []),
+        db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: step.status } }),
+      ]);
+      return { continue: false };
+    }
+    case "run":
+      return runSegment(doc, step.key);
+  }
+}
+
+/** The memory as it stood before a segment: from the latest finished segment before it, else seeded from the setup. */
+function memoryBefore(doc: DocRow, order: number): ProjectMemory {
+  const earlier = doc.segments.filter((s) => s.order < order && s.status === "complete" && s.memory).sort((a, b) => b.order - a.order)[0];
+  return earlier ? readMemory(earlier.memory) : seedMemory(readSetup(doc.setup));
+}
+
+function doneSegments(doc: DocRow, plan: PlannedSegment[], before: number): DoneSegment[] {
+  return doc.segments
+    .filter((s) => s.order < before && (s.status === "complete" || s.status === "awaiting_approval") && s.content)
+    .map((s) => ({
+      key: s.key,
+      kind: s.kind,
+      role: findPlanned(plan, s.key)?.role ?? "chapter",
+      title: s.title,
+      content: s.content ?? "",
+      rawContent: s.rawContent ?? s.content ?? "",
+      references: referencesOf(s.references),
+    }));
+}
+
+async function runSegment(doc: DocRow, key: string): Promise<AdvanceResult> {
+  const row = doc.segments.find((s) => s.key === key)!;
+  const plan = planOf(doc);
+  const planned = findPlanned(plan, key);
+  if (!planned) {
+    await failDocument(doc.id, E.failed);
+    return { continue: false };
+  }
+  const claimed = await db.documentSegment.updateMany({
+    where: { id: row.id, status: row.status },
+    data: { status: "writing", attempts: { increment: 1 }, error: null },
+  });
+  if (!claimed.count) return { continue: false };
+  await db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "running" } });
+
+  const segment: PlannedSegment = { ...planned, kind: row.kind as PlannedSegment["kind"], task: row.kind === "fit_upload" ? "full-fit-upload" : planned.task };
+  const route = resolveRoute(segment.task);
+  const generation = await db.generation.create({
+    data: {
+      userId: doc.userId,
+      projectId: doc.projectId,
+      task: segment.task,
+      provider: route.provider,
+      model: route.model,
+      promptVersion: PROMPT_VERSION,
+      status: "streaming",
+      inputPaperIds: readSetup(doc.setup).sourceOrder.paperIds,
+      coinAction: doc.coinAction,
+      coinCost: null,
+      section: row.key,
+    },
+    select: { id: true },
+  });
+  await db.documentSegment.update({ where: { id: row.id }, data: { generationId: generation.id } });
+
+  const usage: UsageRecord[] = [];
+  const ctx = contextFor(doc, plan, usage);
+  const startedAt = Date.now();
+  const meta = segmentMeta(row.checks);
+  try {
+    const { output, memory } = await executeSegment(doc, row, segment, ctx, meta);
+    return await saveSuccess(doc, row, segment, plan, { generationId: generation.id, output, memory, usage, startedAt, meta });
+  } catch (error) {
+    return saveFailure(doc, row, segment, { generationId: generation.id, error, usage, startedAt });
+  }
+}
+
+async function executeSegment(
+  doc: DocRow,
+  row: DocumentSegment,
+  segment: PlannedSegment,
+  ctx: WriteContext,
+  meta: SegmentMeta,
+): Promise<{ output: SegmentOutput; memory: ProjectMemory }> {
+  const memory = memoryBefore(doc, row.order);
+  const done = doneSegments(doc, ctx.plan, row.order);
+  switch (segment.role) {
+    case "prelims":
+      return { output: await writePrelims(ctx), memory };
+    case "abstract":
+      return { output: await writeAbstract(ctx, { memory, done }), memory };
+    case "consistency":
+      return { output: await runConsistency(ctx, { memory, done }), memory };
+    case "chapter": {
+      const output =
+        row.kind === "fit_upload"
+          ? await fitUpload(ctx, segment, { fileIds: row.uploadFileIds, memory })
+          : await writeChapter(ctx, segment, {
+              memory,
+              done,
+              revision: meta.revision && row.rawContent ? { instructions: meta.revision, previous: row.rawContent } : undefined,
+              saved: meta.revision ? undefined : meta.batches,
+              onBatch: async (parts) => {
+                await db.documentSegment.update({ where: { id: row.id }, data: { checks: withMeta(null, { ...meta, batches: parts }) } });
+              },
+            });
+      const next = await extractMemory(ctx, { memory, title: segment.title, rawContent: output.rawContent, references: output.references ?? [] });
+      return { output, memory: next };
+    }
+  }
+}
+
+function totalsOf(usage: UsageRecord[]) {
+  return usage.reduce(
+    (t, u) => ({
+      inputTokens: t.inputTokens + u.inputTokens,
+      outputTokens: t.outputTokens + u.outputTokens,
+      cacheReadTokens: t.cacheReadTokens + u.cacheReadTokens,
+      cacheWriteTokens: t.cacheWriteTokens + u.cacheWriteTokens,
+    }),
+    { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  );
+}
+
+function usageRows(usage: UsageRecord[], userId: string, generationId: string) {
+  return usage.map((u) => ({
+    userId,
+    generationId,
+    task: u.task,
+    provider: u.provider,
+    model: u.model,
+    inputTokens: u.inputTokens,
+    outputTokens: u.outputTokens,
+    cacheReadTokens: u.cacheReadTokens,
+    costUsd: usageCostUsd(u).toFixed(6),
+  }));
+}
+
+async function saveSuccess(
+  doc: DocRow,
+  row: DocumentSegment,
+  segment: PlannedSegment,
+  plan: PlannedSegment[],
+  input: { generationId: string; output: SegmentOutput; memory: ProjectMemory; usage: UsageRecord[]; startedAt: number; meta: SegmentMeta },
+): Promise<AdvanceResult> {
+  const { output, usage } = input;
+  const costUsd = roundUsd(usage.reduce((sum, u) => sum + usageCostUsd(u), 0));
+  const approval = doc.higherDegree && segment.role === "chapter" && row.kind === "write";
+  const status = approval ? "awaiting_approval" : "complete";
+  const references = output.references ?? [];
+  const fixes = output.fixes ?? [];
+  await db.$transaction(
+    [
+      db.generation.update({
+        where: { id: input.generationId },
+        data: {
+          status: "complete",
+          content: output.content,
+          rawContent: output.rawContent,
+          references: { entries: references, sourceOrder: readSetup(doc.setup).sourceOrder } as object,
+          model: output.model,
+          ...totalsOf(usage),
+          costEstimateUsd: costUsd.toFixed(6),
+          latencyMs: Date.now() - input.startedAt,
+        },
+      }),
+      db.usageEvent.createMany({ data: usageRows(usage, doc.userId, input.generationId) }),
+      db.documentSegment.update({
+        where: { id: row.id },
+        data: {
+          status,
+          content: output.content,
+          rawContent: output.rawContent,
+          references: { entries: references } as object,
+          memory: input.memory as object,
+          checks: withMeta(output.checks ?? null, { rewrites: input.meta.rewrites }),
+          error: null,
+        },
+      }),
+      ...fixes.flatMap((fix) => {
+        const target = doc.segments.find((s) => s.key === fix.key);
+        return target
+          ? [db.documentSegment.update({ where: { id: target.id }, data: { content: fix.content, rawContent: fix.rawContent, references: { entries: fix.references } as object } })]
+          : [];
+      }),
+    ],
+    SAVE_TX,
+  );
+  log("segment_done", { documentId: doc.id, key: row.key, kind: row.kind, ms: Date.now() - input.startedAt, costUsd, fixes: fixes.length });
+
+  // A rewrite of a chapter already charged is free (the charge is idempotent per segment).
+  const fresh = await db.fullDocument.findUnique({ where: { id: doc.id }, select: { status: true } });
+  if (fresh && fresh.status !== "cancelled") {
+    const share = planShares(doc.coinAction as FullDocumentAction, plan, readSetup(doc.setup).price).get(row.key) ?? 0;
+    try {
+      await chargeSegment(doc.userId, doc.id, row.id, share, { apiCostUsd: costUsd });
+    } catch (error) {
+      console.error(JSON.stringify({ event: "full_document.charge_failed", documentId: doc.id, key: row.key, error: error instanceof Error ? error.name : "UnknownError" }));
+    }
+  }
+  if (!fresh || FINISHED_STATUSES.has(fresh.status)) return { continue: false };
+  if (approval) {
+    await db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "awaiting_approval" } });
+    return { continue: false };
+  }
+  return { continue: true };
+}
+
+async function saveFailure(
+  doc: DocRow,
+  row: DocumentSegment,
+  segment: PlannedSegment,
+  input: { generationId: string; error: unknown; usage: UsageRecord[]; startedAt: number },
+): Promise<AdvanceResult> {
+  const { error, usage } = input;
+  const known = error instanceof GenerationInputError || error instanceof AIConfigError;
+  const message = error instanceof GenerationInputError ? error.message : E.failed;
+  if (!known) console.error(JSON.stringify({ event: "full_document.segment_failed", documentId: doc.id, key: row.key, error: error instanceof Error ? error.name : "UnknownError" }));
+  await db
+    .$transaction(
+      [
+        db.generation.update({
+          where: { id: input.generationId },
+          data: {
+            status: "failed",
+            error: message,
+            latencyMs: Date.now() - input.startedAt,
+            costEstimateUsd: roundUsd(usage.reduce((sum, u) => sum + usageCostUsd(u), 0)).toFixed(6),
+          },
+        }),
+        db.usageEvent.createMany({ data: usageRows(usage, doc.userId, input.generationId) }),
+      ],
+      SAVE_TX,
+    )
+    .catch(() => {});
+
+  // An unreadable upload waits for a new file rather than failing the document.
+  if (error instanceof GenerationInputError && row.kind === "fit_upload" && segment.role === "chapter") {
+    await db.$transaction([
+      db.documentSegment.update({ where: { id: row.id }, data: { status: "awaiting_upload", uploadFileIds: [], error: message, attempts: 0 } }),
+      db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "awaiting_upload" } }),
+    ]);
+    return { continue: false };
+  }
+  const attempts = row.attempts + 1;
+  if (attempts < MAX_SEGMENT_ATTEMPTS && !known) {
+    await db.documentSegment.update({ where: { id: row.id }, data: { status: "queued" } });
+    return { continue: true };
+  }
+  await db.documentSegment.update({ where: { id: row.id }, data: { status: "failed", error: message } });
+  await failDocument(doc.id, message);
+  return { continue: false };
+}
+
+/** Marks the document failed and releases what it still holds. */
+async function failDocument(documentId: string, message: string) {
+  const moved = await db.fullDocument.updateMany({ where: { id: documentId, status: { notIn: FINISHED } }, data: { status: "failed", error: message } });
+  if (moved.count) {
+    await releaseFullDocument(documentId).catch(() => {});
+    log("failed", { documentId });
+  }
+}
+
+/**
+ * Assembles the finished document into one hidden output (chapters in order, references merged and
+ * sorted the template's way, the student's own chapters marked so they are never rewritten), completes
+ * the document and releases any rounding remainder.
+ */
+async function finishDocument(doc: DocRow) {
+  if (doc.outputId) return;
+  const plan = planOf(doc);
+  const template = doc.templateSnapshot as ResolvedTemplate;
+  const chapters = doc.segments.filter((s) => findPlanned(plan, s.key)?.role === "chapter").sort((a, b) => a.order - b.order);
+  const content = joinSegments(chapters.map((c) => c.content));
+  const rawContent = joinSegments(chapters.map((c) => c.rawContent ?? c.content));
+  const entries = sortReferences(mergeReferences(doc.segments.map((s) => referencesOf(s.references))), template.formatting.citation.sort_order, rawContent);
+  const ownChapters = isChapteredWorkType(doc.workType)
+    ? chapters.filter((c) => c.kind === "fit_upload").map((c) => `chapter-${findPlanned(plan, c.key)?.number ?? 0}`)
+    : [];
+  const generations = await db.generation.findMany({
+    where: { id: { in: doc.segments.flatMap((s) => (s.generationId ? [s.generationId] : [])) } },
+    select: { inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, costEstimateUsd: true },
+  });
+  const route = resolveRoute("full-chapter");
+  await db.$transaction(async (tx) => {
+    const fresh = await tx.fullDocument.findUnique({ where: { id: doc.id }, select: { status: true, outputId: true } });
+    if (!fresh || fresh.outputId || FINISHED_STATUSES.has(fresh.status)) return;
+    const output = await tx.generation.create({
+      data: {
+        userId: doc.userId,
+        projectId: doc.projectId,
+        task: FULL_DOCUMENT_TASK,
+        provider: route.provider,
+        model: route.model,
+        promptVersion: PROMPT_VERSION,
+        status: "complete",
+        content,
+        rawContent,
+        references: { entries, sourceOrder: readSetup(doc.setup).sourceOrder, ownChapters } as object,
+        inputPaperIds: readSetup(doc.setup).sourceOrder.paperIds,
+        inputTokens: generations.reduce((s, g) => s + g.inputTokens, 0),
+        outputTokens: generations.reduce((s, g) => s + g.outputTokens, 0),
+        cacheReadTokens: generations.reduce((s, g) => s + g.cacheReadTokens, 0),
+        cacheWriteTokens: generations.reduce((s, g) => s + g.cacheWriteTokens, 0),
+        costEstimateUsd: roundUsd(generations.reduce((s, g) => s + Number(g.costEstimateUsd ?? 0), 0)).toFixed(6),
+      },
+      select: { id: true },
+    });
+    await tx.fullDocument.update({ where: { id: doc.id }, data: { status: "complete", completedAt: new Date(), outputId: output.id, error: null } });
+  }, SAVE_TX);
+  await releaseFullDocument(doc.id).catch(() => {});
+  log("complete", { documentId: doc.id });
+}
+
+/* ---------------------------------------------------------------- student actions */
+
+export type ActionResult = { ok: true } | { ok: false; message: string };
+
+async function ownedDocument(userId: string, documentId: string) {
+  return db.fullDocument.findFirst({ where: { id: documentId, userId }, include: { segments: { orderBy: { order: "asc" } } } });
+}
+
+/** Approves a higher-degree chapter waiting for approval and moves on to the next segment. */
+export async function approveSegment(userId: string, documentId: string, key: string): Promise<ActionResult> {
+  const doc = await ownedDocument(userId, documentId);
+  if (!doc) return { ok: false, message: E.notFound };
+  if (FINISHED_STATUSES.has(doc.status)) return { ok: false, message: E.finished };
+  const moved = await db.documentSegment.updateMany({ where: { documentId, key, status: "awaiting_approval" }, data: { status: "complete" } });
+  if (!moved.count) return { ok: false, message: E.notWaiting };
+  await db.fullDocument.updateMany({ where: { id: documentId, status: { notIn: FINISHED } }, data: { status: "running" } });
+  await continueDocument(documentId);
+  return { ok: true };
+}
+
+/** Rewrites a higher-degree chapter waiting for approval with the student's instructions (free, at most two per chapter). */
+export async function rewriteSegment(userId: string, documentId: string, key: string, instructions: string): Promise<ActionResult> {
+  const text = instructions.trim();
+  if (!text || text.length > 1000) return { ok: false, message: E.invalid };
+  const doc = await ownedDocument(userId, documentId);
+  if (!doc) return { ok: false, message: E.notFound };
+  if (FINISHED_STATUSES.has(doc.status)) return { ok: false, message: E.finished };
+  const segment = doc.segments.find((s) => s.key === key);
+  if (!segment || segment.status !== "awaiting_approval") return { ok: false, message: E.notWaiting };
+  const meta = segmentMeta(segment.checks);
+  if (meta.rewrites >= MAX_SEGMENT_REWRITES) return { ok: false, message: E.noRewritesLeft };
+  const moved = await db.documentSegment.updateMany({
+    where: { id: segment.id, status: "awaiting_approval" },
+    data: { status: "queued", attempts: 0, error: null, checks: withMeta(null, { rewrites: meta.rewrites + 1, revision: text }) },
+  });
+  if (!moved.count) return { ok: false, message: E.notWaiting };
+  await db.fullDocument.updateMany({ where: { id: documentId, status: { notIn: FINISHED } }, data: { status: "running" } });
+  await continueDocument(documentId);
+  return { ok: true };
+}
+
+/** Stops a document; coins for segments not yet finished are released. */
+export async function cancelDocument(userId: string, documentId: string): Promise<ActionResult> {
+  const moved = await db.fullDocument.updateMany({ where: { id: documentId, userId, status: { notIn: FINISHED } }, data: { status: "cancelled" } });
+  if (!moved.count) return { ok: false, message: E.finished };
+  await releaseFullDocument(documentId).catch(() => {});
+  log("cancelled", { documentId });
+  return { ok: true };
+}
+
+/** "Try again" on a failed document: holds what is still owed and reruns from the failed segment. */
+export async function retryDocument(userId: string, documentId: string): Promise<ActionResult> {
+  const doc = await ownedDocument(userId, documentId);
+  if (!doc) return { ok: false, message: E.notFound };
+  if (doc.status !== "failed") return { ok: false, message: E.finished };
+  try {
+    await reholdFullDocument(userId, documentId, readSetup(doc.setup).price);
+  } catch (error) {
+    if (error instanceof GateError) return { ok: false, message: error.message };
+    throw error;
+  }
+  await db.documentSegment.updateMany({ where: { documentId, status: { in: ["failed", "writing"] } }, data: { status: "queued", attempts: 0, error: null } });
+  await continueDocument(documentId);
+  return { ok: true };
+}
+
+/**
+ * Attaches the student's own chapter file to a chapter segment (role "chapter_upload"). A chapter that
+ * may be written or uploaded becomes a fitted chapter. Runs on as soon as the file's text is ready.
+ */
+export async function attachChapterUpload(userId: string, documentId: string, key: string, fileId: string): Promise<ActionResult> {
+  const doc = await ownedDocument(userId, documentId);
+  if (!doc) return { ok: false, message: E.notFound };
+  if (FINISHED_STATUSES.has(doc.status)) return { ok: false, message: E.finished };
+  const planned = findPlanned(planOf(doc), key);
+  const segment = doc.segments.find((s) => s.key === key);
+  if (!planned || !segment || !planned.upload || !["queued", "awaiting_upload"].includes(segment.status)) return { ok: false, message: E.notWaiting };
+  const file = await db.projectFile.findFirst({ where: { id: fileId, userId, projectId: doc.projectId }, select: { id: true, status: true } });
+  if (!file || file.status === "failed") return { ok: false, message: E.fileNotFound };
+  await db.$transaction([
+    db.projectFile.update({ where: { id: file.id }, data: { role: "chapter_upload" } }),
+    db.documentSegment.update({ where: { id: segment.id }, data: { kind: "fit_upload", uploadFileIds: [file.id], error: null } }),
+  ]);
+  if (file.status === "ready") await resumeIfWaiting(documentId);
+  return { ok: true };
+}
+
+/** Removes an optional chapter upload before it is used: the chapter is written instead. */
+export async function removeChapterUpload(userId: string, documentId: string, key: string): Promise<ActionResult> {
+  const doc = await ownedDocument(userId, documentId);
+  if (!doc) return { ok: false, message: E.notFound };
+  const planned = findPlanned(planOf(doc), key);
+  const segment = doc.segments.find((s) => s.key === key);
+  if (!planned || !segment || !["queued", "awaiting_upload"].includes(segment.status)) return { ok: false, message: E.notWaiting };
+  await db.documentSegment.update({
+    where: { id: segment.id },
+    data: { kind: planned.kind, uploadFileIds: [], ...(planned.kind === "write" ? { status: "queued" } : {}) },
+  });
+  if (planned.kind === "write") await resumeIfWaiting(documentId);
+  return { ok: true };
+}
+
+/** Continues a document waiting for an upload (when the upload it waits for may now be ready). */
+async function resumeIfWaiting(documentId: string) {
+  const moved = await db.fullDocument.updateMany({ where: { id: documentId, status: "awaiting_upload" }, data: { status: "running" } });
+  if (moved.count) await continueDocument(documentId);
+}
+
+/** Called when an uploaded file finished processing: continues the document waiting for it. */
+export async function chapterUploadReady(fileId: string): Promise<void> {
+  const segments = await db.documentSegment.findMany({
+    where: { uploadFileIds: { has: fileId }, status: { in: ["queued", "awaiting_upload"] } },
+    select: { documentId: true },
+  });
+  for (const documentId of new Set(segments.map((s) => s.documentId))) await resumeIfWaiting(documentId);
+}
+
+/* ---------------------------------------------------------------- recovery */
+
+/**
+ * Segments still writing after `STUCK_MS` were interrupted (a timeout or a restart): each gets one more
+ * try; a segment already tried twice fails its document with "Try again". Running documents with no
+ * segment writing (a lost hand-off) are continued too.
+ */
+export async function resumeStuckDocuments(now = new Date(), scope: { documentId?: string } = {}): Promise<{ retried: number; failed: number; continued: number }> {
+  const cutoff = new Date(now.getTime() - STUCK_MS);
+  const stuck = await db.documentSegment.findMany({
+    where: { status: "writing", updatedAt: { lt: cutoff }, ...(scope.documentId ? { documentId: scope.documentId } : {}), document: { status: { notIn: FINISHED } } },
+    select: { id: true, documentId: true, attempts: true },
+    take: 50,
+  });
+  let retried = 0;
+  let failed = 0;
+  for (const s of stuck) {
+    if (s.attempts < MAX_SEGMENT_ATTEMPTS) {
+      const moved = await db.documentSegment.updateMany({ where: { id: s.id, status: "writing" }, data: { status: "queued" } });
+      if (moved.count) {
+        retried++;
+        await continueDocument(s.documentId);
+      }
+    } else {
+      const moved = await db.documentSegment.updateMany({ where: { id: s.id, status: "writing" }, data: { status: "failed", error: E.stuck } });
+      if (moved.count) {
+        failed++;
+        await failDocument(s.documentId, E.stuck);
+      }
+    }
+  }
+  const idle = await db.fullDocument.findMany({
+    where: {
+      status: "running",
+      updatedAt: { lt: cutoff },
+      ...(scope.documentId ? { id: scope.documentId } : {}),
+      segments: { none: { status: "writing" } },
+    },
+    select: { id: true },
+    take: 20,
+  });
+  for (const d of idle) {
+    await db.fullDocument.update({ where: { id: d.id }, data: { updatedAt: now } });
+    await continueDocument(d.id);
+  }
+  return { retried, failed, continued: idle.length };
+}
+
+/* ---------------------------------------------------------------- queries */
+
+/** The full documents of a project, newest first (for the project page). */
+export async function listProjectDocuments(userId: string, projectId: string) {
+  return db.fullDocument.findMany({
+    where: { userId, projectId },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, coinAction: true, createdAt: true, completedAt: true, outputId: true },
+    take: 20,
+  });
+}
+
+/** One document with its segments for the progress page and the status API. */
+export async function getDocumentView(userId: string, documentId: string) {
+  const doc = await db.fullDocument.findFirst({
+    where: { id: documentId, userId },
+    include: {
+      segments: { orderBy: { order: "asc" } },
+      project: { select: { id: true, title: true, topic: true, projectType: true } },
+    },
+  });
+  if (!doc) return null;
+  const plan = planOf(doc);
+  const fileIds = doc.segments.flatMap((s) => s.uploadFileIds);
+  const files = fileIds.length
+    ? await db.projectFile.findMany({ where: { id: { in: fileIds }, userId }, select: { id: true, originalName: true, status: true, error: true } })
+    : [];
+  const fileById = new Map(files.map((f) => [f.id, f]));
+  return {
+    id: doc.id,
+    projectId: doc.projectId,
+    projectTitle: doc.project.title || doc.project.topic,
+    status: doc.status,
+    error: doc.error,
+    higherDegree: doc.higherDegree,
+    action: doc.coinAction as FullDocumentAction,
+    coinsReserved: doc.coinsReserved,
+    coinsCharged: doc.coinsCharged,
+    price: readSetup(doc.setup).price,
+    outputId: doc.outputId,
+    createdAt: doc.createdAt,
+    completedAt: doc.completedAt,
+    segments: doc.segments.map((s) => {
+      const planned = findPlanned(plan, s.key);
+      const meta = segmentMeta(s.checks);
+      return {
+        id: s.id,
+        key: s.key,
+        order: s.order,
+        kind: s.kind,
+        role: planned?.role ?? "chapter",
+        title: s.title,
+        status: s.status,
+        error: s.error,
+        coins: s.coins,
+        content: s.content,
+        references: referencesOf(s.references),
+        checks: s.checks,
+        rewrites: meta.rewrites,
+        upload: planned?.upload ?? null,
+        files: s.uploadFileIds.flatMap((id) => (fileById.get(id) ? [fileById.get(id)!] : [])),
+      };
+    }),
+  };
+}
+
+export type DocumentView = NonNullable<Awaited<ReturnType<typeof getDocumentView>>>;

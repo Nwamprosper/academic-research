@@ -36,6 +36,13 @@ export function isGuidedWorkType(value: string | null | undefined): value is "it
   return value === "it-report" || value === "presentation";
 }
 
+/** Higher degrees (Masters dissertation, PhD thesis): extra sections, longer chapters, Pro only for full documents. */
+export const HIGHER_DEGREE_WORK_TYPES: ReadonlySet<WorkType> = new Set<WorkType>(["masters-dissertation", "phd-thesis"]);
+
+export function isHigherDegree(workType: string | null | undefined): boolean {
+  return HIGHER_DEGREE_WORK_TYPES.has(normaliseWorkType(workType));
+}
+
 /** Values stored before the work-type list existed. */
 const LEGACY: Record<string, WorkType> = {
   research: "general",

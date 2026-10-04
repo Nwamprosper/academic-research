@@ -1,0 +1,46 @@
+import "server-only";
+import { canStartFullDocument, fullDocumentActionFor, type FullDocumentAction } from "@/lib/billing/full-document";
+import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
+import { relativeDay } from "@/lib/format";
+import { activeDocument, listProjectDocuments } from "./runner";
+import { documentNounFor, type DocumentStatus, type FullDocumentOffer } from "./types";
+
+const P = FULL_DOCUMENT_COPY.progress;
+
+export const documentHref = (projectId: string, documentId: string) => `/projects/${projectId}/documents/${documentId}`;
+export const setupHref = (projectId: string) => `/projects/${projectId}/documents/new`;
+
+/** The "Write full …" option, or null when the work type has none. A document in progress links to its progress page. */
+export async function fullDocumentOffer(userId: string, project: { id: string; projectType: string | null }): Promise<FullDocumentOffer | null> {
+  const action = fullDocumentActionFor(project.projectType);
+  if (!action) return null;
+  const label = FULL_DOCUMENT_COPY.option(documentNounFor(action));
+  const active = await activeDocument(userId, project.id);
+  if (active) return { label, note: P.statuses[active.status as DocumentStatus] ?? P.statuses.running, href: documentHref(project.id, active.id), upgrade: false };
+  const check = await canStartFullDocument(userId, project.projectType);
+  const upgrade = !check.ok && check.reason === "NEED_UPGRADE";
+  return {
+    label,
+    note: upgrade ? FULL_DOCUMENT_COPY.optionUpgrade : FULL_DOCUMENT_COPY.optionPrice(check.price),
+    href: setupHref(project.id),
+    upgrade,
+  };
+}
+
+const DOT_STATUS: Record<string, string> = { complete: "complete", failed: "failed", cancelled: "failed" };
+
+/** The project's full documents as entries of the outputs list. */
+export async function fullDocumentOutputs(userId: string, projectId: string) {
+  const docs = await listProjectDocuments(userId, projectId);
+  return docs.map((d) => {
+    const when = `${relativeDay(d.createdAt)}, ${d.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+    return {
+      id: d.id,
+      title: FULL_DOCUMENT_COPY.listTitle(documentNounFor(d.coinAction as FullDocumentAction)),
+      meta: when,
+      status: DOT_STATUS[d.status] ?? "streaming",
+      statusLabel: P.statuses[d.status as DocumentStatus] ?? d.status,
+      href: documentHref(projectId, d.id),
+    };
+  });
+}

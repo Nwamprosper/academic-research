@@ -1,11 +1,13 @@
 /**
- * Standalone print HTML for a PDF export. The stored draft goes through the same Markdown + KaTeX pipeline
+ * Standalone print HTML for a PDF export. The stored text goes through the same Markdown + KaTeX pipeline
  * as the output page (`prepareMarkdown`, `remarkSlots`, GFM, remark-math, rehype-katex), rendered to a
  * static string: citations become plain author-year text (no links or hover cards), raw HTML in the text
  * is dropped, and every value inserted here is escaped. Pure: fonts and KaTeX styles are passed in.
  *
- * Layout follows the document format (`format.ts`): a formal title page, preliminary pages each on their
- * own page, chapters opening on a new page, and references on their own page.
+ * Layout follows the document's resolved academic template (`src/lib/templates/layout.ts`): page size and
+ * margins, type, spacing, heading styles, chapter openers, section numbers, captions, the title page
+ * blocks, the preliminary pages of the template's front matter and the reference list. The preliminary
+ * part and the body are wrapped separately so the PDF can be printed in two passes (see `pdf.ts`).
  */
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 import rehypeKatex from "rehype-katex";
@@ -21,34 +23,45 @@ import { OUTPUT_COPY } from "@/lib/copy";
 import { splitChapters, joinChapters } from "@/lib/it-report/report";
 import { prepareMarkdown, remarkSlots, type Slot } from "@/lib/generation/markdown";
 import { citeText } from "@/lib/generation/plain";
-import { CHAPTER_KINDS, parseCiteToken, type OutputKind, type StoredReference } from "@/lib/generation/types";
+import { CHAPTER_KINDS, CITE_TOKEN_RE, parseCiteToken, type StoredReference } from "@/lib/generation/types";
+import { fontStack, lineHeightOf, PAGE_SIZE_CM, pageMarginsCm, resolveLayout, type DocumentLayout, type LayoutKind } from "@/lib/templates/layout";
+import { cssLineHeight, type FrontItem, type HeadingStyle, type TitleBlock } from "@/lib/templates/schema";
 import type { CoverField, CoverPage } from "./cover";
-import { chapterOpener, resolveFormat, type DocumentFormat } from "./format";
+import { collectHeadings, numberHeadings, textOf, type Heading } from "./numbering";
+import type { PaginateOptions } from "./paginate";
 import { referenceList, type PrintReference } from "./references";
 
 export type PrintInput = {
   cover: CoverPage;
-  kind: OutputKind;
+  kind: LayoutKind;
   /** Stored display content (`Generation.content`, with cite tokens). */
   markdown: string;
   /** Every reference of the output in the chosen style (cited and not). */
   references: PrintReference[];
   style: CitationStyleId;
-  /** Layout; the standard format for the work type when omitted. */
-  format?: DocumentFormat;
+  /** Resolved layout; the house layout for the output kind when omitted. */
+  layout?: DocumentLayout;
+  /** Full documents: the written preliminary pages (plain text) in place of their placeholders. */
+  frontContent?: { dedication?: string; acknowledgement?: string; abstract?: string; keywords?: string[] };
+  /** Full documents: an appendices page (a placeholder for the student) after the references. */
+  appendices?: boolean;
 };
+
+/** Plain text as escaped paragraphs (blank lines separate paragraphs). */
+function plainParagraphs(value: string): string {
+  return value
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
 
 const F = EXPORT_COPY.formal;
 const KATEX_OPTIONS = { throwOnError: false, strict: "ignore", errorColor: "#b00020" } as const;
 
 export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
-
-function textOf(node: RootContent | ElementContent): string {
-  if (node.type === "text") return node.value;
-  if (node.type === "element") return node.children.map(textOf).join("");
-  return "";
 }
 
 const text = (value: string): Text => ({ type: "text", value });
@@ -59,9 +72,7 @@ const el = (tagName: string, className: string | null, children: ElementContent[
   children,
 });
 
-type Heading = { node: Element; level: 1 | 2 | 3; text: string; id: string; number: string | null };
-
-type Context = { slots: Slot[]; refs: Map<string, StoredReference>; headings: Heading[]; tables: string[]; figures: string[] };
+type Context = { slots: Slot[]; refs: Map<string, StoredReference>; tables: string[]; figures: string[]; captionSeparator: string };
 
 /** Cite and summary-source slots become plain text; live markers (never stored) are dropped. */
 function slotContent(node: Element, ctx: Context): ElementContent[] {
@@ -77,7 +88,22 @@ function slotContent(node: Element, ctx: Context): ElementContent[] {
 
 const TABLE_CAPTION_RE = /^\s*Table\s+\d+/i;
 const FIGURE_CAPTION_RE = /^\s*Figure\s+\d+(\.\d+)*\s*[:.\-\u2013]/i;
-const HEADING_LEVEL: Record<string, Heading["level"]> = { h1: 1, h2: 1, h3: 2, h4: 3 };
+const CAPTION_LABEL_RE = /^(\s*)(Table|Figure)\s+(\d+(?:\.\d+)*)\s*[:.\-\u2013\u2014]?\s*/i;
+
+/** The separator after caption numbers in a label style: "Table 4.1:" → ":", "Table 4.1." → ".", "Table 4.1" → "". */
+export function captionSeparator(labelStyle: string): string {
+  return labelStyle.match(/\d+(?:\.\d+)*\s*([:.\-\u2013\u2014])\s*$/)?.[1] ?? "";
+}
+
+/** "Table 1 - Loan sizes" → "Table 1: Loan sizes" in the template's label style; the writer's numbers are kept. */
+function normaliseCaption(children: ElementContent[], separator: string) {
+  const first = children[0];
+  if (first?.type !== "text") return;
+  first.value = first.value.replace(CAPTION_LABEL_RE, (_m, lead: string, word: string, number: string) => {
+    const label = `${word[0].toUpperCase()}${word.slice(1).toLowerCase()} ${number}${separator}`;
+    return `${lead}${label} `;
+  });
+}
 
 function transform(parent: Root | Element, ctx: Context) {
   const out: (RootContent | ElementContent)[] = [];
@@ -102,9 +128,8 @@ function transform(parent: Root | Element, ctx: Context) {
       continue;
     }
     transform(child, ctx);
-    const level = HEADING_LEVEL[child.tagName];
-    if (level) ctx.headings.push({ node: child, level, text: textOf(child).trim(), id: "", number: null });
     if (child.tagName === "p" && parent.type === "root" && FIGURE_CAPTION_RE.test(textOf(child))) {
+      normaliseCaption(child.children, ctx.captionSeparator);
       child.properties = { ...child.properties, className: ["figure-caption"] };
       ctx.figures.push(textOf(child).trim());
     }
@@ -115,6 +140,7 @@ function transform(parent: Root | Element, ctx: Context) {
       const prev = out[prevIndex];
       if (prev && prev.type === "element" && prev.tagName === "p" && TABLE_CAPTION_RE.test(textOf(prev))) {
         out.splice(prevIndex, 1);
+        normaliseCaption(prev.children, ctx.captionSeparator);
         child.children.unshift(el("caption", null, prev.children));
         ctx.tables.push(textOf(prev).trim());
       }
@@ -124,80 +150,12 @@ function transform(parent: Root | Element, ctx: Context) {
   parent.children = out as typeof parent.children;
 }
 
-const NUMBERED_RE = /^(chapter\s+\d+\b|\d+(\.\d+)*[.)]?\s)/i;
-const OWN_NUMBER_RE = /^(\d+(?:\.\d+)*)[.)]?\s/;
-const REFERENCES_RE = /^references$/i;
-
-function addNumber(h: Heading, number: string) {
-  h.number = number;
-  h.node.children.unshift(el("span", "hnum", [text(number)]), text(" "));
-}
-
-/**
- * A chaptered document ("## Chapter 3: …") gets centred chapter openers and sections numbered by chapter
- * (3.1, 3.1.1) unless the writer already numbered them. Other documents get 1, 1.1, 1.1.1 unless any
- * heading is already numbered.
- */
-function numberHeadings(headings: Heading[]) {
-  headings.forEach((h, i) => {
-    h.id = `sec-${i + 1}`;
-    h.node.properties = { ...h.node.properties, id: h.id };
-  });
-  const chaptered = headings.some((h) => h.level === 1 && chapterOpener(h.text));
-  if (chaptered) {
-    let chapter = 0;
-    let section = 0;
-    let sub = 0;
-    for (const h of headings) {
-      if (h.level === 1) {
-        const opener = chapterOpener(h.text);
-        chapter = opener?.number ?? 0;
-        section = sub = 0;
-        if (opener) {
-          h.node.properties = { ...h.node.properties, className: ["chapter"] };
-          h.node.children = [el("span", "chapter-no", [text(opener.label)]), ...(opener.title ? [el("span", "chapter-title", [text(opener.title)])] : [])];
-          h.text = opener.title ? `${opener.label}: ${opener.title}` : opener.label;
-        } else if (REFERENCES_RE.test(h.text)) {
-          h.node.properties = { ...h.node.properties, className: ["chapter"] };
-        }
-        continue;
-      }
-      if (!chapter) continue;
-      const own = h.text.match(OWN_NUMBER_RE)?.[1].split(".").map(Number);
-      if (h.level === 2) {
-        section = own?.[1] ?? section + 1;
-        sub = 0;
-      } else {
-        sub = own?.[2] ?? sub + 1;
-      }
-      if (!own) addNumber(h, h.level === 2 ? `${chapter}.${section}` : `${chapter}.${section || 1}.${sub}`);
-    }
-    return;
-  }
-  if (headings.some((h) => NUMBERED_RE.test(h.text))) return;
-  let major = 0;
-  let minor = 0;
-  let sub = 0;
-  for (const h of headings) {
-    if (REFERENCES_RE.test(h.text)) continue;
-    if (h.level === 1) {
-      major++;
-      minor = sub = 0;
-      addNumber(h, String(major));
-    } else if (h.level === 2) {
-      minor++;
-      sub = 0;
-      addNumber(h, major ? `${major}.${minor}` : String(minor));
-    } else {
-      sub++;
-      addNumber(h, [major, minor, sub].filter(Boolean).join("."));
-    }
-  }
-}
-
-function renderMarkdown(markdown: string, refs: Map<string, StoredReference>) {
+function renderMarkdown(markdown: string, refs: Map<string, StoredReference>, layout: DocumentLayout) {
   const { text: prepared, slots } = prepareMarkdown(markdown);
-  const ctx: Context = { slots, refs, headings: [], tables: [], figures: [] };
+  const { numbering, tables_and_figures } = layout.formatting;
+  const ctx: Context = { slots, refs, tables: [], figures: [], captionSeparator: captionSeparator(tables_and_figures.caption_label_style) };
+  let headings: Heading[] = [];
+  let chaptered = false;
   const processor = unified()
     .use(remarkParse)
     .use(remarkGfm)
@@ -207,12 +165,15 @@ function renderMarkdown(markdown: string, refs: Map<string, StoredReference>) {
     .use(rehypeKatex, KATEX_OPTIONS)
     .use(() => (tree: Root) => {
       transform(tree, ctx);
-      numberHeadings(ctx.headings);
+      headings = collectHeadings(tree);
+      chaptered = numberHeadings(headings, { chapterStyle: numbering.chapter_style, sectionStyle: numbering.section_style, decorate: true });
     })
     .use(rehypeStringify);
   const html = String(processor.processSync(prepared));
-  return { html, headings: ctx.headings, tables: ctx.tables, figures: ctx.figures };
+  return { html, headings, chaptered, tables: ctx.tables, figures: ctx.figures };
 }
+
+/* ---------------------------------------------------------------- title page */
 
 /** A detail as escaped HTML; a missing one shows as its bracket placeholder. */
 function detail(field: CoverField): string {
@@ -226,28 +187,85 @@ function unit(prefix: string, field: CoverField): string {
   return `${escapeHtml(prefix)} ${escapeHtml(value)}`;
 }
 
-const line = (html: string) => `<p>${html}</p>`;
-const block = (lines: string[]) => `<div class="tp-block">${lines.join("")}</div>`;
+const TITLE_CASE: Record<NonNullable<TitleBlock["case"]>, string> = { upper: "uppercase", title: "capitalize", "as-entered": "none" };
+/** 24 pt or more after a block ends its group; groups are spread down the page. */
+const GROUP_BREAK_PT = 24;
 
-function titlePageHtml(cover: CoverPage, kind: OutputKind): string {
-  const d = cover.details;
-  const title = `<h1 class="tp-title">${cover.titlePlaceholder ? `<span class="placeholder">${escapeHtml(cover.title)}</span>` : escapeHtml(cover.title)}</h1>`;
-  const author = block([line(escapeHtml(F.by)), line(detail(d.student_name)), line(`${escapeHtml(F.regNo)} ${detail(d.matric_number)}`)]);
-  const school = [line(unit(F.departmentOf, d.department)), line(unit(F.facultyOf, d.faculty)), line(detail(d.institution))];
-  const programme = d.programme.placeholder ? F.degreePlaceholder : d.programme.value;
-  const date = block([line(escapeHtml(cover.monthYear))]);
-  if (kind === "summary" || kind === "presentation" || kind === "qa") {
-    const question = cover.question ? block([line(escapeHtml(cover.question))]) : "";
-    return `<section class="title-page">${block([title, line(escapeHtml(cover.documentType))])}${question}${author}${block(school)}${date}</section>`;
-  }
-  const lead =
-    kind === "it-report"
-      ? block([line(escapeHtml(F.itReportLead)), line(detail(d.training_organization)), line(detail(d.period)), line(escapeHtml(F.submittedToShort)), ...school])
-      : block([line(escapeHtml(F.submittedTo(cover.documentType))), ...school]);
-  return `<section class="title-page">${block([title])}${author}${lead}${block([
-    line(d.programme.placeholder ? escapeHtml(F.partialFulfilment("")) + `<span class="placeholder">${escapeHtml(programme)}</span>` : escapeHtml(F.partialFulfilment(programme))),
-  ])}${block([line(escapeHtml(F.supervisedBy)), line(detail(d.supervisor))])}${date}</section>`;
+function blockStyle(block: TitleBlock): string {
+  const rules: string[] = [];
+  if (block.case && block.case !== "upper") rules.push(`text-transform:${TITLE_CASE[block.case]}`);
+  if (block.bold === false) rules.push("font-weight:400");
+  if (block.size_pt) rules.push(`font-size:${block.size_pt}pt`);
+  if (block.spacing_after_pt !== undefined && block.spacing_after_pt < GROUP_BREAK_PT) rules.push(`margin-bottom:${block.spacing_after_pt}pt`);
+  return rules.length ? ` style="${rules.join(";")}"` : "";
 }
+
+const LONG_KINDS = new Set<LayoutKind>(["lit-review", "background", "it-report", "full-document"]);
+
+/** HTML lines of one title page block; empty when the block has nothing to print. */
+function blockLines(block: TitleBlock, cover: CoverPage, kind: LayoutKind): string[] {
+  const d = cover.details;
+  const long = LONG_KINDS.has(kind);
+  switch (block.field) {
+    case "title":
+      return [cover.titlePlaceholder ? `<span class="placeholder">${escapeHtml(cover.title)}</span>` : escapeHtml(cover.title)];
+    case "custom_text":
+      return block.text ? [escapeHtml(block.text)] : [];
+    case "author":
+      return [detail(d.student_name)];
+    case "matric_no":
+      return [`${escapeHtml(F.regNo)} ${detail(d.matric_number)}`];
+    case "submission_statement":
+      if (!long) return [];
+      if (kind === "it-report") return [escapeHtml(F.itReportLead), detail(d.training_organization), detail(d.period), escapeHtml(F.submittedToShort)];
+      return [escapeHtml(F.submittedTo(cover.documentType))];
+    case "degree_statement":
+      if (!long) return [];
+      return [
+        d.programme.placeholder
+          ? escapeHtml(F.partialFulfilment("")) + `<span class="placeholder">${escapeHtml(F.degreePlaceholder)}</span>`
+          : escapeHtml(F.partialFulfilment(d.programme.value)),
+      ];
+    case "department":
+      return [unit(F.departmentOf, d.department)];
+    case "faculty":
+      return [unit(F.facultyOf, d.faculty)];
+    case "institution":
+      return [detail(d.institution)];
+    case "supervisor":
+      return long ? [escapeHtml(F.supervisedBy), detail(d.supervisor)] : [];
+    case "month_year":
+      return [escapeHtml(cover.monthYear)];
+    case "session_year":
+      return [escapeHtml(F.session(cover.session))];
+    case "logo":
+      return [];
+  }
+}
+
+function titlePageHtml(cover: CoverPage, kind: LayoutKind, blocks: TitleBlock[]): string {
+  const groups: string[][] = [[]];
+  const short = !LONG_KINDS.has(kind);
+  for (const block of blocks) {
+    const lines = blockLines(block, cover, kind);
+    const style = blockStyle(block);
+    const current = groups[groups.length - 1];
+    if (block.field === "title") current.push(`<h1 class="tp-title"${style}>${lines[0]}</h1>`);
+    else current.push(...lines.map((l) => `<p${style}>${l}</p>`));
+    if (block.field === "title" && short) {
+      current.push(`<p>${escapeHtml(cover.documentType)}</p>`);
+      if (cover.question) groups.push([`<p>${escapeHtml(cover.question)}</p>`]);
+    }
+    if ((block.spacing_after_pt ?? 0) >= GROUP_BREAK_PT && current.length) groups.push([]);
+  }
+  const html = groups
+    .filter((g) => g.length)
+    .map((g) => `<div class="tp-block">${g.join("")}</div>`)
+    .join("");
+  return `<section class="title-page">${html}</section>`;
+}
+
+/* ---------------------------------------------------------------- preliminary pages */
 
 function signOff(rows: { name: string; role: string }[]): string {
   return `<div class="sign-off">${rows
@@ -265,7 +283,7 @@ const placeholderParagraph = (value: string) => `<p class="placeholder">${escape
 
 type TocEntry = { level: 1 | 2 | 3; text: string; number: string | null; front?: boolean };
 
-function tocHtml(entries: TocEntry[]): string {
+function tocHtml(title: string, entries: TocEntry[]): string {
   const items = entries
     .filter((e) => e.level < 3)
     .map(
@@ -273,96 +291,130 @@ function tocHtml(entries: TocEntry[]): string {
         `<li class="toc-l${e.level}${e.front ? " toc-front" : ""}">${e.number ? `<span class="hnum">${escapeHtml(e.number)}</span> ` : ""}${escapeHtml(e.text)}</li>`,
     )
     .join("");
-  return `<nav class="toc front"><h2 class="front-title">${escapeHtml(F.pages.contents)}</h2><ol>${items}</ol></nav>`;
+  return `<nav class="toc front"><h2 class="front-title">${escapeHtml(title)}</h2><ol>${items}</ol></nav>`;
 }
 
 const listPage = (heading: string, items: string[]) =>
   frontPage(heading, `<ol class="caption-list">${items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ol>`);
 
-function frontMatterHtml(
-  input: PrintInput,
-  format: DocumentFormat,
-  parts: { headings: TocEntry[]; tables: string[]; figures: string[]; references: boolean },
-): string {
+const DEFAULT_TITLES: Partial<Record<FrontItem["type"], string>> = {
+  declaration: F.pages.declaration,
+  certification: F.pages.certification,
+  approval_page: F.pages.approval,
+  dedication: F.pages.dedication,
+  acknowledgement: F.pages.acknowledgements,
+  abstract: F.pages.abstract,
+  table_of_contents: F.pages.contents,
+  list_of_tables: F.pages.tables,
+  list_of_figures: F.pages.figures,
+  list_of_abbreviations: F.pages.abbreviations,
+  list_of_appendices: F.pages.appendices,
+};
+
+type Parts = { headings: TocEntry[]; tables: string[]; figures: string[]; referencesTitle: string | null; appendicesTitle: string | null };
+
+/** The template's preliminary pages in order. Lists of tables or figures appear only when the document has some. */
+function frontMatterHtml(input: PrintInput, layout: DocumentLayout, parts: Parts): string {
   const d = input.cover.details;
+  const written = input.frontContent ?? {};
   const work = input.kind === "it-report" ? F.work.report : F.work.project;
   const department = d.department.placeholder ? detail(d.department) : escapeHtml(d.department.value.replace(/^department\s+of\s+/i, ""));
-  const pages: string[] = [];
-  const has = (page: keyof DocumentFormat["front"]) => format.front[page];
-  const tables = has("tables") && parts.tables.length > 0;
-  const figures = has("figures") && parts.figures.length > 0;
-  if (has("certification")) {
-    const body = F.certificationText(work, detail(d.student_name), detail(d.matric_number), department, detail(d.institution));
-    pages.push(
-      frontPage(
-        F.pages.certification,
-        `<p>${body}</p>${signOff([
-          { name: detail(d.supervisor), role: F.roles.supervisor },
-          { name: escapeHtml(F.namePlaceholder), role: F.roles.hod },
-          { name: escapeHtml(F.namePlaceholder), role: F.roles.external },
-        ])}`,
-      ),
-    );
-  }
-  if (has("approval")) {
-    const body = F.approvalText(work, department, detail(d.institution));
-    pages.push(
-      frontPage(
-        F.pages.approval,
-        `<p>${body}</p>${signOff([
-          { name: detail(d.supervisor), role: F.roles.supervisor },
-          { name: escapeHtml(F.namePlaceholder), role: F.roles.hod },
-          { name: escapeHtml(F.namePlaceholder), role: F.roles.dean },
-        ])}`,
-      ),
-    );
-  }
-  if (has("dedication")) pages.push(frontPage(F.pages.dedication, placeholderParagraph(F.dedicationPlaceholder), "dedication"));
-  if (has("acknowledgements")) pages.push(frontPage(F.pages.acknowledgements, placeholderParagraph(F.acknowledgementsPlaceholder)));
-  if (has("abstract")) {
-    pages.push(
-      frontPage(
-        F.pages.abstract,
-        `${placeholderParagraph(F.abstractPlaceholder)}<p class="keywords"><strong>${escapeHtml(F.keywords)}</strong> <span class="placeholder">${escapeHtml(F.keywordsPlaceholder)}</span></p>`,
-      ),
-    );
-  }
-  if (has("contents")) {
-    const front: TocEntry[] = [
-      ...(format.titlePage ? [F.pages.title] : []),
-      ...(has("certification") ? [F.pages.certification] : []),
-      ...(has("approval") ? [F.pages.approval] : []),
-      ...(has("dedication") ? [F.pages.dedication] : []),
-      ...(has("acknowledgements") ? [F.pages.acknowledgements] : []),
-      ...(has("abstract") ? [F.pages.abstract] : []),
-      F.pages.contents,
-      ...(tables ? [F.pages.tables] : []),
-      ...(figures ? [F.pages.figures] : []),
-    ].map((t) => ({ level: 1 as const, text: t, number: null, front: true }));
-    const refs: TocEntry[] = parts.references ? [{ level: 1, text: EXPORT_COPY.references, number: null }] : [];
-    pages.push(tocHtml([...front, ...parts.headings, ...refs]));
-  }
-  if (tables) pages.push(listPage(F.pages.tables, parts.tables));
-  if (figures) pages.push(listPage(F.pages.figures, parts.figures));
-  return pages.join("");
+  const items = layout.front.filter((item) => {
+    if (item.type === "list_of_tables") return parts.tables.length > 0;
+    if (item.type === "list_of_figures") return parts.figures.length > 0;
+    return item.type !== "cover_page" && item.type !== "title_page";
+  });
+  const titleOf = (item: FrontItem) => item.title ?? DEFAULT_TITLES[item.type] ?? F.pages.title;
+
+  return items
+    .map((item) => {
+      const title = titleOf(item);
+      switch (item.type) {
+        case "declaration":
+          return frontPage(
+            title,
+            `<p>${F.declarationText(work, detail(d.student_name), detail(d.matric_number), department, detail(d.institution))}</p>${signOff([{ name: detail(d.student_name), role: F.roles.student }])}`,
+          );
+        case "certification":
+          return frontPage(
+            title,
+            `<p>${F.certificationText(work, detail(d.student_name), detail(d.matric_number), department, detail(d.institution))}</p>${signOff([
+              { name: detail(d.supervisor), role: F.roles.supervisor },
+              { name: escapeHtml(F.namePlaceholder), role: F.roles.hod },
+              { name: escapeHtml(F.namePlaceholder), role: F.roles.external },
+            ])}`,
+          );
+        case "approval_page":
+          return frontPage(
+            title,
+            `<p>${F.approvalText(work, department, detail(d.institution))}</p>${signOff([
+              { name: detail(d.supervisor), role: F.roles.supervisor },
+              { name: escapeHtml(F.namePlaceholder), role: F.roles.hod },
+              { name: escapeHtml(F.namePlaceholder), role: F.roles.dean },
+            ])}`,
+          );
+        case "dedication":
+          return frontPage(title, written.dedication ? plainParagraphs(written.dedication) : placeholderParagraph(F.dedicationPlaceholder), "dedication");
+        case "acknowledgement":
+          return frontPage(title, written.acknowledgement ? plainParagraphs(written.acknowledgement) : placeholderParagraph(F.acknowledgementsPlaceholder));
+        case "abstract":
+          if (written.abstract) {
+            const keywords = written.keywords?.length && item.abstract_keywords !== false
+              ? `<p class="keywords"><strong>${escapeHtml(F.keywords)}</strong> ${escapeHtml(written.keywords.join(", "))}</p>`
+              : "";
+            return frontPage(title, `${plainParagraphs(written.abstract)}${keywords}`);
+          }
+          return frontPage(
+            title,
+            `${placeholderParagraph(F.abstractPlaceholder)}${
+              item.abstract_keywords === false
+                ? ""
+                : `<p class="keywords"><strong>${escapeHtml(F.keywords)}</strong> <span class="placeholder">${escapeHtml(F.keywordsPlaceholder)}</span></p>`
+            }`,
+          );
+        case "table_of_contents": {
+          const front: TocEntry[] = [
+            ...(layout.titlePage ? [F.pages.title] : []),
+            ...items.map(titleOf),
+          ].map((t) => ({ level: 1 as const, text: t, number: null, front: true }));
+          const refs: TocEntry[] = [parts.referencesTitle, parts.appendicesTitle].flatMap((t) => (t ? [{ level: 1 as const, text: t, number: null }] : []));
+          return tocHtml(title, [...front, ...parts.headings, ...refs]);
+        }
+        case "list_of_tables":
+          return listPage(title, parts.tables);
+        case "list_of_figures":
+          return listPage(title, parts.figures);
+        case "list_of_abbreviations":
+          return frontPage(title, placeholderParagraph(F.abbreviationsPlaceholder));
+        case "list_of_appendices":
+          return frontPage(title, placeholderParagraph(F.appendicesPlaceholder));
+        default:
+          return frontPage(title, placeholderParagraph(F.customPlaceholder));
+      }
+    })
+    .join("");
 }
 
-function referencesHtml(list: PrintReference[]): string {
+function appendicesTitle(layout: DocumentLayout): string {
+  return layout.template.structure.back_matter.find((b) => b.type === "appendices")?.title ?? F.appendicesTitle;
+}
+
+function referencesHtml(list: PrintReference[], title: string): string {
   const items = list
     .map((r) => {
       const venue = r.parts.venue ? ` <em>${escapeHtml(r.parts.venue)}</em>.` : "";
       return `<li>${escapeHtml(r.parts.lead)}${venue}${escapeHtml(r.parts.tail)}</li>`;
     })
     .join("");
-  return `<section class="references"><h2>${escapeHtml(EXPORT_COPY.references)}</h2><ul>${items}</ul></section>`;
+  return `<section class="references"><h2>${escapeHtml(title)}</h2><ul>${items}</ul></section>`;
 }
 
 /**
  * The IT report has its own "## References" chapter; when sources were cited it is replaced by the list
  * built from metadata, otherwise the writer's placeholder text is kept.
  */
-function bodyMarkdown(kind: OutputKind, markdown: string, hasCited: boolean): { markdown: string; appendReferences: boolean } {
-  if (!CHAPTER_KINDS.has(kind)) return { markdown, appendReferences: hasCited };
+function bodyMarkdown(kind: LayoutKind, markdown: string, hasCited: boolean): { markdown: string; appendReferences: boolean } {
+  if (kind === "full-document" || !CHAPTER_KINDS.has(kind)) return { markdown, appendReferences: hasCited };
   if (!hasCited) return { markdown, appendReferences: false };
   const report = splitChapters(markdown);
   return {
@@ -371,37 +423,73 @@ function bodyMarkdown(kind: OutputKind, markdown: string, hasCited: boolean): { 
   };
 }
 
-const FONT_STACK: Record<DocumentFormat["font"], string> = {
-  times: "'Times New Roman', Tinos, Times, serif",
-  arial: "Arial, Arimo, Helvetica, sans-serif",
-};
+/** Keys of cited sources in order of first citation. */
+function appearanceOrder(markdown: string): string[] {
+  const seen = new Set<string>();
+  for (const m of markdown.matchAll(CITE_TOKEN_RE)) for (const r of parseCiteToken(m[1]).refs) seen.add(r.paperId);
+  return [...seen];
+}
 
-const PAGE_HEIGHT_IN: Record<DocumentFormat["page"], number> = { Letter: 11, A4: 11.69 };
+/* ---------------------------------------------------------------- CSS */
 
-/** Page size, type and spacing of the document format as CSS variables for `PRINT_CSS`. */
-export function formatCss(format: DocumentFormat): string {
-  const content = PAGE_HEIGHT_IN[format.page] - format.margins.top - format.margins.bottom - 0.15;
-  return `@page { size: ${format.page}; }
-:root { --doc-font: ${FONT_STACK[format.font]}; --doc-size: ${format.sizePt}pt; --doc-leading: ${format.lineHeight}; --page-content: ${content.toFixed(2)}in; }`;
+const HEADING_CASE: Record<HeadingStyle["case"], string> = { upper: "uppercase", title: "capitalize", sentence: "none" };
+
+function headingRule(selector: string, h: HeadingStyle): string {
+  return `${selector} { font-size: ${h.size_pt}pt; font-weight: ${h.bold ? 700 : 400}; font-style: ${h.italic ? "italic" : "normal"}; text-transform: ${HEADING_CASE[h.case]}; text-align: ${h.alignment}; margin: ${h.space_before_pt}pt 0 ${h.space_after_pt}pt; }`;
+}
+
+const breakRule = (selector: string, on: boolean) => `${selector} { break-before: ${on ? "page" : "auto"}; page-break-before: ${on ? "always" : "auto"}; }`;
+
+/** Everything the template decides, as CSS placed after `PRINT_CSS`. */
+export function formatCss(layout: DocumentLayout): string {
+  const f = layout.formatting;
+  const margins = pageMarginsCm(f);
+  const size = PAGE_SIZE_CM[f.page.size];
+  const content = size.height - margins.top - margins.bottom - 0.4;
+  const h = f.typography.headings;
+  const indent = `${f.typography.first_line_indent_cm}cm`;
+  const align = f.typography.alignment === "justified" ? "justify" : "left";
+  const hanging = f.citation.hanging_indent ? "padding-left: 1.27cm; text-indent: -1.27cm;" : "padding-left: 0; text-indent: 0;";
+  const tf = f.tables_and_figures;
+  return [
+    `@page { size: ${f.page.size}; }`,
+    `:root { --doc-font: ${fontStack(f.typography.body_font).stack}; --doc-size: ${f.typography.body_size_pt}pt; --doc-leading: ${lineHeightOf(f)}; --page-content: ${content.toFixed(2)}cm; }`,
+    `p { margin: 0 0 ${f.spacing.paragraph_after_pt}pt; text-align: ${align}; text-indent: ${indent}; }`,
+    `li { text-align: ${align}; }`,
+    headingRule(".chapter, .doc-title, .front-title, .references > h2", h.chapter_title),
+    headingRule("main h1:not(.doc-title), main h2:not(.chapter)", h.h1),
+    headingRule("main h3", h.h2),
+    headingRule("main h4", h.h3),
+    headingRule("main h5, main h6", h.h4),
+    breakRule("main > .chapter, .references", h.chapter_title.page_break_before),
+    ...(h.h1.page_break_before ? [breakRule("main h2:not(.chapter)", true)] : []),
+    `blockquote { line-height: ${cssLineHeight(f.spacing.block_quote_line_spacing)}; }`,
+    `caption { caption-side: ${tf.table_caption_position === "below" ? "bottom" : "top"}; font-size: ${tf.caption_font_size_pt}pt; padding: ${tf.table_caption_position === "below" ? "6pt 0 0" : "0 0 6pt"}; }`,
+    `.figure-caption { font-size: ${tf.caption_font_size_pt}pt; }`,
+    `.references li { line-height: ${cssLineHeight(f.spacing.reference_line_spacing)}; ${hanging} }`,
+  ].join("\n");
 }
 
 /**
- * Document styles of the standard format: justified text, first-line indents, 6 pt around paragraphs,
- * 12 pt bold headings, centred chapter openers, bold centred table captions above tables, figure
- * captions below, and references on their own page. Page size, type and spacing come from `formatCss`.
+ * Fixed document styles: title page, preliminary pages, sign-off lines, contents, lists, tables, maths,
+ * and the two print parts. Values the template decides come from `formatCss`, placed after this.
  */
 export const PRINT_CSS = `
 html { font-size: var(--doc-size, 12pt); background: #fff; }
-body { margin: 0; color: #000; font-family: var(--doc-font, 'Times New Roman', Tinos, Times, serif); line-height: var(--doc-leading, 2); font-kerning: normal; }
+body { margin: 0; color: #000; font-family: var(--doc-font, 'Times New Roman', Tinos, Times, serif); line-height: var(--doc-leading, 1.5); font-kerning: normal; }
 p, li { orphans: 3; widows: 3; }
-p { margin: 6pt 0; text-align: justify; text-indent: 0.5in; hyphens: manual; }
-h1, h2, h3, h4, h5, h6 { font-size: 1em; font-weight: 700; line-height: var(--doc-leading, 2); margin: 6pt 0; break-after: avoid; page-break-after: avoid; text-align: left; }
+p { hyphens: manual; }
+h1, h2, h3, h4, h5, h6 { line-height: var(--doc-leading, 1.5); break-after: avoid; page-break-after: avoid; }
 .hnum { font-variant-numeric: tabular-nums; margin-right: 0.35em; }
-.page-break, .title-page, .front, .toc, main > .chapter, .doc-title, .references { break-before: page; page-break-before: always; }
-body > :first-child, body > main:first-child > :first-child { break-before: auto; page-break-before: auto; }
-.chapter, .doc-title, .front-title, .references h2 { text-align: center; text-transform: uppercase; margin: 0 0 12pt; }
+.page-break, .title-page, .front, .toc, .doc-title, .references, .appendices { break-before: page; page-break-before: always; }
+.part-front + .part-body { break-before: page; page-break-before: always; }
+.part:first-child > :first-child, .part:first-child > main:first-child > :first-child { break-before: auto; page-break-before: auto; }
+body[data-part="front"] .part-body, body[data-part="body"] .part-front { display: none; }
+body[data-part="body"] .part-body, body[data-part="body"] .part-body > main:first-child > :first-child { break-before: auto; page-break-before: auto; }
 .chapter span { display: block; }
-.title-page { min-height: var(--page-content, 8.85in); display: flex; flex-direction: column; justify-content: space-between; text-align: center; text-transform: uppercase; font-weight: 700; line-height: 1.5; }
+.chapter-inline span { display: inline; }
+.chapter-inline .chapter-no { margin-right: 0.5em; }
+.title-page { min-height: var(--page-content, 24.6cm); display: flex; flex-direction: column; justify-content: space-between; text-align: center; text-transform: uppercase; font-weight: 700; line-height: 1.5; }
 .title-page p { text-align: center; text-indent: 0; margin: 0; }
 .tp-title { text-align: center; font-size: 1em; margin: 0; line-height: 1.5; }
 .placeholder { color: #444; font-style: italic; }
@@ -415,11 +503,11 @@ body > :first-child, body > main:first-child > :first-child { break-before: auto
 .sign p { margin: 0; text-indent: 0; text-align: left; line-height: 1.4; }
 .sign-line { display: block; border-bottom: 0.75pt solid #000; height: 22pt; margin-bottom: 4pt; }
 .toc ol, .caption-list { list-style: none; padding: 0; margin: 0; }
-.toc li, .caption-list li { text-indent: 0; margin: 0; }
+.toc li, .caption-list li { text-indent: 0; margin: 0; text-align: left; }
 .toc .toc-l1:not(.toc-front) { font-weight: 700; text-transform: uppercase; }
 .toc .toc-l2 { padding-left: 0.5in; }
 ul, ol { padding-left: 0.5in; margin: 6pt 0; }
-li { margin: 3pt 0; text-align: justify; }
+li { margin: 3pt 0; }
 li p { text-indent: 0; margin: 0; }
 blockquote { margin: 6pt 0.5in; }
 blockquote p { text-indent: 0; }
@@ -427,7 +515,7 @@ code { font-family: Consolas, 'Courier New', monospace; font-size: 0.9em; }
 pre { white-space: pre-wrap; padding: 0.4em 0; font-size: 0.9em; line-height: 1.4; }
 hr { border: 0; border-top: 0.5pt solid #777; margin: 12pt 0; }
 table { border-collapse: collapse; width: 100%; margin: 6pt 0 12pt; line-height: 1.3; }
-caption { caption-side: top; text-align: center; font-weight: 700; padding: 0 0 6pt; line-height: var(--doc-leading, 2); }
+caption { text-align: center; font-weight: 700; line-height: var(--doc-leading, 1.5); }
 th, td { border: 0.75pt solid #000; padding: 3pt 5pt; vertical-align: top; text-align: left; }
 th { font-weight: 700; }
 thead { display: table-header-group; }
@@ -438,56 +526,102 @@ td p, th p { text-indent: 0; margin: 0; text-align: left; }
 .katex-display { margin: 6pt 0; break-inside: avoid; text-indent: 0; }
 .source-label { font-style: italic; }
 .references ul { list-style: none; padding: 0; margin: 0; }
-.references li { padding-left: 0.5in; text-indent: -0.5in; margin: 6pt 0; text-align: justify; overflow-wrap: anywhere; }
+.references li { margin: 0 0 6pt; text-align: justify; overflow-wrap: anywhere; }
 .disclosure { margin-top: 24pt; padding-top: 6pt; border-top: 0.5pt solid #777; font-size: 0.85em; line-height: 1.4; text-indent: 0; text-align: left; }
 `;
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:";
 
+export type PrintDocument = {
+  html: string;
+  /** Preliminary part present: printed separately so the body can restart at page 1. */
+  hasFront: boolean;
+  /** How `renderPdf` prints and numbers the pages. */
+  print: PrintSettings;
+};
+
+export type PrintSettings = {
+  size: "A4" | "Letter";
+  marginsCm: { top: number; right: number; bottom: number; left: number };
+  restart: boolean;
+  paginate: PaginateOptions;
+};
+
+export function printSettings(layout: DocumentLayout): PrintSettings {
+  const f = layout.formatting;
+  const marginsCm = pageMarginsCm(f);
+  return {
+    size: f.page.size,
+    marginsCm,
+    restart: f.numbering.restart_page_numbers_at_chapter_one,
+    paginate: {
+      frontNumbers: f.numbering.front_matter_pages,
+      position: f.numbering.page_number_position,
+      titlePage: layout.titlePage,
+      marginsCm,
+      sizePt: f.typography.body_size_pt,
+      sans: fontStack(f.typography.body_font).sans,
+      headerText: f.header_footer.header_text,
+      footerText: f.header_footer.footer_text,
+    },
+  };
+}
+
 /**
- * `assetCss` (the serif font) is always embedded; `sansCss` only when the format asks for a sans font;
+ * `assetCss` (the serif font) is always embedded; `sansCss` only when the template asks for a sans font;
  * `mathCss` (KaTeX styles and fonts, the largest part) only when the rendered document contains maths,
  * which keeps most exports small for the browser to parse.
  */
-export function buildPrintHtml(input: PrintInput, options: { assetCss?: string; sansCss?: string; mathCss?: string } = {}): string {
-  const format = input.format ?? resolveFormat(input.kind);
+export function buildPrintDocument(input: PrintInput, options: { assetCss?: string; sansCss?: string; mathCss?: string } = {}): PrintDocument {
+  const layout = input.layout ?? resolveLayout({ kind: input.kind, citationStyle: input.style });
+  const f = layout.formatting;
   const refMap = new Map(
     input.references.map((r): [string, StoredReference] => [
       r.key,
       { paperId: r.key, inText: r.inText, text: "", title: "", doi: null, url: null, basis: r.basis, cited: r.cited },
     ]),
   );
-  const list = referenceList(input.references);
+  const list = referenceList(input.references, f.citation.sort_order === "order-of-appearance" ? appearanceOrder(input.markdown) : undefined);
   const body = bodyMarkdown(input.kind, input.markdown, list.length > 0);
-  const { html, headings, tables, figures } = renderMarkdown(body.markdown, refMap);
-  const chaptered = headings.some((h) => h.node.properties?.className && String(h.node.properties.className).includes("chapter"));
+  const { html, headings, chaptered, tables, figures } = renderMarkdown(body.markdown, refMap, layout);
   const docTitle = input.kind === "qa" && input.cover.question ? input.cover.question : input.cover.documentType;
+  const referencesTitle = f.citation.reference_list_title;
   const css = [
     options.assetCss ?? "",
-    format.font === "arial" ? (options.sansCss ?? "") : "",
+    fontStack(f.typography.body_font).sans ? (options.sansCss ?? "") : "",
     options.mathCss && html.includes('class="katex') ? options.mathCss : "",
-    formatCss(format),
     PRINT_CSS,
+    formatCss(layout),
   ].join("\n");
-  return [
+  const front = [
+    layout.titlePage ? titlePageHtml(input.cover, input.kind, f.title_page.blocks) : "",
+    frontMatterHtml(input, layout, {
+      headings: headings.map((h) => ({ level: h.level, text: h.text, number: h.number })),
+      tables,
+      figures,
+      referencesTitle: body.appendReferences ? referencesTitle : null,
+      appendicesTitle: input.appendices ? appendicesTitle(layout) : null,
+    }),
+  ].join("");
+  const out = [
     "<!DOCTYPE html>",
-    '<html lang="en-GB"><head><meta charset="utf-8">',
+    `<html lang="${escapeHtml(f.language)}"><head><meta charset="utf-8">`,
     `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
     `<title>${escapeHtml(`${input.cover.title} \u2013 ${input.cover.documentType}`)}</title>`,
     `<style>${css}</style>`,
     "</head><body>",
-    format.titlePage ? titlePageHtml(input.cover, input.kind) : "",
-    frontMatterHtml(input, format, { headings, tables, figures, references: body.appendReferences }),
+    front ? `<div class="part part-front">${front}</div>` : "",
+    '<div class="part part-body">',
     `<main>${chaptered ? "" : `<h1 class="doc-title">${escapeHtml(docTitle)}</h1>`}${html}</main>`,
-    body.appendReferences ? referencesHtml(list) : "",
+    body.appendReferences ? referencesHtml(list, referencesTitle) : "",
+    input.appendices ? `<section class="appendices"><h2>${escapeHtml(appendicesTitle(layout))}</h2>${placeholderParagraph(F.appendixPlaceholder)}</section>` : "",
     `<p class="disclosure">${escapeHtml(OUTPUT_COPY.disclosure)}</p>`,
+    "</div>",
     "</body></html>",
   ].join("");
+  return { html: out, hasFront: Boolean(front), print: printSettings(layout) };
 }
 
-/** Footer on every page ("Page 2 of 9"); Chromium fills the page number spans. Header/footer use their own fonts. */
-export function footerTemplate(): string {
-  return `<div style="width:100%;font-size:9px;font-family:'Times New Roman',serif;color:#444;text-align:center;">${escapeHtml(
-    EXPORT_COPY.footerPage,
-  )} <span class="pageNumber"></span> ${escapeHtml(EXPORT_COPY.footerOf)} <span class="totalPages"></span></div>`;
+export function buildPrintHtml(input: PrintInput, options: { assetCss?: string; sansCss?: string; mathCss?: string } = {}): string {
+  return buildPrintDocument(input, options).html;
 }

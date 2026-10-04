@@ -61,7 +61,7 @@ export const BRIEF_COPY = {
   /** Shown inside empty inputs. */
   hints: {
     document_format:
-      "Leave empty for the standard format: Times New Roman 12 pt, double spacing, title page and preliminary pages. Or describe your institution's format, for example A4, 1.5 spacing, no approval page.",
+      "Leave empty for the standard Nigerian format: A4, Times New Roman 12 pt, 1.5 spacing, wide left margin, title page and preliminary pages. Or describe your department's format in plain words, for example: A4, 1.5 spacing, Times 12, Harvard, no dedication.",
     level: "For example, BSc, final year",
     start_date: "For example, June 2025",
     end_date: "For example, November 2025",

@@ -18,6 +18,7 @@ import { retrievalBackend } from "@/lib/generation/store";
 import {
   CHAPTER_KINDS,
   CITE_TOKEN_RE,
+  FULL_DOCUMENT_TASK,
   MAX_REWRITE_INSTRUCTIONS_LENGTH,
   outputKindOf,
   parseCiteToken,
@@ -75,7 +76,8 @@ export async function rewriteChapter(input: RewriteInput): Promise<RewriteResult
     where: { id: input.outputId, userId: input.userId },
     include: { project: { select: { topic: true, briefJson: true, briefConfirmedAt: true } } },
   });
-  if (!parent || !CHAPTER_KINDS.has(outputKindOf(parent.task)) || parent.task === EDIT_TASK) {
+  const rewritable = parent && parent.task !== EDIT_TASK && (CHAPTER_KINDS.has(outputKindOf(parent.task)) || parent.task === FULL_DOCUMENT_TASK);
+  if (!parent || !rewritable) {
     return { ok: false, message: IT_REPORT_COPY.errors.notFound };
   }
   if ((parent.status !== "complete" && parent.status !== "flagged") || !parent.content || !parent.rawContent) {
@@ -84,6 +86,10 @@ export async function rewriteChapter(input: RewriteInput): Promise<RewriteResult
   const rawChapter = findChapter(parent.rawContent, input.chapterId);
   if (!rawChapter || rawChapter.number == null || !findChapter(parent.content, input.chapterId)) {
     return { ok: false, message: IT_REPORT_COPY.errors.notFound };
+  }
+  // A full document's uploaded chapters are the student's own work and are never rewritten.
+  if ((parent.references as { ownChapters?: string[] } | null)?.ownChapters?.includes(input.chapterId)) {
+    return { ok: false, message: IT_REPORT_COPY.errors.notRewritable };
   }
   const missing = missingConfig(EDIT_TASK);
   if (missing) return { ok: false, message: publicErrorMessage(missing) };
@@ -259,7 +265,7 @@ async function applyRewrite(
  * Sources for a rewrite with the parent's numbering: the same papers and files in the same order, the
  * chunks the chapter already cites (kept first) and the best chunks for the chapter and instructions.
  */
-async function rewriteContext(
+export async function rewriteContext(
   userId: string,
   order: SourceOrder,
   entries: StoredReference[],

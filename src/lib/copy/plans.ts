@@ -27,10 +27,14 @@ export const PLANS_COPY = {
     exportYes: "PDF export",
     exportNo: "View only (no export)",
   },
-  documentLabels: { "lit-review": "literature review", background: "background of the study", "it-report": "IT report", presentation: "PowerPoint presentations" } as Record<
-    string,
-    string
-  >,
+  documentLabels: {
+    "lit-review": "literature review",
+    background: "background of the study",
+    "it-report": "IT report",
+    presentation: "PowerPoint presentations",
+    "full-document": "full projects, proposals and papers",
+    "full-higher-degree": "full dissertations and theses",
+  } as Record<string, string>,
   uploadLabels: {
     pdf: "PDF",
     image: "images",

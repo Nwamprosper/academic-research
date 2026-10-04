@@ -12,7 +12,9 @@ import { prepareMarkdown, remarkSlots, type Slot } from "@/lib/generation/markdo
 import { UNSUPPORTED_FLAG } from "@/lib/generation/plain";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import { chapterOpener } from "@/lib/export/format";
+import { rehypeHeadingNumbers } from "@/lib/export/numbering";
 import { fileIdOfRef, parseCiteToken, type SourceBasis, type StoredReference } from "@/lib/generation/types";
+import type { ScreenLayout } from "@/lib/templates/layout";
 import { ExternalIcon } from "./icons";
 import { Badge, cx } from "./ui";
 
@@ -145,15 +147,16 @@ function captionClass(text: string): string | undefined {
   return m[1].toLowerCase() === "table" ? "doc-caption font-bold" : "doc-caption";
 }
 
-function buildComponents(slots: Slot[], refs: RefMap, live: boolean): Components {
+function buildComponents(slots: Slot[], refs: RefMap, live: boolean, layout?: ScreenLayout): Components {
   const heading = (level: 1 | 2) =>
     function Heading({ node, children }: { node?: Element; children?: ReactNode }) {
-      const opener = chapterOpener(plainText(node));
+      const opener = chapterOpener(plainText(node), layout?.chapterStyle);
       if (opener) {
+        const inline = layout?.chapterStyle === "1";
         return (
           <h2 className="pt-6 text-center text-lg font-bold uppercase tracking-wide text-ink">
-            <span className="block">{opener.label}</span>
-            {opener.title && <span className="block text-balance">{opener.title}</span>}
+            <span className={inline ? "mr-2" : "block"}>{opener.label}</span>
+            {opener.title && <span className={inline ? "text-balance" : "block text-balance"}>{opener.title}</span>}
           </h2>
         );
       }
@@ -218,20 +221,33 @@ export function OutputDocument({
   markdown,
   references,
   live = false,
+  layout,
 }: {
   markdown: string;
   references: StoredReference[];
   /** Streaming text: every citation shows as a placeholder until the saved output is loaded. */
   live?: boolean;
+  /** The document's layout: same font, spacing, chapter openers and section numbers as the PDF. */
+  layout?: ScreenLayout;
 }) {
   const refs: RefMap = new Map(references.map((r) => [r.paperId, r]));
   const { text, slots } = prepareMarkdown(markdown, live);
   return (
-    <div className="output-doc space-y-4 text-[0.9375rem] leading-7 text-ink">
+    <div
+      className={cx("output-doc space-y-4 text-[0.9375rem] leading-7 text-ink", layout?.justified && "sm:text-justify")}
+      style={layout ? { fontFamily: layout.fontStack, lineHeight: Math.max(layout.lineHeight, 1.5) } : undefined}
+    >
       <Markdown
         remarkPlugins={[remarkGfm, remarkMath, remarkSlots]}
-        rehypePlugins={[[rehypeKatex, KATEX_OPTIONS]]}
-        components={buildComponents(slots, refs, live)}
+        rehypePlugins={
+          layout
+            ? [
+                [rehypeKatex, KATEX_OPTIONS],
+                [rehypeHeadingNumbers, { chapterStyle: layout.chapterStyle, sectionStyle: layout.sectionStyle }],
+              ]
+            : [[rehypeKatex, KATEX_OPTIONS]]
+        }
+        components={buildComponents(slots, refs, live, layout)}
       >
         {text}
       </Markdown>

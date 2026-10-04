@@ -14,6 +14,8 @@ const COMPONENTS = [
   "chapter-rewrite",
   "citation-style-toggle",
   "export-button",
+  "full-document-progress",
+  "full-document-setup",
   "guided-project",
   "home-search",
   "next-step-bar",
@@ -29,7 +31,13 @@ const COMPONENTS = [
   "user-menu",
   "work-type-select",
 ].map((name) => `src/components/${name}.tsx`);
-const PAGES = ["src/app/(app)/projects/[id]/outputs/[outputId]/page.tsx", "src/app/(app)/account/page.tsx", "src/app/(app)/account/plans/page.tsx"];
+const PAGES = [
+  "src/app/(app)/projects/[id]/outputs/[outputId]/page.tsx",
+  "src/app/(app)/projects/[id]/documents/new/page.tsx",
+  "src/app/(app)/projects/[id]/documents/[docId]/page.tsx",
+  "src/app/(app)/account/page.tsx",
+  "src/app/(app)/account/plans/page.tsx",
+];
 
 /** String literals and capitalised JSX text of a source file, with comments removed. */
 function userFacingText(file: string): string[] {

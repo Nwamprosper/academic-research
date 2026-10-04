@@ -40,6 +40,10 @@ import { isSlideStyle, parseDeck } from "@/lib/presentation/schema";
 import { PresentationPreview } from "@/components/presentation-preview";
 import { buttonClass } from "@/components/ui";
 import { getCurrentUser, requireUser } from "@/lib/session";
+import { storedBrief } from "@/lib/brief/schema";
+import { screenLayout } from "@/lib/templates/layout";
+import { resolveProjectLayout } from "@/lib/templates/project-layout";
+import { layoutSummary } from "@/lib/templates/summary";
 
 const ENDPOINT: Record<OutputKind, string> = {
   "lit-review": "literature-review",
@@ -67,7 +71,9 @@ export default async function OutputPage({ params }: Params) {
   const [output, plan, account] = await Promise.all([
     db.generation.findFirst({
       where: { id: outputId, projectId, userId: user.id, task: { notIn: HIDDEN_TASKS } },
-      include: { project: { select: { id: true, title: true, citationStyle: true } } },
+      include: {
+        project: { select: { id: true, title: true, citationStyle: true, projectType: true, briefJson: true, briefConfirmedAt: true, formatCache: true } },
+      },
     }),
     getPlanConfig(user.plan),
     db.user.findUnique({ where: { id: user.id }, select: { freeUpgradePromptAt: true } }),
@@ -106,6 +112,16 @@ export default async function OutputPage({ params }: Params) {
       ? await Promise.all([chapterVersions(user.id, output.id), previewActions(user.id, ["rewrite"])])
       : [[], null];
   const when = `${relativeDay(output.createdAt)}, ${output.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  // Same layout as the PDF: cached readings of the format guide and the user's format text, else the offline reading (never a model call here).
+  const { layout } = await resolveProjectLayout({
+    kind,
+    project: output.project,
+    documentFormat: storedBrief(output.project)?.document_format,
+    instructions: output.instructions,
+    citationStyle: style,
+    read: false,
+  });
+  const screen = screenLayout(layout);
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-4 sm:px-6">
@@ -154,15 +170,21 @@ export default async function OutputPage({ params }: Params) {
           </a>
         )}
         {finished && !DECK_KINDS.has(kind) && (
-          <div className="flex flex-wrap items-center gap-2">
-            <CopyButton content={output.content!} references={refs} />
-            <ExportButton
-              outputId={output.id}
-              projectId={projectId}
-              state={exportLock}
-              projectStyle={style}
-              lockedMessage={plan.canExport && user.planStatus === "lapsed" ? EXPORT_COPY.lapsed : undefined}
-            />
+          <div className="flex flex-col items-end gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <CopyButton content={output.content!} references={refs} />
+              <ExportButton
+                outputId={output.id}
+                projectId={projectId}
+                state={exportLock}
+                projectStyle={style}
+                lockedMessage={plan.canExport && user.planStatus === "lapsed" ? EXPORT_COPY.lapsed : undefined}
+              />
+            </div>
+            <p className="text-right text-xs text-faint" title={EXPORT_COPY.layout.hint}>
+              <span className="sr-only">{EXPORT_COPY.layout.label}: </span>
+              {layoutSummary(layout.formatting)}
+            </p>
           </div>
         )}
       </header>
@@ -175,7 +197,7 @@ export default async function OutputPage({ params }: Params) {
 
       <div className="mt-6">
         {output.status === "pending" && (
-          <OutputStream endpoint={`/api/projects/${projectId}/${ENDPOINT[kind]}`} outputId={output.id} projectId={projectId} />
+          <OutputStream endpoint={`/api/projects/${projectId}/${ENDPOINT[kind]}`} outputId={output.id} projectId={projectId} layout={screen} />
         )}
         {inProgress && <StillWriting />}
         {(output.status === "failed" || ((output.status === "complete" || output.status === "flagged") && !output.content)) && (
@@ -243,9 +265,10 @@ export default async function OutputPage({ params }: Params) {
                     versions={versions}
                     rewritePrice={prices.rewrite}
                     plan={plan.id}
+                    layout={screen}
                   />
                 ) : (
-                  <OutputDocument markdown={output.content!} references={refs} />
+                  <OutputDocument markdown={output.content!} references={refs} layout={screen} />
                 )}
               </article>
               <p className="border-t border-line px-5 py-3 text-xs text-faint sm:px-8">{OUTPUT_COPY.disclosure}</p>

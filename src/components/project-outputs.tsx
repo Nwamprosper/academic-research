@@ -9,6 +9,10 @@ export type OutputItem = {
   /** e.g. "Detailed · Today, 09:14" */
   meta: string;
   status: string;
+  /** Defaults to the output page; a full document links to its progress page. */
+  href?: string;
+  /** Overrides the output status label (full documents have their own statuses). */
+  statusLabel?: string;
 };
 
 const STATUS_DOT: Record<string, string> = {
@@ -26,7 +30,7 @@ export function OutputList({ projectId, outputs }: { projectId: string; outputs:
       {outputs.map((output) => (
         <li key={output.id}>
           <Link
-            href={`/projects/${projectId}/outputs/${output.id}`}
+            href={output.href ?? `/projects/${projectId}/outputs/${output.id}`}
             className="group flex items-start gap-2.5 rounded-xl bg-surface px-3 py-2.5 shadow-sm ring-1 ring-line transition-colors hover:ring-line-strong"
           >
             <FileTextIcon className="mt-0.5 size-4 shrink-0 text-faint group-hover:text-accent" />
@@ -40,7 +44,7 @@ export function OutputList({ projectId, outputs }: { projectId: string; outputs:
                   aria-hidden="true"
                 />
                 <span className="truncate">
-                  {output.meta} · {OUTPUT_COPY.status[output.status] ?? output.status}
+                  {output.meta} · {output.statusLabel ?? OUTPUT_COPY.status[output.status] ?? output.status}
                 </span>
               </span>
             </span>

@@ -20,6 +20,7 @@ import { PLANS_HREF } from "@/lib/billing/links";
 import { isDocumentUsed, isPlanLocked, opensUpgradeScreen, type LockState } from "@/lib/billing/locks";
 import { WALLET_EVENT, type ActionPrice, type NextStepPricing, type ReasonCode } from "@/lib/billing/types";
 import type { Brief } from "@/lib/brief/schema";
+import type { FullDocumentOffer } from "@/lib/full-document/types";
 import { NEXT_STEP_COPY, OUTPUT_COPY, PICKS_COPY, type NextStepId } from "@/lib/copy";
 import { COINS_COPY, suggestsUpgrade } from "@/lib/copy/coins";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
@@ -55,6 +56,8 @@ export type PanelState = { open: boolean; focus: PanelSection | null };
 export type ProjectPanelData = {
   brief: { initial: Brief | null; raw: string | null; price: ActionPrice; analysisAvailable: boolean };
   uploads: { state: LockState; config: FilesConfig | null };
+  /** "Write full project" (or dissertation, thesis…) when the work type offers it. */
+  fullDocument?: FullDocumentOffer | null;
 };
 
 const SECTION_ID: Record<PanelSection, string> = {
@@ -398,6 +401,7 @@ export function NextStepBar({
                   />
                 );
               })}
+              {data.fullDocument && <FullDocumentChip offer={data.fullDocument} disabled={busy !== null} onUpgrade={() => openUpgrade({ reason: "NEED_UPGRADE" })} />}
             </div>
           )}
 
@@ -553,6 +557,38 @@ function OptionChip({
         {note && <span className={cx("block text-[0.6875rem] font-normal", active ? "text-white/80" : "text-faint")}>{note}</span>}
       </span>
     </button>
+  );
+}
+
+/** "Write full …": opens the setup page, or the upgrade screen when the plan does not include it. */
+function FullDocumentChip({ offer, disabled, onUpgrade }: { offer: FullDocumentOffer; disabled: boolean; onUpgrade: () => void }) {
+  const className = cx(
+    "inline-flex items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-left text-xs font-semibold transition-colors",
+    offer.upgrade
+      ? "border-dashed border-line bg-surface text-faint hover:border-line-strong"
+      : "border-accent/40 bg-accent-soft text-accent-ink hover:border-accent",
+    disabled && "pointer-events-none opacity-60",
+  );
+  const body = (
+    <>
+      {offer.upgrade && <LockIcon className="size-3.5 shrink-0" />}
+      <span>
+        <span className="block">{offer.label}</span>
+        <span className="block text-[0.6875rem] font-normal text-faint">{offer.note}</span>
+      </span>
+    </>
+  );
+  if (offer.upgrade) {
+    return (
+      <button type="button" onClick={onUpgrade} disabled={disabled} className={className}>
+        {body}
+      </button>
+    );
+  }
+  return (
+    <Link href={offer.href} aria-disabled={disabled || undefined} className={className}>
+      {body}
+    </Link>
   );
 }
 

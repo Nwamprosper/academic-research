@@ -64,10 +64,17 @@ export function citationStyleOf(value: unknown): CitationStyleId {
   return isCitationStyle(value) ? value : "apa";
 }
 
-/** Cited entries for the reference list: papers alphabetically, then uploaded files alphabetically. */
-export function referenceList(refs: PrintReference[]): PrintReference[] {
+/**
+ * Cited entries for the reference list: papers alphabetically, then uploaded files alphabetically. With
+ * `appearance` (keys in order of first citation) the list follows that order instead.
+ */
+export function referenceList(refs: PrintReference[], appearance?: string[]): PrintReference[] {
+  const cited = refs.filter((r) => r.cited);
+  if (appearance) {
+    const rank = new Map(appearance.map((key, i) => [key, i]));
+    return [...cited].sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity));
+  }
   const sort = (list: PrintReference[]) =>
     [...list].sort((a, b) => joinReferenceParts(a.parts).localeCompare(joinReferenceParts(b.parts), "en-GB"));
-  const cited = refs.filter((r) => r.cited);
   return [...sort(cited.filter((r) => r.basis !== "upload")), ...sort(cited.filter((r) => r.basis === "upload"))];
 }

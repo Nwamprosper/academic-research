@@ -7,7 +7,11 @@
 export const PLAN_IDS = ["free", "student", "pro"] as const;
 export type PlanId = (typeof PLAN_IDS)[number];
 
-export const DOCUMENT_KINDS = ["lit-review", "background", "it-report", "presentation"] as const;
+/**
+ * "full-document": a whole project, proposal, paper or general document written in segments;
+ * "full-higher-degree": a whole Masters dissertation or PhD thesis.
+ */
+export const DOCUMENT_KINDS = ["lit-review", "background", "it-report", "presentation", "full-document", "full-higher-degree"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 export type PlanDefaults = {
@@ -64,8 +68,8 @@ export const PLAN_DEFAULTS: Record<PlanId, PlanDefaults> = {
     monthlyPool: 500,
     freeWallet: null,
     topicLimit: 5,
-    documentKinds: ["lit-review", "background", "it-report", "presentation"],
-    uploadKinds: ["pdf", "image"],
+    documentKinds: ["lit-review", "background", "it-report", "presentation", "full-document"],
+    uploadKinds: ["pdf", "image", "docx"],
     pdfPerMonth: 15,
     imagesPerMonth: 20,
     filesPerMonth: 15,
@@ -84,7 +88,7 @@ export const PLAN_DEFAULTS: Record<PlanId, PlanDefaults> = {
     monthlyPool: 1500,
     freeWallet: null,
     topicLimit: null,
-    documentKinds: ["lit-review", "background", "it-report", "presentation"],
+    documentKinds: ["lit-review", "background", "it-report", "presentation", "full-document", "full-higher-degree"],
     uploadKinds: ["pdf", "image", "docx", "pptx", "txt", "md", "csv", "xlsx"],
     pdfPerMonth: 60,
     imagesPerMonth: 100,
@@ -116,6 +120,12 @@ export const ACTION_IDS = [
   "summary-detailed",
   "summary-academic",
   "export-pdf",
+  "full-project",
+  "full-proposal",
+  "full-paper",
+  "full-document",
+  "full-dissertation",
+  "full-thesis",
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -138,6 +148,13 @@ export const ACTION_COST_DEFAULTS: Record<ActionId, number> = {
   "summary-detailed": 5,
   "summary-academic": 5,
   "export-pdf": 0,
+  // Whole documents, held up front and charged per segment (src/lib/billing/full-document.ts).
+  "full-project": 180,
+  "full-proposal": 90,
+  "full-paper": 70,
+  "full-document": 120,
+  "full-dissertation": 350,
+  "full-thesis": 500,
 };
 
 /**
@@ -156,6 +173,12 @@ export const DOCUMENT_ACTIONS: Partial<Record<ActionId, DocumentKind>> = {
   background: "background",
   "it-report": "it-report",
   presentation: "presentation",
+  "full-project": "full-document",
+  "full-proposal": "full-document",
+  "full-paper": "full-document",
+  "full-document": "full-document",
+  "full-dissertation": "full-higher-degree",
+  "full-thesis": "full-higher-degree",
 };
 
 /**
@@ -163,8 +186,13 @@ export const DOCUMENT_ACTIONS: Partial<Record<ActionId, DocumentKind>> = {
  * missing from the stored row, so other edits to `documentKinds` are kept.
  */
 export const ADDED_DOCUMENT_KINDS: Partial<Record<PlanId, DocumentKind[]>> = {
-  student: ["presentation"],
-  pro: ["presentation"],
+  student: ["presentation", "full-document"],
+  pro: ["presentation", "full-document", "full-higher-degree"],
+};
+
+/** Upload kinds added to a plan after its row was first seeded; appended by the non-reset seed like document kinds. */
+export const ADDED_UPLOAD_KINDS: Partial<Record<PlanId, string[]>> = {
+  student: ["docx"],
 };
 
 /** Value-added tax added at checkout (Nigeria). */

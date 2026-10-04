@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { NEXT_STEP_COPY } from "@/lib/copy";
+import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import { hasEnoughSources, MIN_SOURCES } from "@/lib/generation/types";
 import { closesOnKey, closesOnPointer } from "../panel-dismiss";
@@ -16,6 +17,16 @@ describe("next-step bar options", () => {
     ]);
     expect(NEXT_STEP_COPY).not.toHaveProperty("replies");
     expect(NEXT_STEP_COPY.instructionsToggle).toBe("Optional instructions");
+  });
+
+  it("adds the full document option only when the project offers one", () => {
+    const bar = source("next-step-bar");
+    expect(bar).toMatch(/\{data\.fullDocument && <FullDocumentChip offer=\{data\.fullDocument\}/);
+    expect(bar).toMatch(/offer\.upgrade/);
+    expect(FULL_DOCUMENT_COPY.option("project")).toBe("Write full project");
+    expect(FULL_DOCUMENT_COPY.option("thesis")).toBe("Write full thesis");
+    expect(FULL_DOCUMENT_COPY.optionUpgrade).toBe("Available on Pro");
+    expect(FULL_DOCUMENT_COPY.optionPrice(1200)).toBe("1,200 coins");
   });
 
   it("no longer offers saving for later or the IT report", () => {

@@ -1,0 +1,28 @@
+CHAPTER THREE
+RESEARCH METHODOLOGY
+
+This chapter explains how the study was carried out. It covers the design, the area of study, the population, the sample, the instrument, how the data were collected and how they were analysed.
+
+Research design
+The study used a descriptive survey design. This design was chosen because the study wanted to describe how nurses and teachers use artificial intelligence tools in their work without changing anything in their situation.
+
+Area of the study
+The study was carried out in Ikeja Local Government Area of Lagos State, in two public hospitals and six public secondary schools. These places were chosen because they have started using digital tools in the last three years.
+
+Population
+The population was made up of 1,240 staff (520 nurses and 720 teachers), according to the staff lists of the hospitals and the Local Government Education Authority in 2025.
+
+Sample and sampling technique
+A sample of 120 staff was selected. Stratified random sampling was used: 60 nurses and 60 teachers were picked at random from the staff lists.
+
+Instrument
+A structured questionnaire titled "Artificial Intelligence Use in Health and Education Questionnaire" was used. It had two parts. Part A asked about the respondent (age, sex, profession, years of service). Part B had 16 items on a four-point scale (Strongly Agree, Agree, Disagree, Strongly Disagree) about awareness, use, perceived usefulness and barriers.
+
+Validity and reliability
+Two lecturers in the Department of Computer Science checked the questionnaire. A pilot test with 20 staff in Surulere gave a Cronbach's alpha of 0.81.
+
+Method of data collection
+The researcher and two assistants gave out the questionnaires by hand in March 2026. 112 questionnaires were returned and found usable, a return rate of 93.3%.
+
+Method of data analysis
+Data were analysed with frequency counts, percentages and mean scores. A mean of 2.50 and above was taken as agreement. The chi-square test was used to test the hypothesis at the 0.05 level of significance.

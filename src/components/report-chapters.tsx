@@ -2,6 +2,7 @@ import type { ActionPrice } from "@/lib/billing/types";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { relativeDay } from "@/lib/format";
 import type { StoredReference } from "@/lib/generation/types";
+import type { ScreenLayout } from "@/lib/templates/layout";
 import { splitChapters } from "@/lib/it-report/report";
 import type { ChapterVersion } from "@/lib/it-report/rewrite";
 import { ChapterRewrite } from "./chapter-rewrite";
@@ -18,7 +19,12 @@ export function ReportChapters({
   versions,
   rewritePrice,
   plan,
+  layout,
+  lockedChapters = [],
 }: {
+  layout?: ScreenLayout;
+  /** Chapter ids that offer no rewrite (a full document's uploaded chapters). */
+  lockedChapters?: string[];
   markdown: string;
   references: StoredReference[];
   projectId: string;
@@ -28,16 +34,16 @@ export function ReportChapters({
   plan: string;
 }) {
   const { preamble, chapters } = splitChapters(markdown);
-  if (!chapters.length) return <OutputDocument markdown={markdown} references={references} />;
+  if (!chapters.length) return <OutputDocument markdown={markdown} references={references} layout={layout} />;
   return (
     <div className="space-y-8">
-      {preamble && <OutputDocument markdown={preamble} references={references} />}
+      {preamble && <OutputDocument markdown={preamble} references={references} layout={layout} />}
       {chapters.map((chapter) => {
         const earlier = versions.filter((v) => v.section === chapter.id);
         return (
           <section key={chapter.id} id={chapter.id} aria-label={chapter.title} className="scroll-mt-24">
-            <OutputDocument markdown={chapter.text} references={references} />
-            {chapter.number != null && (
+            <OutputDocument markdown={chapter.text} references={references} layout={layout} />
+            {chapter.number != null && !lockedChapters.includes(chapter.id) && (
               <ChapterRewrite
                 projectId={projectId}
                 outputId={outputId}
@@ -66,7 +72,7 @@ export function ReportChapters({
                         )}
                       </p>
                       <div className="mt-2 opacity-90">
-                        <OutputDocument markdown={v.previous} references={references} />
+                        <OutputDocument markdown={v.previous} references={references} layout={layout} />
                       </div>
                     </li>
                   ))}

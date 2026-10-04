@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => {
     generation: { findFirst: vi.fn() },
     export: { count: vi.fn(), create: vi.fn() },
     paper: { findMany: vi.fn() },
+    projectFile: { findFirst: vi.fn(), updateMany: vi.fn() },
     $transaction: vi.fn(),
     $executeRaw: vi.fn(),
   };
@@ -69,6 +70,8 @@ beforeEach(() => {
   mocks.db.paper.findMany.mockResolvedValue([{ id: "p1", authors: [{ name: "Jane Smith" }], year: 2021, title: "T", venue: null, doi: null, landingUrl: null }]);
   mocks.db.$transaction.mockImplementation(async (fn: (tx: typeof mocks.db) => unknown) => fn(mocks.db));
   mocks.db.$executeRaw.mockResolvedValue(1);
+  mocks.db.projectFile.findFirst.mockResolvedValue(null);
+  mocks.db.projectFile.updateMany.mockResolvedValue({ count: 1 });
   mocks.canExport.mockResolvedValue({ ok: true, cost: 0 });
   mocks.renderPdf.mockResolvedValue(PDF);
 });
@@ -161,22 +164,85 @@ describe("createExport output", () => {
     expect(mocks.renderPdf.mock.calls[0][0]).toContain("Smith, J. (2021) T.");
   });
 
-  it("prints on the standard US Letter layout, or on the project's own document format", async () => {
+  it("prints on the Nigerian default layout, or on the project's own document format", async () => {
     await createExport("u1", args(), NOW);
-    expect(mocks.renderPdf.mock.calls[0][2]).toMatchObject({ page: "Letter", margins: { top: 1, right: 1, bottom: 1, left: 1.25 } });
+    expect(mocks.renderPdf.mock.calls[0][2]).toMatchObject({
+      size: "A4",
+      marginsCm: { top: 2.54, right: 2.54, bottom: 2.54, left: 3.81 },
+      restart: true,
+      paginate: { frontNumbers: "lower-roman", position: "bottom-center" },
+    });
+    expect(mocks.renderPdf.mock.calls[0][0]).toContain("--doc-leading: 1.5;");
     mocks.db.generation.findFirst.mockResolvedValue(
       output({
         project: {
+          id: "pr1",
           topic: "Microfinance",
           title: "Microfinance",
           citationStyle: "apa",
-          briefJson: { citation_style: "apa", document_format: "A4 with 1 inch margins, 1.5 spacing" },
+          projectType: "undergraduate-project",
+          formatCache: null,
+          briefJson: { citation_style: "apa", document_format: "Letter with 1 inch margins, double spacing, no dedication" },
           briefConfirmedAt: NOW,
         },
       }),
     );
     await createExport("u1", args(), NOW);
-    expect(mocks.renderPdf.mock.calls[1][2]).toMatchObject({ page: "A4", margins: { top: 1, right: 1, bottom: 1, left: 1 }, lineHeight: 1.5 });
+    expect(mocks.renderPdf.mock.calls[1][2]).toMatchObject({ size: "Letter", marginsCm: { top: 2.54, right: 2.54, bottom: 2.54, left: 2.54 } });
+    expect(mocks.renderPdf.mock.calls[1][0]).toContain("--doc-leading: 2;");
+    expect(mocks.renderPdf.mock.calls[1][0]).not.toContain(">Dedication</h2>");
+    // Without the reader (no key in tests) the offline fallback is used and nothing is cached.
+    const statements = mocks.db.$executeRaw.mock.calls.map((call) => Array.from(call[0] as TemplateStringsArray).join("?"));
+    expect(statements.some((sql) => sql.includes("formatCache"))).toBe(false);
+  });
+
+  it("prints on the project's format guide, with the typed document format taking priority", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    mocks.db.projectFile.findFirst.mockResolvedValue({
+      id: "f1",
+      originalName: "Department guide.docx",
+      role: "format_guide",
+      status: "ready",
+      derivedText: "All projects use Arial 12 on Letter paper with double spacing.",
+      derivedTextPath: null,
+      formatDiff: null,
+    });
+    const project = { id: "pr1", topic: "Microfinance", title: "Microfinance", citationStyle: "apa", projectType: "undergraduate-project", formatCache: null, briefConfirmedAt: NOW };
+    mocks.db.generation.findFirst.mockResolvedValue(output({ project: { ...project, briefJson: { citation_style: "apa" } } }));
+    await createExport("u1", args(), NOW);
+    expect(mocks.db.projectFile.findFirst.mock.calls[0][0].where).toMatchObject({ projectId: "pr1", role: "format_guide", status: "ready" });
+    expect(mocks.renderPdf.mock.calls[0][2]).toMatchObject({ size: "Letter" });
+    expect(mocks.renderPdf.mock.calls[0][0]).toContain("--doc-leading: 2;");
+    expect(mocks.renderPdf.mock.calls[0][0]).toContain("Arial");
+    // Without the reader the regex reading is cached on the file, marked for a later reading.
+    expect(mocks.db.projectFile.updateMany.mock.calls[0][0]).toMatchObject({ where: { id: "f1", role: "format_guide" }, data: { formatDiff: { source: "fallback" } } });
+
+    mocks.db.generation.findFirst.mockResolvedValue(output({ project: { ...project, briefJson: { citation_style: "apa", document_format: "A4 paper" } } }));
+    await createExport("u1", args(), NOW);
+    expect(mocks.renderPdf.mock.calls[1][2]).toMatchObject({ size: "A4" });
+    expect(mocks.renderPdf.mock.calls[1][0]).toContain("--doc-leading: 2;");
+  });
+
+  it("uses a cached reading of the project's format text", async () => {
+    const { formatTextHash } = await import("@/lib/templates/instruction");
+    const { FORMAT_PROMPT_VERSION } = await import("@/lib/templates/instruction-ai");
+    const text = "our department's usual layout";
+    mocks.db.generation.findFirst.mockResolvedValue(
+      output({
+        project: {
+          id: "pr1",
+          topic: "Microfinance",
+          title: "Microfinance",
+          citationStyle: "harvard",
+          projectType: "undergraduate-project",
+          formatCache: { entries: { [formatTextHash(text, FORMAT_PROMPT_VERSION)]: { diff: { formatting: { page: { size: "Letter" } } }, at: NOW.toISOString() } } },
+          briefJson: { document_format: text },
+          briefConfirmedAt: NOW,
+        },
+      }),
+    );
+    await createExport("u1", args(), NOW);
+    expect(mocks.renderPdf.mock.calls[0][2]).toMatchObject({ size: "Letter" });
   });
 
   it("falls back to a direct download when storing fails", async () => {

@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { OUTPUT_KINDS, type OutputKind } from "@/lib/generation/types";
+import { buildPrintDocument, printSettings } from "@/lib/export/html";
+import { buildCover } from "@/lib/export/cover";
+import { WORK_TYPES } from "@/lib/work-types";
+import { LAYOUT_KINDS, resolveLayout, screenLayout } from "../layout";
+import { cssLineHeight } from "../schema";
+
+/** Fails to compile when an output kind is added without being listed in OUTPUT_KINDS. */
+const LISTED: Record<OutputKind, true> = { "lit-review": true, background: true, summary: true, qa: true, "it-report": true, presentation: true };
+
+const GUIDE = { formatting: { page: { size: "Letter" as const }, typography: { body_font: "Arial" as const }, spacing: { line_spacing: 2 as const } } };
+
+describe("every output kind takes its layout from the resolved template", () => {
+  it("lists every output kind, plus the full document", () => {
+    expect([...OUTPUT_KINDS].sort()).toEqual(Object.keys(LISTED).sort());
+    expect(LAYOUT_KINDS).toEqual([...OUTPUT_KINDS, "full-document"]);
+  });
+
+  it.each(LAYOUT_KINDS)("%s resolves through the template chain, for every work type", (kind) => {
+    for (const workType of [null, ...WORK_TYPES]) {
+      const layout = resolveLayout({ kind, workType });
+      expect(layout.kind).toBe(kind);
+      expect(layout.template.chain.length, `${kind} ${workType}`).toBeGreaterThanOrEqual(2);
+      expect(layout.formatting).toBe(layout.template.formatting);
+      expect(layout.issues).toEqual([]);
+    }
+  });
+
+  it.each(LAYOUT_KINDS)("%s follows the format guide, typed format and citation style on screen and in the PDF", (kind) => {
+    const layout = resolveLayout({ kind, workType: "undergraduate-project", guide: GUIDE, diffs: [{ formatting: { spacing: { line_spacing: 1 } } }], citationStyle: "harvard" });
+    expect(layout.formatting).toMatchObject({ page: { size: "Letter" }, typography: { body_font: "Arial" }, spacing: { line_spacing: 1 }, citation: { style: "Harvard" } });
+    const leading = cssLineHeight(1);
+    expect(screenLayout(layout)).toMatchObject({ lineHeight: leading });
+    expect(screenLayout(layout).fontStack).toContain("Arial");
+    expect(printSettings(layout)).toMatchObject({ size: "Letter" });
+    const doc = buildPrintDocument({
+      cover: buildCover({ brief: null, project: { topic: "Microfinance", title: "Microfinance" }, kind }),
+      kind,
+      markdown: "## Introduction\n\nText.",
+      references: [],
+      style: "harvard",
+      layout,
+    });
+    expect(doc.html).toContain(`--doc-leading: ${leading};`);
+    expect(doc.html).toContain("Arial");
+  });
+
+  it("keeps the full front matter for a full document and the long outputs, a title page for a summary, nothing for an answer", () => {
+    const full = resolveLayout({ kind: "full-document", workType: "masters-dissertation" });
+    expect(full.titlePage).toBe(true);
+    expect(full.front.map((f) => f.type)).toEqual(resolveLayout({ kind: "lit-review", workType: "masters-dissertation" }).front.map((f) => f.type));
+    expect(full.front.length).toBeGreaterThan(0);
+    expect(resolveLayout({ kind: "summary" })).toMatchObject({ titlePage: true, front: [] });
+    expect(resolveLayout({ kind: "qa" })).toMatchObject({ titlePage: false, front: [] });
+  });
+});

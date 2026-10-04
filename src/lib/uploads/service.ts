@@ -10,6 +10,8 @@ import { checkUploadAllowed, kindsInGroup, monthStart, type PlanLimits } from "@
 import type { ReasonCode } from "@/lib/billing/types";
 import { UPLOADS_COPY, uploadReasonMessage } from "@/lib/copy/uploads";
 import { db } from "@/lib/db";
+import { isFileRole, type FileRole } from "@/lib/templates/format-guide";
+import { analyseFormatGuide } from "@/lib/templates/format-guide-ai";
 import { Prisma } from "@/generated/prisma/client";
 import { blobConfigured, blobInfo, deleteBlobs, readBlob, storageMode, writeTextBlob } from "./blob";
 import { INLINE_TEXT_LIMIT, joinPages, previewOf } from "./derived";
@@ -376,7 +378,7 @@ export async function processProjectFile(fileId: string): Promise<FileStatus> {
   if (claimed.count === 0) return "failed";
   const file = await db.projectFile.findUniqueOrThrow({
     where: { id: fileId },
-    select: { id: true, userId: true, projectId: true, kind: true, bytes: true, blobPath: true },
+    select: { id: true, userId: true, projectId: true, kind: true, bytes: true, blobPath: true, role: true },
   });
   const fail = async (message: string) => {
     await failFile(file.id, message, { keepBlob: true });
@@ -423,6 +425,20 @@ export async function processProjectFile(fileId: string): Promise<FileStatus> {
     } catch (error) {
       logError("upload.index_failed", file.id, error);
     }
+
+    if (file.role === "format_guide") {
+      try {
+        await analyseFormatGuide(file.id);
+      } catch (error) {
+        logError("upload.format_guide_failed", file.id, error);
+      }
+    }
+    try {
+      const { chapterUploadReady } = await import("@/lib/full-document/runner");
+      await chapterUploadReady(file.id);
+    } catch (error) {
+      logError("upload.chapter_resume_failed", file.id, error);
+    }
     return "ready";
   } catch (error) {
     logError("upload.process_failed", file.id, error);
@@ -458,6 +474,7 @@ const FILE_SELECT = {
   userConfirmedText: true,
   coinsCharged: true,
   blobUrl: true,
+  role: true,
   createdAt: true,
   document: { select: { status: true } },
 } satisfies Prisma.ProjectFileSelect;
@@ -479,6 +496,7 @@ export function toFileItem(row: FileRow): FileItem {
     coinsCharged: row.coinsCharged,
     indexed: row.document?.status === "ready",
     retryable: status === "failed" && row.blobUrl !== "",
+    role: isFileRole(row.role) ? row.role : "material",
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -507,6 +525,25 @@ export async function retryProjectFile(userId: string, fileId: string): Promise<
     data: { status: "uploaded", error: null },
   });
   return moved.count === 1;
+}
+
+export type SetRoleResult = { ok: true; analyse: boolean } | { ok: false; message: string };
+
+/**
+ * Sets a file's role. A format guide must be ready, and only one is active per project: marking a new
+ * one returns the previous guide to "material". The caller reads the guide afterwards (`analyse`).
+ */
+export async function setFileRole(userId: string, fileId: string, role: FileRole): Promise<SetRoleResult> {
+  const file = await db.projectFile.findFirst({ where: { id: fileId, userId }, select: { id: true, projectId: true, status: true } });
+  if (!file) return { ok: false, message: E.fileNotFound };
+  if (role === "format_guide" && file.status !== "ready") return { ok: false, message: UPLOADS_COPY.formatGuide.notReady };
+  await db.$transaction(async (tx) => {
+    if (role === "format_guide") {
+      await tx.projectFile.updateMany({ where: { projectId: file.projectId, role: "format_guide", NOT: { id: file.id } }, data: { role: "material" } });
+    }
+    await tx.projectFile.update({ where: { id: file.id }, data: { role } });
+  });
+  return { ok: true, analyse: role === "format_guide" };
 }
 
 export async function setTextConfirmed(userId: string, fileId: string, confirmed: boolean): Promise<boolean> {

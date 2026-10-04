@@ -102,6 +102,17 @@ export const UPLOADS_COPY = {
   addDialogTypes: "Accepted file types on your plan",
   addDialogChoose: "Choose files",
   dropOnBar: "Drop files to add them to this project",
+  /** A file marked as the project's format guide (one per project; the newest replaces the previous one). */
+  formatGuide: {
+    use: "Use as format guide",
+    stop: "Stop using as format guide",
+    badge: "Format guide",
+    note: "Its page layout, fonts, spacing, numbering and chapter arrangement are followed. Formatting you type in Project details takes priority.",
+    reading: "Reading the format from this file.",
+    summary: (line: string) => `From your format guide: ${line}`,
+    notReady: "The file must finish processing before it can be used as a format guide.",
+    failed: "The format guide could not be updated. Please try again.",
+  },
   /** Sources list on the output page. */
   unpublishedDocument: (name: string) => `Unpublished document: ${name}`,
   yourFile: "Your file",

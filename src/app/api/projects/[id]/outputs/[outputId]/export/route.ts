@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { contentDisposition } from "@/lib/export/download";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const HEADERS = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
 

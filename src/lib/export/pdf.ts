@@ -1,7 +1,8 @@
 import "server-only";
 import { existsSync } from "node:fs";
-import { STANDARD_FORMAT, type DocumentFormat } from "./format";
-import { footerTemplate } from "./html";
+import { resolveLayout } from "@/lib/templates/layout";
+import { printSettings, type PrintSettings } from "./html";
+import { paginate } from "./paginate";
 
 /**
  * Prints HTML to PDF with headless Chromium. On Vercel (Linux) the browser comes from @sparticuz/chromium;
@@ -59,9 +60,7 @@ async function launchOptions(): Promise<Launch> {
   };
 }
 
-export type PageLayout = Pick<DocumentFormat, "page" | "margins">;
-
-const inches = (n: number) => `${n}in`;
+const cm = (n: number) => `${n}cm`;
 const TIMEOUT_MS = 45_000;
 /** The shared browser closes after this long without an export. */
 export const BROWSER_IDLE_MS = 2 * 60 * 1000;
@@ -69,7 +68,7 @@ export const BROWSER_IDLE_MS = 2 * 60 * 1000;
 type Browser = import("puppeteer-core").Browser;
 
 /** Milliseconds per stage of one render (logged by the export service). */
-export type RenderTimings = { launchMs: number; pageMs: number; setContentMs: number; pdfMs: number; reused: boolean };
+export type RenderTimings = { launchMs: number; pageMs: number; setContentMs: number; pdfMs: number; numberMs: number; parts: number; reused: boolean };
 
 /**
  * One headless browser per server process, launched on first use and reused by later exports (launching
@@ -132,8 +131,17 @@ export async function closeBrowser(): Promise<void> {
   if (closing) await closing.then((b) => b.close()).catch(() => {});
 }
 
-/** Renders standalone HTML (no network: only data: URLs load) to a PDF of the given page layout with "Page X of Y" footers. */
-export async function renderPdf(html: string, timings?: Partial<RenderTimings>, layout: PageLayout = STANDARD_FORMAT): Promise<Uint8Array> {
+/**
+ * Renders standalone HTML from `buildPrintDocument` (no network: only data: URLs load) to a PDF. The
+ * content is loaded once; when it has a preliminary part and numbering restarts at Chapter One, the same
+ * page prints twice (preliminary pages, then the body, toggled by `body[data-part]`) and `paginate` joins
+ * the parts and stamps lower-roman then Arabic page numbers.
+ */
+export async function renderPdf(
+  html: string,
+  timings?: Partial<RenderTimings>,
+  settings: PrintSettings = printSettings(resolveLayout({ kind: "lit-review" })),
+): Promise<Uint8Array> {
   active++;
   let t = performance.now();
   const lap = () => {
@@ -157,22 +165,25 @@ export async function renderPdf(html: string, timings?: Partial<RenderTimings>, 
       // Fonts are inlined as data URLs, so "load" plus document.fonts.ready is enough (no network to idle on).
       await page.setContent(html, { waitUntil: "load", timeout: TIMEOUT_MS });
       await page.evaluate(() => document.fonts.ready.then(() => true)).catch(() => true);
+      const hasFront = await page.evaluate(() => Boolean(document.querySelector(".part-front")?.childElementCount));
       if (timings) timings.setContentMs = lap();
-      const pdf = await page.pdf({
-        format: layout.page,
+      const options = {
+        format: settings.size,
         printBackground: true,
-        displayHeaderFooter: true,
-        headerTemplate: "<span></span>",
-        footerTemplate: footerTemplate(),
-        margin: {
-          top: inches(layout.margins.top),
-          right: inches(layout.margins.right),
-          bottom: inches(layout.margins.bottom),
-          left: inches(layout.margins.left),
-        },
+        margin: { top: cm(settings.marginsCm.top), right: cm(settings.marginsCm.right), bottom: cm(settings.marginsCm.bottom), left: cm(settings.marginsCm.left) },
         timeout: TIMEOUT_MS,
-      });
-      if (timings) timings.pdfMs = lap();
+      } as const;
+      const split = hasFront && settings.restart;
+      let front: Uint8Array | null = null;
+      if (split) {
+        await page.evaluate(() => document.body.setAttribute("data-part", "front"));
+        front = await page.pdf(options);
+        await page.evaluate(() => document.body.setAttribute("data-part", "body"));
+      }
+      const body = await page.pdf(options);
+      if (timings) Object.assign(timings, { pdfMs: lap(), parts: split ? 2 : 1 });
+      const pdf = await paginate(front, body, { ...settings.paginate, titlePage: settings.paginate.titlePage && hasFront }, settings.restart);
+      if (timings) timings.numberMs = lap();
       return pdf;
     } finally {
       await page.close().catch(() => {});

@@ -10,29 +10,29 @@ datasource db {
 /// `email` is null for OAuth users whose provider shares no verified email (X usually doesn't).
 /// `passwordHash` is null for users who only sign in with an OAuth provider.
 model User {
-  id           String   @id @default(cuid())
-  email        String?  @unique
-  name         String
-  passwordHash String?
-  image        String?
-  plan         String   @default("free")
+  id                  String    @id @default(cuid())
+  email               String?   @unique
+  name                String
+  passwordHash        String?
+  image               String?
+  plan                String    @default("free")
   /// Set when the email address is confirmed (verification link or a provider-verified sign-in).
-  emailVerified    DateTime?
+  emailVerified       DateTime?
   /// "active" | "grace" | "lapsed" | "cancelled"
-  planStatus       String    @default("active")
-  planRenewsAt     DateTime?
-  storageBytesUsed BigInt    @default(0)
+  planStatus          String    @default("active")
+  planRenewsAt        DateTime?
+  storageBytesUsed    BigInt    @default(0)
   /// Free plan: the one document kind already drafted ("lit-review" | "background").
-  freeDocumentType String?
+  freeDocumentType    String?
   /// Free plan: when the upgrade screen was shown after the free document finished (shown once).
   freeUpgradePromptAt DateTime?
   /// Last app page load, written at most once per 10 minutes (src/lib/dashboard/last-seen.ts).
-  lastSeenAt   DateTime?
+  lastSeenAt          DateTime?
   /// End of the previous visit: the old lastSeenAt, moved only when a new visit starts, so
   /// "new since your last visit" stays stable during a visit. Null until the second visit.
-  lastVisitAt  DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  lastVisitAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   accounts           Account[]
   projects           Project[]
@@ -45,6 +45,7 @@ model User {
   coinTransactions   CoinTransaction[]
   projectFiles       ProjectFile[]
   exports            Export[]
+  fullDocuments      FullDocument[]
 }
 
 /// Links an OAuth identity (e.g. google) to a user. Sessions stay JWT, so no tokens are stored.
@@ -165,37 +166,41 @@ model CoinTransaction {
 }
 
 model Project {
-  id          String   @id @default(cuid())
-  userId      String
-  title       String
-  topic       String
+  id               String    @id @default(cuid())
+  userId           String
+  title            String
+  topic            String
   /// Normalized topic (see `normalizeTopic`); one topic maps to one project per user.
-  topicKey    String
-  description String?
+  topicKey         String
+  description      String?
   /// Set when pinned; pinned projects are listed first, most recently pinned on top.
-  pinnedAt    DateTime?
+  pinnedAt         DateTime?
   /// Set when hidden; hidden projects leave the main lists but keep their data.
-  hiddenAt    DateTime?
+  hiddenAt         DateTime?
   /// Work type (`WORK_TYPES` in src/lib/work-types.ts): "general" (default) | "undergraduate-project" | "nd-project" |
   /// "masters-dissertation" | "phd-thesis" | "research-proposal" | "seminar-paper" | "term-paper" | "literature-review" |
   /// "journal-article" | "it-report" | "presentation". The single source; the brief's project_type mirrors it.
-  projectType      String   @default("general")
+  projectType      String    @default("general")
   /// The user's own description of the project, as typed or dictated (treated as data, never as instructions).
   briefRaw         String?
   /// Confirmed project details (`Brief` in src/lib/brief/schema.ts); blank fields are empty strings.
   briefJson        Json?
   briefConfirmedAt DateTime?
   /// Reference style for in-app citations and exports: "apa" (default) | "harvard".
-  citationStyle    String   @default("apa")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  citationStyle    String    @default("apa")
+  /// Parsed user_instruction diffs of the user's format text, keyed by text hash (`FormatCache` in
+  /// src/lib/templates/instruction-ai.ts). A cache only: safe to clear.
+  formatCache      Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  savedPapers SavedPaper[]
-  searches    Search[]
-  generations Generation[]
-  files       ProjectFile[]
-  exports     Export[]
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedPapers   SavedPaper[]
+  searches      Search[]
+  generations   Generation[]
+  files         ProjectFile[]
+  exports       Export[]
+  fullDocuments FullDocument[]
 
   @@index([userId])
   @@index([userId, topicKey])
@@ -230,6 +235,12 @@ model ProjectFile {
   error             String?
   coinsCharged      Int       @default(0)
   deleteAfter       DateTime?
+  /// "material" (default: a source for writing) | "chapter_upload" (the student's own chapter for a full
+  /// document) | "format_guide" (a department format guideline; at most one per project, the newest wins).
+  role              String    @default("material")
+  /// Format guide only: the cached formatting/structure diff read from the file (`StoredGuideDiff` in
+  /// src/lib/templates/format-guide.ts), keyed by text hash and reader version. A cache only: safe to clear.
+  formatDiff        Json?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -239,28 +250,107 @@ model ProjectFile {
 
   @@index([userId, createdAt])
   @@index([projectId])
+  @@index([projectId, role])
+}
+
+/// A whole document (project, dissertation, thesis, proposal, paper) written in sequenced segments.
+/// The coins are held up front (`coinsReserved`) and each segment's share is charged when it succeeds.
+model FullDocument {
+  id               String    @id @default(cuid())
+  projectId        String
+  userId           String
+  /// Work type at start (`WORK_TYPES` in src/lib/work-types.ts).
+  workType         String
+  /// The resolved template (`ResolvedTemplate`), frozen at start so later format changes cannot break it.
+  templateSnapshot Json
+  /// "setup" | "running" | "awaiting_upload" | "awaiting_approval" | "complete" | "failed" | "cancelled"
+  status           String    @default("setup")
+  /// Masters dissertation or PhD thesis (Pro only, approval after each chapter).
+  higherDegree     Boolean   @default(false)
+  /// ActionCost key, e.g. "full-project" (src/lib/billing/full-document.ts).
+  coinAction       String
+  /// Coins held for this document; lowered to `coinsCharged` when released (cancel, failure, completion).
+  coinsReserved    Int       @default(0)
+  coinsCharged     Int       @default(0)
+  /// Study type, supervisor, research questions, hypotheses, instructions.
+  setup            Json
+  /// Neutral, user-safe message when failed.
+  error            String?
+  /// The assembled document (hidden Generation, task "full-document"), set when complete; used for viewing,
+  /// chapter rewrites after completion and PDF export.
+  outputId         String?   @unique
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  completedAt      DateTime?
+
+  project  Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  output   Generation?       @relation("FullDocumentOutput", fields: [outputId], references: [id], onDelete: SetNull)
+  segments DocumentSegment[]
+
+  @@index([projectId])
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+}
+
+/// One step of a full document: preliminary pages, a chapter, a fitted upload, the abstract or a check.
+model DocumentSegment {
+  id            String   @id @default(cuid())
+  documentId    String
+  /// "prelims" | "ch1".."chN" | "abstract" | "consistency"
+  key           String
+  order         Int
+  /// "write" | "fit_upload" | "check"
+  kind          String
+  title         String
+  /// "queued" | "writing" | "awaiting_upload" | "awaiting_approval" | "complete" | "failed"
+  status        String   @default("queued")
+  generationId  String?
+  /// ProjectFile ids (role "chapter_upload") this segment fits.
+  uploadFileIds String[]
+  /// Final Markdown of this segment.
+  content       String?
+  rawContent    String?
+  references    Json?
+  /// Running project memory after this segment.
+  memory        Json?
+  checks        Json?
+  /// Coins charged for this segment (0 until it succeeds).
+  coins         Int      @default(0)
+  attempts      Int      @default(0)
+  error         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  document   FullDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  generation Generation?  @relation(fields: [generationId], references: [id], onDelete: SetNull)
+
+  @@unique([documentId, key])
+  @@index([documentId, order])
+  @@index([status, updatedAt])
+  @@index([generationId])
 }
 
 /// One row per real paper returned by an academic API. `key` is `doi:<normalized doi>`
 /// when a DOI exists, otherwise `openalex:<work id>`.
 model Paper {
-  id               String   @id @default(cuid())
-  key              String   @unique
-  doi              String?
-  openalexId       String?
+  id                String   @id @default(cuid())
+  key               String   @unique
+  doi               String?
+  openalexId        String?
   semanticScholarId String?
-  title            String
-  authors          Json
-  year             Int?
-  venue            String?
-  abstract         String?
-  landingUrl       String?
-  isOpenAccess     Boolean  @default(false)
-  oaPdfUrl         String?
-  citedByCount     Int?
-  sources          String[]
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  title             String
+  authors           Json
+  year              Int?
+  venue             String?
+  abstract          String?
+  landingUrl        String?
+  isOpenAccess      Boolean  @default(false)
+  oaPdfUrl          String?
+  citedByCount      Int?
+  sources           String[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   savedIn    SavedPaper[]
   searchHits SearchHit[]
@@ -375,50 +465,50 @@ model Chunk {
 
 /// A saved AI output. Private to the user.
 model Generation {
-  id               String   @id @default(cuid())
-  userId           String
-  projectId        String
+  id                 String   @id @default(cuid())
+  userId             String
+  projectId          String
   /// TaskKind from src/lib/ai/models.ts
-  task             String
+  task               String
   /// "basic" | "detailed" | "academic" for summaries; null otherwise
-  format           String?
+  format             String?
   /// Q&A question, shown as the output's heading
-  question         String?
+  question           String?
   /// Optional per-request instructions (literature review, background, IT report), shown under the title.
-  instructions     String?
-  provider         String
-  model            String
-  promptVersion    String
+  instructions       String?
+  provider           String
+  model              String
+  promptVersion      String
   /// outputCacheKey() from src/lib/ai/prompts; reuse summaries for same paper+format+model+version
-  cacheKey         String?
+  cacheKey           String?
   /// "pending" | "streaming" | "validating" | "complete" | "flagged" | "failed"
-  status           String   @default("pending")
+  status             String   @default("pending")
   /// Rendered markdown (author-year citations) or JSON string for structured outputs
-  content          String?
+  content            String?
   /// Raw model output with [P#:c# p.#] markers, kept for re-rendering and audits
-  rawContent       String?
-  references       Json?
-  inputPaperIds    String[]
-  inputTokens      Int      @default(0)
-  outputTokens     Int      @default(0)
-  cacheReadTokens  Int      @default(0)
-  cacheWriteTokens Int      @default(0)
-  costEstimateUsd  Decimal? @db.Decimal(10, 6)
+  rawContent         String?
+  references         Json?
+  inputPaperIds      String[]
+  inputTokens        Int      @default(0)
+  outputTokens       Int      @default(0)
+  cacheReadTokens    Int      @default(0)
+  cacheWriteTokens   Int      @default(0)
+  costEstimateUsd    Decimal? @db.Decimal(10, 6)
   /// ActionCost key reserved when created (e.g. "lit-review-short"); charged when the output completes.
-  coinAction       String?
-  coinCost         Int?
+  coinAction         String?
+  coinCost           Int?
   /// CitationReport summary
-  validation       Json?
-  regenerated      Boolean  @default(false)
-  latencyMs        Int?
-  error            String?
+  validation         Json?
+  regenerated        Boolean  @default(false)
+  latencyMs          Int?
+  error              String?
   /// Chapter rewrites (task "edit"): the output whose chapter was rewritten. The parent always holds the
   /// latest assembled content; each rewrite row keeps the new chapter and the version it replaced.
   parentGenerationId String?
   /// Chapter id of a rewrite, e.g. "chapter-3"
-  section          String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  section            String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   project   Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -426,6 +516,8 @@ model Generation {
   rewrites  Generation[]         @relation("GenerationRewrites")
   citations GenerationCitation[]
   exports   Export[]
+  segments  DocumentSegment[]
+  fullDocument FullDocument?     @relation("FullDocumentOutput")
 
   @@index([userId, createdAt])
   @@index([projectId, createdAt])

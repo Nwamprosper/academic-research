@@ -11,6 +11,7 @@ import { OUTPUT_COPY, PROJECT_COPY } from "@/lib/copy";
 import { db } from "@/lib/db";
 import { relativeDay } from "@/lib/format";
 import { expireStaleGenerations } from "@/lib/generation/stale";
+import { fullDocumentOffer, fullDocumentOutputs } from "@/lib/full-document/offer";
 import { HIDDEN_TASKS, outputKindOf } from "@/lib/generation/types";
 import { isGuidedWorkType, normaliseWorkType } from "@/lib/work-types";
 import { GuidedProject } from "./guided-project";
@@ -70,15 +71,17 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     },
   });
   if (!project) redirect("/");
-  const [prices, filesSection] = await Promise.all([
+  const [prices, filesSection, fullDocument, documentOutputs] = await Promise.all([
     previewActions(user.id, [...nextStepActions(plan), "brief"]),
     uploadState(plan) === "open" ? loadFilesSection(user.id, project.id) : null,
+    fullDocumentOffer(user.id, project),
+    fullDocumentOutputs(user.id, project.id),
   ]);
   const pricing = toNextStepPricing(plan, prices);
   const brief = storedBrief(project);
   const uploadKinds = plan.uploadKinds.filter(isUploadKind);
   const { searches, savedPapers: saved, generations } = project;
-  const outputs: OutputItem[] = generations.map((g) => {
+  const writtenOutputs: OutputItem[] = generations.map((g) => {
     const kind = outputKindOf(g.task);
     const when = `${relativeDay(g.createdAt)}, ${g.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
     return {
@@ -88,6 +91,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
       status: g.status,
     };
   });
+  const outputs: OutputItem[] = [...documentOutputs, ...writtenOutputs];
 
   const workType = normaliseWorkType(project.projectType);
   const panelData: ProjectPanelData = {
@@ -98,6 +102,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
         ? { ...filesSection, kinds: uploadKinds, maxFileBytes: plan.maxFileBytes, maxImageBytes: plan.maxImageBytes }
         : null,
     },
+    fullDocument,
   };
   const history: HistoryEntry[] = searches.map((s) => ({
     id: s.id,

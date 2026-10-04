@@ -5,7 +5,7 @@
  */
 import type { Brief } from "@/lib/brief/schema";
 import { EXPORT_COPY } from "@/lib/copy/export";
-import type { OutputKind } from "@/lib/generation/types";
+import type { LayoutKind } from "@/lib/templates/layout";
 
 export type CoverField = { label: string; value: string; placeholder: boolean };
 
@@ -21,6 +21,8 @@ export type CoverPage = {
   date: string;
   /** "October 2026", printed at the foot of the title page. */
   monthYear: string;
+  /** Academic session of the date, "2026/2027" (sessions start in September). */
+  session: string;
 };
 
 export type CoverKey = (typeof PERSON_FIELDS)[number] | "training_organization" | "period";
@@ -54,8 +56,10 @@ export function coverDate(now: Date): string {
 export function buildCover(input: {
   brief: Brief | null;
   project: { topic: string; title: string };
-  kind: OutputKind;
+  kind: LayoutKind;
   question?: string | null;
+  /** Overrides the kind's document type line (a full document passes its work type, e.g. "Master's dissertation"). */
+  documentType?: string;
   now?: Date;
 }): CoverPage {
   const { brief, project, kind } = input;
@@ -73,11 +77,18 @@ export function buildCover(input: {
   return {
     title: titleText || PLACEHOLDERS.title,
     titlePlaceholder: !titleText,
-    documentType: EXPORT_COPY.documentTypes[kind],
+    documentType: input.documentType?.trim() || EXPORT_COPY.documentTypes[kind],
     question: kind === "qa" ? input.question?.trim() || null : null,
     fields,
     details,
     date: coverDate(now),
     monthYear: now.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "Africa/Lagos" }),
+    session: academicSession(now),
   };
+}
+
+export function academicSession(now: Date): string {
+  const [month, year] = now.toLocaleDateString("en-GB", { month: "numeric", year: "numeric", timeZone: "Africa/Lagos" }).split("/").map(Number);
+  const start = month >= 9 ? year : year - 1;
+  return `${start}/${start + 1}`;
 }

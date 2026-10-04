@@ -46,6 +46,12 @@ export const COINS_COPY = {
     "summary-detailed": "Detailed summary",
     "summary-academic": "Academic summary",
     "export-pdf": "PDF export",
+    "full-project": "Full project",
+    "full-proposal": "Full research proposal",
+    "full-paper": "Full paper",
+    "full-document": "Full document",
+    "full-dissertation": "Full dissertation",
+    "full-thesis": "Full thesis",
     grant: "Free coins",
     refill: "Daily refill",
     reset: "Monthly coins",
@@ -69,6 +75,8 @@ export const COINS_COPY = {
   topicLimit: (limit: number) =>
     `Your plan includes ${plural(limit, "research topic", "research topics")}. Upgrade to add more, or continue in one of your existing topics.`,
   upgradeLink: "See plans and upgrade",
+  /** Full documents: the work type has its own guided flow or action instead. */
+  fullDocumentNotOffered: "A full document is not available for this type of work.",
 };
 
 export function reasonMessage(reason: ReasonCode, plan?: string): string {

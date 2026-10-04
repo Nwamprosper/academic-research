@@ -2,7 +2,7 @@
 
 import { upload } from "@vercel/blob/client";
 import { useCallback, useEffect, useId, useRef, useState, useTransition, type DragEvent } from "react";
-import { confirmFileTextAction, deleteFileAction, retryFileAction } from "@/lib/actions/uploads";
+import { confirmFileTextAction, deleteFileAction, retryFileAction, setFileRoleAction } from "@/lib/actions/uploads";
 import { opensUpgradeScreen } from "@/lib/billing/locks";
 import { WALLET_EVENT, type ReasonCode, type WalletSummary } from "@/lib/billing/types";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
@@ -67,6 +67,63 @@ function uploadLocal(fileId: string, file: File, contentType: string, onProgress
   });
 }
 
+export type SendResult = { ok: true; fileId: string } | { ok: false; message: string; reason: ReasonCode | null; fileId?: string };
+
+/**
+ * Uploads one file to a project: prepare, send (local route or private Blob) and complete. Processing
+ * then runs in the background; callers poll for the file's status.
+ */
+export async function sendProjectFile(
+  projectId: string,
+  file: File,
+  on: { onPhase?: (phase: "uploading" | "checking") => void; onProgress?: (percent: number) => void } = {},
+): Promise<SendResult> {
+  const prepared = await fetch("/api/uploads", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ type: "prepare", projectId, name: file.name, size: file.size, contentType: file.type }),
+  }).catch(() => null);
+  if (!prepared?.ok) {
+    const { message, reason } = prepared ? await readError(prepared) : { message: C.errors.uploadFailed, reason: null };
+    return { ok: false, message, reason };
+  }
+  const { fileId, pathname, contentType, multipart, mode: uploadMode } = (await prepared.json()) as {
+    fileId: string;
+    pathname: string;
+    contentType: string;
+    multipart: boolean;
+    mode: "blob" | "local";
+  };
+
+  on.onPhase?.("uploading");
+  const onProgress = (percent: number) => on.onProgress?.(percent);
+  if (uploadMode === "local") {
+    // The local route verifies the file itself; the complete call below then only reports its status.
+    await uploadLocal(fileId, file, contentType, onProgress);
+  } else {
+    try {
+      await upload(pathname, file, {
+        access: "private",
+        handleUploadUrl: "/api/uploads",
+        clientPayload: JSON.stringify({ fileId }),
+        contentType,
+        multipart,
+        onUploadProgress: ({ percentage }) => onProgress(Math.round(percentage)),
+      });
+    } catch {
+      // The complete call below marks the file failed (nothing stored, nothing charged).
+    }
+  }
+
+  on.onPhase?.("checking");
+  const completed = await fetch(`/api/uploads/${encodeURIComponent(fileId)}/complete`, { method: "POST" }).catch(() => null);
+  if (!completed?.ok) {
+    const { message } = completed ? await readError(completed) : { message: C.errors.uploadFailed };
+    return { ok: false, message, reason: null, fileId };
+  }
+  return { ok: true, fileId };
+}
+
 function refreshWallet() {
   fetch("/api/wallet", { cache: "no-store" })
     .then((r) => (r.ok ? (r.json() as Promise<WalletSummary>) : null))
@@ -113,52 +170,14 @@ export function useProjectUploads(projectId: string, plan: string, filesConfig: 
   async function uploadOne(file: File) {
     const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`;
     setUploads((list) => [...list, { key, name: file.name, bytes: file.size, phase: "preparing", percent: 0, error: null }]);
-
-    const prepared = await fetch("/api/uploads", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ type: "prepare", projectId, name: file.name, size: file.size, contentType: file.type }),
-    }).catch(() => null);
-    if (!prepared?.ok) {
-      const { message, reason } = prepared ? await readError(prepared) : { message: C.errors.uploadFailed, reason: null };
-      patch(key, { phase: "error", error: message });
-      if (reason && opensUpgradeScreen(reason, plan)) openUpgrade({ reason });
-      return;
-    }
-    const { fileId, pathname, contentType, multipart, mode: uploadMode } = (await prepared.json()) as {
-      fileId: string;
-      pathname: string;
-      contentType: string;
-      multipart: boolean;
-      mode: "blob" | "local";
-    };
-
-    patch(key, { phase: "uploading" });
-    const onProgress = (percent: number) => patch(key, { percent });
-    if (uploadMode === "local") {
-      // The local route verifies the file itself; the complete call below then only reports its status.
-      await uploadLocal(fileId, file, contentType, onProgress);
-    } else {
-      try {
-        await upload(pathname, file, {
-          access: "private",
-          handleUploadUrl: "/api/uploads",
-          clientPayload: JSON.stringify({ fileId }),
-          contentType,
-          multipart,
-          onUploadProgress: ({ percentage }) => onProgress(Math.round(percentage)),
-        });
-      } catch {
-        // The complete call below marks the file failed (nothing stored, nothing charged).
-      }
-    }
-
-    patch(key, { phase: "checking" });
-    const completed = await fetch(`/api/uploads/${encodeURIComponent(fileId)}/complete`, { method: "POST" }).catch(() => null);
-    if (!completed?.ok) {
-      const { message } = completed ? await readError(completed) : { message: C.errors.uploadFailed };
-      patch(key, { phase: "error", error: message });
-      await refresh();
+    const result = await sendProjectFile(projectId, file, {
+      onPhase: (phase) => patch(key, { phase }),
+      onProgress: (percent) => patch(key, { percent }),
+    });
+    if (!result.ok) {
+      patch(key, { phase: "error", error: result.message });
+      if (result.reason && opensUpgradeScreen(result.reason, plan)) openUpgrade({ reason: result.reason });
+      if (result.fileId) await refresh();
       return;
     }
     await refresh();
@@ -400,6 +419,16 @@ function FileRow({
     });
   }
 
+  const guide = file.role === "format_guide";
+
+  function toggleGuide() {
+    startTransition(async () => {
+      const result = await setFileRoleAction(file.id, guide ? "material" : "format_guide");
+      onNotice(result.ok ? null : result.message);
+      await onChanged();
+    });
+  }
+
   function toggleConfirmed(value: boolean) {
     setConfirmed(value);
     startTransition(async () => {
@@ -424,6 +453,7 @@ function FileRow({
               {file.status === "ready" && <CheckIcon className="size-3" />}
               {C.status[file.status]}
             </Badge>
+            {guide && <Badge tone="accent">{C.formatGuide.badge}</Badge>}
           </div>
           <p className="mt-0.5 text-xs text-muted">{meta}</p>
           {file.error && (
@@ -469,16 +499,28 @@ function FileRow({
 
       {file.status === "ready" && (
         <div className="mt-2 pl-11">
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            aria-controls={previewId}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
-          >
-            {open ? C.hideText : C.checkText}
-            <ChevronDownIcon className={cx("size-3.5 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
-          </button>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              aria-expanded={open}
+              aria-controls={previewId}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline"
+            >
+              {open ? C.hideText : C.checkText}
+              <ChevronDownIcon className={cx("size-3.5 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
+            </button>
+            <button
+              type="button"
+              onClick={toggleGuide}
+              disabled={pending}
+              aria-pressed={guide}
+              className="text-xs font-semibold text-accent hover:underline disabled:opacity-60"
+            >
+              {guide ? C.formatGuide.stop : C.formatGuide.use}
+            </button>
+          </div>
+          {guide && <p className="mt-1 text-xs text-muted">{C.formatGuide.note}</p>}
           {open && (
             <div id={previewId} className="mt-2 rounded-xl border border-line bg-sunken p-3">
               {file.kind === "image" && <p className="mb-2 text-xs font-medium text-ink">{C.imageNotice}</p>}

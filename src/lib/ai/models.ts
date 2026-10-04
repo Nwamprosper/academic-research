@@ -20,6 +20,7 @@ export const TASK_KINDS = [
   "paper-summary-detailed",
   "paper-summary-academic",
   "extract-fields",
+  "format-guide",
   "qa",
   "edit",
   "validate-citations",
@@ -30,6 +31,13 @@ export const TASK_KINDS = [
   "gap-analysis",
   "it-report",
   "presentation",
+  "full-prelims",
+  "full-chapter",
+  "full-chapter-sonnet",
+  "full-fit-upload",
+  "full-abstract",
+  "full-memory",
+  "full-consistency",
   "query-rewrite",
   "topic-label",
   "image-read",
@@ -95,6 +103,8 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   "paper-summary-detailed": sonnet(4_000, 40_000),
   "paper-summary-academic": sonnet(4_000, 40_000),
   "extract-fields": sonnet(3_000, 40_000, 0, "medium"),
+  /** An uploaded format guide read into a formatting and structure diff (never content). */
+  "format-guide": sonnet(3_000, 40_000, 0, "medium"),
   qa: sonnet(2_000, 16_000),
   edit: sonnet(6_000, 24_000, 0.3),
   "validate-citations": sonnet(3_000, 24_000, 0),
@@ -107,6 +117,19 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   "it-report": sonnet(12_000, 40_000, 0.3),
   /** Slides (structured JSON) built only from the user's uploaded documents. */
   presentation: sonnet(8_000, 40_000, 0.2),
+  /**
+   * Full documents (src/lib/full-document): chapters one and two of every type and every chapter of a
+   * dissertation or thesis on opus; an undergraduate's final chapter and short papers' sections on sonnet.
+   * A chapter longer than one call allows is written in section batches.
+   */
+  "full-prelims": sonnet(2_500, 4_000, 0.3),
+  "full-chapter": opus(16_000, 80_000),
+  "full-chapter-sonnet": sonnet(12_000, 60_000, 0.3),
+  /** An uploaded chapter restructured to the template (the upload is the input, not retrieved sources). */
+  "full-fit-upload": sonnet(16_000, 4_000, 0),
+  "full-abstract": sonnet(1_500, 4_000, 0.2),
+  "full-memory": sonnet(2_000, 2_000, 0, "medium"),
+  "full-consistency": sonnet(3_000, 4_000, 0, "medium"),
   "query-rewrite": sonnet(200, 1_000, 0.2, "low"),
   "topic-label": sonnet(60, 2_000, 0, "low"),
   /** Uploaded images: transcription and factual description (vision input). */

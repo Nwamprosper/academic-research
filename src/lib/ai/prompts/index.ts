@@ -163,8 +163,19 @@ function request(task: GenerationTask, input: PromptInput): string {
     case "query-rewrite":
     case "topic-label":
       return input.question ?? topic ?? "";
+    // Full documents build their own requests (src/lib/full-document/prompts.ts).
+    case "full-prelims":
+    case "full-chapter":
+    case "full-chapter-sonnet":
+    case "full-fit-upload":
+    case "full-abstract":
+    case "full-memory":
+    case "full-consistency":
+      return input.question ?? "";
     case "image-read":
       return "Transcribe and describe the attached image.";
+    case "format-guide":
+      return "Return the JSON diff for the formatting and structure this document requires.";
     case "presentation": {
       const files = input.context?.files.filter((f) => f.chunkCount > 0).length ?? 0;
       const title = input.presentation?.title.replace(/[<>]/g, "").trim();

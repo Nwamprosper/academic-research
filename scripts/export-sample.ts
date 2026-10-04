@@ -8,10 +8,11 @@ import type { ReferencePaper } from "@/lib/ai/citations";
 import { normaliseBrief } from "@/lib/brief/schema";
 import { printAssets } from "@/lib/export/assets";
 import { buildCover } from "@/lib/export/cover";
-import { buildPrintHtml } from "@/lib/export/html";
+import { buildPrintDocument } from "@/lib/export/html";
 import { closeBrowser, findLocalBrowser, renderPdf, type RenderTimings } from "@/lib/export/pdf";
 import { buildPrintReferences } from "@/lib/export/references";
 import type { StoredReference } from "@/lib/generation/types";
+import { fallbackDiffs, resolveLayout } from "@/lib/templates/layout";
 
 const [outPdf = "export-sample.pdf", outPng] = process.argv.slice(2);
 
@@ -83,27 +84,30 @@ async function main() {
   });
   const cover = buildCover({ brief, project: { topic: "microfinance", title: "Microfinance" }, kind: "lit-review" });
   const style = process.env.EXPORT_STYLE === "harvard" ? "harvard" : "apa";
+  // EXPORT_FORMAT: the user's own format text, read offline (e.g. "Letter, double spacing, no dedication").
+  const layout = resolveLayout({ kind: "lit-review", workType: "undergraduate-project", diffs: fallbackDiffs(process.env.EXPORT_FORMAT), citationStyle: style });
   let started = Date.now();
-  const { fontCss, mathCss } = await printAssets();
-  const html = buildPrintHtml(
-    { cover, kind: "lit-review", markdown, references: buildPrintReferences(refs, papers, style), style },
-    { assetCss: fontCss, mathCss },
+  const { fontCss, sansCss, mathCss } = await printAssets();
+  const doc = buildPrintDocument(
+    { cover, kind: "lit-review", markdown, references: buildPrintReferences(refs, papers, style), style, layout },
+    { assetCss: fontCss, sansCss, mathCss },
   );
+  const html = doc.html;
   console.log(`style: ${style}, html: ${Math.round(html.length / 1024)} KB in ${Date.now() - started} ms`);
   let pdf: Uint8Array = new Uint8Array();
   // The first render launches the browser; the second reuses it, as later exports on a warm server do.
-  for (const run of ["cold", "warm"]) {
+  for (const run of ["cold", "warm", "warm"]) {
     const timings: Partial<RenderTimings> = {};
     started = Date.now();
-    pdf = await renderPdf(html, timings);
+    pdf = await renderPdf(html, timings, doc.print);
     console.log(`${run}: ${Date.now() - started} ms ${JSON.stringify(timings)}`);
   }
   await closeBrowser();
   const text = Buffer.from(pdf).toString("latin1");
-  const pages = (text.match(/\/Type\s*\/Page(?!s)/g) ?? []).length;
-  console.log(`bytes: ${pdf.byteLength}, starts with %PDF: ${text.startsWith("%PDF")}, pages: ${pages}`);
+  console.log(`bytes: ${pdf.byteLength}, starts with %PDF: ${text.startsWith("%PDF")}`);
   await writeFile(outPdf, pdf);
   console.log(`saved: ${outPdf}`);
+  const pages = await inspect(pdf, doc.print.marginsCm);
   if (!text.startsWith("%PDF") || pages < 2) process.exitCode = 1;
 
   if (outPng && browser) {
@@ -121,6 +125,29 @@ async function main() {
       await b.close();
     }
   }
+}
+
+/** Page labels, the stamped number on each page, page size and the leftmost text position, read back with unpdf. */
+async function inspect(bytes: Uint8Array, margins: { left: number; top: number }): Promise<number> {
+  const { getDocumentProxy } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(bytes));
+  const labels = await pdf.getPageLabels();
+  console.log(`pages: ${pdf.numPages}, labels: ${JSON.stringify(labels)}`);
+  const rows: string[] = [];
+  let minX = Infinity;
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const [, , width, height] = page.view;
+    const items = (await page.getTextContent()).items.filter((it): it is { str: string; transform: number[] } & typeof it => "str" in it && it.str.trim() !== "");
+    // The stamped page number is the lowest text on the page (bottom-centre).
+    const lowest = items.reduce<(typeof items)[number] | null>((low, it) => (!low || it.transform[5] < low.transform[5] ? it : low), null);
+    const footer = lowest && lowest.transform[5] < 60 ? lowest.str : "-";
+    for (const it of items) if (it.transform[5] > 60) minX = Math.min(minX, it.transform[4]);
+    rows.push(`p${i} [${labels?.[i - 1] ?? "?"}] ${Math.round(width)}x${Math.round(height)}pt footer="${footer}"`);
+  }
+  console.log(rows.join("\n"));
+  console.log(`leftmost text x: ${(minX / (72 / 2.54)).toFixed(2)} cm (left margin ${margins.left} cm); A4 is 595x842 pt`);
+  return pdf.numPages;
 }
 
 main().catch((error) => {

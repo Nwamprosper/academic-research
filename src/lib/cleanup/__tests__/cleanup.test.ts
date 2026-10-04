@@ -7,10 +7,12 @@ const mocks = vi.hoisted(() => ({
     $executeRaw: vi.fn(),
   },
   deleteBlobs: vi.fn(),
+  resumeStuckDocuments: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ db: mocks.db }));
 vi.mock("@/lib/uploads/blob", () => ({ deleteBlobs: mocks.deleteBlobs }));
+vi.mock("@/lib/full-document/runner", () => ({ resumeStuckDocuments: mocks.resumeStuckDocuments }));
 
 import { isAuthorisedCron, runCleanup, CLEANUP_TASKS } from "..";
 import { deleteExpiredExports, expiredExportsWhere, storageByUser } from "../exports";
@@ -24,6 +26,7 @@ beforeEach(() => {
   mocks.db.$executeRaw.mockResolvedValue(1);
   mocks.db.export.deleteMany.mockImplementation(async ({ where }) => ({ count: where.id.in.length }));
   mocks.deleteBlobs.mockResolvedValue(true);
+  mocks.resumeStuckDocuments.mockResolvedValue({ retried: 0, failed: 0, continued: 0 });
 });
 
 describe("cron authorisation", () => {
@@ -47,7 +50,8 @@ describe("cron authorisation", () => {
     expect(mocks.db.export.findMany).not.toHaveBeenCalled();
     const ok = await GET(new Request("http://x/api/cron/cleanup", { headers: { authorization: "Bearer s3cret" } }));
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toMatchObject({ ok: true, report: { "expired-exports": { ok: true } } });
+    expect(await ok.json()).toMatchObject({ ok: true, report: { "expired-exports": { ok: true }, "stuck-full-documents": { ok: true } } });
+    expect(mocks.resumeStuckDocuments).toHaveBeenCalledTimes(1);
   });
 });
 

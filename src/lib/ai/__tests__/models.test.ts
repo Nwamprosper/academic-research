@@ -29,6 +29,7 @@ describe("task routing", () => {
     ["paper-summary-detailed", "sonnet"],
     ["paper-summary-academic", "sonnet"],
     ["extract-fields", "sonnet"],
+    ["format-guide", "sonnet"],
     ["qa", "sonnet"],
     ["edit", "sonnet"],
     ["validate-citations", "sonnet"],

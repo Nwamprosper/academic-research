@@ -146,6 +146,13 @@ export type GateInput = {
   user: GateUser;
   /** Coins already reserved by this user's outputs that are still being drafted. */
   reserved?: number;
+  /**
+   * Coins held by full documents in progress. They come out of the monthly pool (or the free balance)
+   * only, never the daily cap, because a full document is charged outside the daily cap.
+   */
+  reservedPool?: number;
+  /** Full documents only: the daily cap is not checked (the monthly pool still is). */
+  ignoreDailyCap?: boolean;
   /** A free-plan document is already being drafted. */
   inFlightDocument?: boolean;
 };
@@ -156,6 +163,7 @@ export type GateDecision = { ok: true; cost: number } | { ok: false; reason: Rea
 export function evaluateAction(input: GateInput): GateDecision {
   const { action, cost, plan, wallet, user } = input;
   const reserved = Math.max(0, input.reserved ?? 0);
+  const pool = reserved + Math.max(0, input.reservedPool ?? 0);
   const deny = (reason: ReasonCode): GateDecision => ({ ok: false, reason, cost });
   const paid = isPaidPlan(plan);
 
@@ -171,13 +179,30 @@ export function evaluateAction(input: GateInput): GateDecision {
 
   if (cost > 0) {
     if (paid) {
-      if (wallet.monthBalance - reserved < cost) return deny("POOL_EMPTY");
-      if (wallet.dailyBalance - reserved < cost) return deny("DAILY_LIMIT");
-    } else if (wallet.freeBalance - reserved < cost) {
+      if (wallet.monthBalance - pool < cost) return deny("POOL_EMPTY");
+      if (!input.ignoreDailyCap && wallet.dailyBalance - reserved < cost) return deny("DAILY_LIMIT");
+    } else if (wallet.freeBalance - pool < cost) {
       return deny("OUT_OF_COINS");
     }
   }
   return { ok: true, cost };
+}
+
+/**
+ * Like `applyCharge`, but outside the daily cap: a paid plan's monthly pool only (the daily balance and
+ * today's spend are untouched), or the free balance. Same bounded negative: never below `-cost`.
+ */
+export function applyPoolCharge(wallet: WalletState, plan: Pick<PlanLimits, "dailyCap" | "monthlyPool">, cost: number): WalletState {
+  const amount = Math.max(0, Math.round(cost));
+  const floor = -amount;
+  const next: WalletState = { ...wallet, spentTotal: wallet.spentTotal + amount };
+  if (isPaidPlan(plan)) {
+    next.monthBalance = Math.max(wallet.monthBalance - amount, Math.min(wallet.monthBalance, floor));
+    next.spentMonth = wallet.spentMonth + amount;
+  } else {
+    next.freeBalance = Math.max(wallet.freeBalance - amount, Math.min(wallet.freeBalance, floor));
+  }
+  return next;
 }
 
 /**
@@ -219,8 +244,8 @@ export type UploadGroup = "image" | "pdf" | "file";
 
 /**
  * Which monthly allowance an upload counts against. Images always have their own allowance. On a plan
- * whose only document kind is PDF (Student), PDFs use `pdfPerMonth`; on plans with other document
- * kinds (Pro), PDFs and every other document share `filesPerMonth`.
+ * whose only document kind is PDF, PDFs use `pdfPerMonth`; on plans with other document kinds (Student:
+ * PDF and Word; Pro), PDFs and every other document share `filesPerMonth`.
  */
 export function uploadGroup(plan: Pick<PlanLimits, "uploadKinds">, kind: string): UploadGroup {
   if (kind === "image") return "image";
