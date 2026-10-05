@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Paper } from "@/generated/prisma/client";
 import { filtersSummary, storedSearchFilters } from "@/lib/academic/filters";
@@ -6,17 +7,19 @@ import { getPlanConfig } from "@/lib/billing/config";
 import { getWalletSummary, previewActions } from "@/lib/billing/gate";
 import { exportFormatState, lockedWorkTypes, uploadState } from "@/lib/billing/locks";
 import { briefExtractionAvailable } from "@/lib/brief/extract";
-import { normaliseBrief, storedBrief } from "@/lib/brief/schema";
+import { normaliseBrief, ownWorkOf, storedBrief } from "@/lib/brief/schema";
 import { OUTPUT_COPY, PROJECT_COPY } from "@/lib/copy";
+import { MATERIALS_COPY } from "@/lib/copy/materials";
 import { db } from "@/lib/db";
 import { relativeDay } from "@/lib/format";
 import { expireStaleGenerations } from "@/lib/generation/stale";
 import { fullDocumentOffer, fullDocumentOutputs } from "@/lib/full-document/offer";
 import { HIDDEN_TASKS, outputKindOf } from "@/lib/generation/types";
-import { isGuidedWorkType, normaliseWorkType } from "@/lib/work-types";
+import { isGuidedWorkType, isMaterialsFirst, normaliseWorkType } from "@/lib/work-types";
 import { CitationExportButton } from "./citation-export-button";
 import { CoinPill } from "./coin-pill";
 import { GuidedProject } from "./guided-project";
+import { MaterialsProject } from "./materials-project";
 import type { ProjectPanelData } from "./next-step-bar";
 import { WorkTypeSelect } from "./work-type-select";
 import { requireUser } from "@/lib/session";
@@ -27,6 +30,7 @@ import { formatAuthors } from "./paper-meta";
 import type { OutputItem } from "./project-outputs";
 import { ProjectToolbar, type HistoryEntry } from "./project-toolbar";
 import { ProjectWorkspace, type PaperItem, type PickItem } from "./project-workspace";
+import { buttonClass } from "./ui";
 
 function toPaperItem(paper: Paper): PaperItem {
   return {
@@ -135,6 +139,34 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     );
   }
 
+  const materials = isMaterialsFirst(workType);
+  if (materials && !searchId) {
+    return (
+      <div className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:px-6 lg:px-10">
+        <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <h1 className="min-w-0 max-w-3xl text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">{project.title}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <CoinPill initial={wallet} />
+            <ProjectToolbar projectId={project.id} title={project.title} history={history} currentSearchId={null}>
+              {workTypeControl}
+            </ProjectToolbar>
+          </div>
+        </header>
+        <MaterialsProject
+          projectId={project.id}
+          workType={workType}
+          pricing={pricing}
+          data={panelData}
+          prefill={!brief && project.briefJson ? normaliseBrief(project.briefJson) : null}
+          outputs={outputs}
+          ownWork={ownWorkOf(project.briefJson)}
+          topic={project.topic}
+          papers={{ picked: saved.length, searchId: searches[0]?.id ?? null }}
+        />
+      </div>
+    );
+  }
+
   const currentId = searchId ?? searches[0]?.id;
   if (searchId && !searches.some((s) => s.id === searchId)) redirect(`/projects/${project.id}`);
 
@@ -176,6 +208,20 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
           </ProjectToolbar>
         </div>
       </header>
+
+      {materials && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-accent-soft px-4 py-3">
+          <p className="text-sm text-accent-ink">{MATERIALS_COPY.banner}</p>
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/projects/${project.id}`} className={buttonClass("ghost", "sm")}>
+              {MATERIALS_COPY.backToMaterials}
+            </Link>
+            <Link href={`/projects/${project.id}/documents/new`} className={buttonClass("primary", "sm")}>
+              {MATERIALS_COPY.continueWrite}
+            </Link>
+          </div>
+        </div>
+      )}
 
       <ProjectWorkspace
         key={search?.id ?? "none"}

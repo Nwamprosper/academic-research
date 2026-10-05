@@ -198,8 +198,8 @@ export async function startFullDocument(
   if (running) return { ok: false, message: E.alreadyRunning, reason: "RUNNING", documentId: running.id };
 
   const sourceOrder = await sourceOrderFor(userId, projectId);
-  const need = sourceMinimum(check.action);
-  const have = sourceOrder.paperIds.length + sourceOrder.fileIds.length;
+  const need = sourceMinimum(check.action, project.projectType);
+  const have = sourceOrder.paperIds.length + sourceOrder.fileIds.length + (brief.own_work ? 1 : 0);
   if (have < need) return { ok: false, message: E.tooFewSources(need, have), reason: "SOURCES" };
   const missing = missingConfig("full-chapter");
   if (missing) return { ok: false, message: missing.message };

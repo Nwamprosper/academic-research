@@ -1,7 +1,7 @@
 import "server-only";
 import { getPlanConfig } from "@/lib/billing/config";
 import { canStartFullDocument, fullDocumentActionFor, type FullDocumentAction } from "@/lib/billing/full-document";
-import { storedBrief } from "@/lib/brief/schema";
+import { ownWorkOf, storedBrief } from "@/lib/brief/schema";
 import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
 import { db } from "@/lib/db";
 import { citationStyleOf } from "@/lib/export/references";
@@ -121,7 +121,7 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
     canStart: check.ok,
     blockedMessage: check.ok ? null : check.message,
     upgrade: !check.ok && check.reason === "NEED_UPGRADE",
-    sources: { have: project._count.savedPapers + files, need: sourceMinimum(action) },
+    sources: { have: project._count.savedPapers + files + (ownWorkOf(project.briefJson) ? 1 : 0), need: sourceMinimum(action, workType) },
     plan: plan.id,
   };
 }

@@ -57,6 +57,7 @@ export const BRIEF_COPY = {
     country: "Country",
     document_format: "Document format",
     extra_notes: "Other notes",
+    own_work: "Description of your work",
   } satisfies Record<BriefField, string>,
   /** Shown inside empty inputs. */
   hints: {
@@ -92,6 +93,7 @@ export const BRIEF_COPY = {
     country: "Country",
     document_format: "Document format",
     extra_notes: "Other notes",
+    own_work: "Description of the work",
   } satisfies Record<BriefField, string>,
   projectTypes: WORK_TYPE_COPY.labels satisfies Record<ProjectType, string>,
   citationStyles: { apa: "APA 7th edition", harvard: "Harvard" } as Record<string, string>,

@@ -37,6 +37,7 @@ export const BRIEF_FIELDS = [
   "country",
   "document_format",
   "extra_notes",
+  "own_work",
 ] as const;
 export type BriefField = (typeof BRIEF_FIELDS)[number];
 
@@ -47,11 +48,17 @@ export type BriefWarning = { field: BriefField; message: string };
 /** Kept for briefs saved before "Other notes" was removed; never shown in the form or read from descriptions. */
 export const RETIRED_FIELDS: ReadonlySet<BriefField> = new Set(["extra_notes"]);
 
+/**
+ * Saved on its own from the materials page ("Describe your work"); never read from a description, never
+ * part of the details form, and kept when the details are saved.
+ */
+export const SEPARATE_FIELDS: ReadonlySet<BriefField> = new Set(["own_work"]);
+
 /** Fields read from a description and listed in the saved summary. */
-export const ACTIVE_FIELDS: BriefField[] = BRIEF_FIELDS.filter((f) => !RETIRED_FIELDS.has(f));
+export const ACTIVE_FIELDS: BriefField[] = BRIEF_FIELDS.filter((f) => !RETIRED_FIELDS.has(f) && !SEPARATE_FIELDS.has(f));
 
 /** Fields shown as multi-line inputs. */
-export const LONG_FIELDS: ReadonlySet<BriefField> = new Set(["tasks_or_activities", "document_format", "extra_notes"]);
+export const LONG_FIELDS: ReadonlySet<BriefField> = new Set(["tasks_or_activities", "document_format", "extra_notes", "own_work"]);
 
 /** Form layout: fields grouped under headings. */
 export const BRIEF_GROUPS: { id: keyof typeof BRIEF_COPY.groups; fields: BriefField[] }[] = [
@@ -90,6 +97,7 @@ const MAX_LENGTH: Partial<Record<BriefField, number>> = {
   tasks_or_activities: 2000,
   document_format: 1000,
   extra_notes: 2000,
+  own_work: 6000,
 };
 const DEFAULT_MAX = 200;
 
@@ -278,6 +286,11 @@ export function briefHash(brief: Brief | null): string {
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** The student's own description of the work, confirmed brief or not. */
+export function ownWorkOf(briefJson: unknown): string {
+  return normaliseBrief(briefJson).own_work;
 }
 
 /** The stored brief of a project, or null when none has been confirmed. */

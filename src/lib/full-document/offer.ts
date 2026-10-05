@@ -28,7 +28,7 @@ export async function fullDocumentOffer(userId: string, project: { id: string; p
     note: upgrade ? FULL_DOCUMENT_COPY.optionUpgrade : check.preview ? FULL_DOCUMENT_COPY.optionPreview(check.price) : FULL_DOCUMENT_COPY.optionPrice(check.price),
     href: setupHref(project.id),
     upgrade,
-    minSources: sourceMinimum(action),
+    minSources: sourceMinimum(action, project.projectType),
     ...(upgrade && (action === "full-dissertation" || action === "full-thesis") ? { upgradeMessage: UPGRADE_COPY.friction.higherDegree } : {}),
   };
 }

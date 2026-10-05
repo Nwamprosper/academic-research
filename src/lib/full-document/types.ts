@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import type { FullDocumentAction } from "@/lib/billing/full-document-pricing";
-import { normaliseWorkType } from "@/lib/work-types";
+import { isMaterialsFirst, normaliseWorkType } from "@/lib/work-types";
 
 export const STUDY_TYPES = ["quantitative", "qualitative", "mixed"] as const;
 export type StudyType = (typeof STUDY_TYPES)[number];
@@ -44,7 +44,11 @@ export const SOURCE_MINIMUM: Partial<Record<FullDocumentAction, number>> = {
 /** Every other full document needs at least this many sources. */
 export const DEFAULT_SOURCE_MINIMUM = 3;
 
-export function sourceMinimum(action: FullDocumentAction): number {
+/** Materials-first documents need one source: an uploaded file, a picked paper or the student's description. */
+export const MATERIALS_SOURCE_MINIMUM = 1;
+
+export function sourceMinimum(action: FullDocumentAction, workType?: string | null): number {
+  if (isMaterialsFirst(workType)) return MATERIALS_SOURCE_MINIMUM;
   return SOURCE_MINIMUM[action] ?? DEFAULT_SOURCE_MINIMUM;
 }
 

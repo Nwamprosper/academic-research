@@ -21,7 +21,7 @@ vi.mock("@/lib/ai/prompts", () => ({ PROMPT_VERSION: "test" }));
 vi.mock("@/lib/brief/extract", () => ({ BRIEF_TASK: "extract-fields", extractBrief: mocks.extractBrief }));
 vi.mock("@/lib/db", () => ({ db: { project: mocks.project, usageEvent: mocks.usageEvent, generation: mocks.generation } }));
 
-import { analyseBriefAction, saveBriefAction } from "../brief";
+import { analyseBriefAction, saveBriefAction, saveOwnWorkAction } from "../brief";
 
 const OWNER = "user-1";
 const TEXT = "I completed my industrial training at MTN in Lagos. School: University of Lagos.";
@@ -117,6 +117,29 @@ describe("saveBriefAction", () => {
   it("returns field errors for invalid values", async () => {
     const result = await saveBriefAction("p1", { institution: "x".repeat(500) });
     expect(result).toMatchObject({ ok: false, errors: { institution: expect.any(String) } });
+    expect(mocks.project.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved description of the work, whatever the form sends", async () => {
+    mocks.project.findFirst.mockResolvedValue({ id: "p1", projectType: "case-study", briefJson: { ...emptyBrief(), own_work: "My case notes." }, briefConfirmedAt: null });
+    const result = await saveBriefAction("p1", { ...emptyBrief(), institution: "UNILAG", own_work: "stale" });
+    expect(result).toMatchObject({ ok: true, brief: { institution: "UNILAG", own_work: "My case notes." } });
+  });
+});
+
+describe("saveOwnWorkAction", () => {
+  it("saves the description alone, keeping the other details and their confirmation", async () => {
+    const result = await saveOwnWorkAction("p1", "  I studied a cooperative in Ogun State.  ");
+    expect(result).toEqual({ ok: true, text: "I studied a cooperative in Ogun State." });
+    const args = mocks.project.updateMany.mock.calls[0][0];
+    expect(args.where).toEqual({ id: "p1", userId: OWNER });
+    expect(args.data.briefJson).toMatchObject({ institution: "University of Ibadan", own_work: "I studied a cooperative in Ogun State." });
+    expect(args.data).not.toHaveProperty("briefConfirmedAt");
+  });
+
+  it("refuses other users' projects and over-long text", async () => {
+    await expect(saveOwnWorkAction("p2", "text")).resolves.toMatchObject({ ok: false });
+    await expect(saveOwnWorkAction("p1", "x".repeat(6001))).resolves.toEqual({ ok: false, message: BRIEF_COPY.warnings.tooLong });
     expect(mocks.project.updateMany).not.toHaveBeenCalled();
   });
 });

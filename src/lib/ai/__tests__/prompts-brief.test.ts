@@ -23,7 +23,14 @@ const brief: Brief = {
 
 describe("project brief in prompts", () => {
   it("bumps the prompt version for the brief rules", () => {
-    expect(PROMPT_VERSION).toBe("2026-10-03.7");
+    expect(PROMPT_VERSION).toBe("2026-10-05.1");
+  });
+
+  it("sends the student's own description only when given, as primary material", () => {
+    expect(buildBriefSection(brief)).not.toContain("own_work:");
+    const section = buildBriefSection({ ...brief, own_work: "Built a solar pump.\nIt pumped 1,200 litres a day." });
+    expect(section).toContain("own_work:\n  - Built a solar pump.\n  - It pumped 1,200 litres a day.");
+    expect(section).toMatch(/own_work, when present, is the user's own account/);
   });
 
   it("delimits the brief as data with the placeholder and no-invention rules", () => {
@@ -31,7 +38,7 @@ describe("project brief in prompts", () => {
     expect(section).toMatch(/<project_details>[\s\S]*<\/project_details>/);
     expect(section).toContain("institution: University of Lagos");
     expect(section).toContain("training_organization: MTN Nigeria");
-    expect(section).toContain("project_type: IT / SIWES report");
+    expect(section).toContain("project_type: SIWES / Industrial training report");
     expect(section).toContain("  - Network cabling\n  - Server maintenance");
     expect(section).toContain("supervisor: not given (placeholder [Name of supervisor])");
     expect(section).toContain("[Name of institution]");

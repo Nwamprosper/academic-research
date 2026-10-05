@@ -2,7 +2,7 @@
  * Bump when any system prompt or schema changes; it is part of the cache key for reusable
  * outputs (e.g. a paper's summary for the same paper + format + model + prompt version).
  */
-export const PROMPT_VERSION = "2026-10-03.7";
+export const PROMPT_VERSION = "2026-10-05.1";
 
 export const NOT_REPORTED = "Not reported in the source.";
 

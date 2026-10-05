@@ -36,6 +36,16 @@ export const WORK_TYPE_GUIDANCE: Record<WorkType, string> = {
     "Purpose: standalone literature review. Give a thorough, thematic synthesis with explicit comparison of studies, methodological appraisal and clearly stated gaps.",
   "journal-article":
     "Purpose: journal article or manuscript. Write concisely in a publication register: tight paragraphs, precise claims, careful hedging and no padding; follow the conventions of a peer-reviewed article.",
+  "conference-paper":
+    "Purpose: conference paper. Lead with the contribution, keep every section short and within a tight page limit, and close with clear implications; publication register, no padding.",
+  "technical-report":
+    "Purpose: technical report. Write from the user's own records and materials: state the objective, what was done, the findings and practical recommendations. Use clear headings, precise technical language and no invented results.",
+  "case-study":
+    "Purpose: case study report. Present the case faithfully from the user's materials, analyse it against relevant concepts, and draw out lessons and recommendations. Never invent facts about the case.",
+  "capstone-project":
+    "Purpose: capstone project. Report an applied project from the student's own work: the problem, what was built or done, how it was evaluated and what was learned, at undergraduate level.",
+  "institution-document":
+    "Purpose: an institution-specific academic document. Follow the institution's guideline or sample exactly for structure, headings and tone; where it is silent, use formal academic conventions.",
   "it-report":
     "Purpose: industrial training (IT / SIWES) report. Keep explanations practical and tied to workplace practice.",
   presentation: "Purpose: material for a presentation. Keep points short and clear.",

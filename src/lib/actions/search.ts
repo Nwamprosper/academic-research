@@ -18,7 +18,7 @@ import { db } from "@/lib/db";
 import { guidedProjectFields } from "@/lib/projects/guided";
 import { requireUser } from "@/lib/session";
 import { cleanTopic, normalizeTopic } from "@/lib/topic";
-import { homeRouteFor, normaliseWorkType, resolveProjectType } from "@/lib/work-types";
+import { homeRouteFor, isGuidedWorkType, isMaterialsFirst, normaliseWorkType, resolveProjectType, type MaterialsFirstType } from "@/lib/work-types";
 import type { FormState } from "./state";
 
 const PAGE_SIZE = 20;
@@ -77,7 +77,7 @@ async function fetchPapers(run: SearchRun): Promise<{ result: Fetched; failure?:
 async function storeSearch(userId: string, projectId: string, run: SearchRun, result: Fetched) {
   const paperIds = await upsertPapers(result.drafts);
   const { filters } = run;
-  await db.search.create({
+  const search = await db.search.create({
     data: {
       userId,
       projectId,
@@ -89,19 +89,28 @@ async function storeSearch(userId: string, projectId: string, run: SearchRun, re
       totalResults: result.totalResults,
       hits: { create: paperIds.map((paperId, i) => ({ paperId, rank: i + 1 })) },
     },
+    select: { id: true },
   });
   await db.project.update({ where: { id: projectId }, data: { updatedAt: new Date() } });
   revalidatePath("/", "layout");
+  return search.id;
+}
+
+/** Materials-first projects keep their materials page at `/projects/[id]`; their papers live on the search page. */
+function resultsHref(project: { id: string; projectType: string | null }, searchId: string) {
+  return isMaterialsFirst(project.projectType) ? `/projects/${project.id}/searches/${searchId}` : `/projects/${project.id}`;
 }
 
 const guidedTextSchema = z.string().trim().max(200, SEARCH_COPY.guidedTooLong);
 
 /** IT report and presentation: always a new project, opened on its guided page (no search). */
-async function startGuidedProject(userId: string, plan: string, workType: "it-report" | "presentation", raw: FormDataEntryValue | null) {
+async function startGuidedProject(userId: string, plan: string, workType: "it-report" | "presentation" | MaterialsFirstType, raw: FormDataEntryValue | null) {
   const parsed = guidedTextSchema.safeParse(typeof raw === "string" ? raw : "");
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
-  const limits = await getPlanConfig(plan);
-  if (!limits.documentKinds.includes(workType)) return { error: UPGRADE_COPY.reasons.NEED_UPGRADE, upgradeHref: PLANS_HREF };
+  if (isGuidedWorkType(workType)) {
+    const limits = await getPlanConfig(plan);
+    if (!limits.documentKinds.includes(workType)) return { error: UPGRADE_COPY.reasons.NEED_UPGRADE, upgradeHref: PLANS_HREF };
+  }
   const allowed = await canCreateTopic(userId);
   if (!allowed.ok) return { error: COINS_COPY.topicLimit(allowed.limit), upgradeHref: PLANS_HREF };
 
@@ -126,8 +135,8 @@ export async function startResearchAction(_prev: FormState, formData: FormData):
   const user = await requireUser();
   const workType = normaliseWorkType(String(formData.get("workType") ?? ""));
   if (lockedWorkTypes(await getPlanConfig(user.plan)).includes(workType)) return { error: workTypeUpgradeMessage(workType), upgradeHref: PLANS_HREF };
-  if (homeRouteFor(workType) === "guided") {
-    return startGuidedProject(user.id, user.plan, workType as "it-report" | "presentation", formData.get("query"));
+  if (homeRouteFor(workType) !== "search") {
+    return startGuidedProject(user.id, user.plan, workType as "it-report" | "presentation" | MaterialsFirstType, formData.get("query"));
   }
   const parsed = topicSchema.safeParse(formData.get("query"));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
@@ -207,12 +216,40 @@ export async function refineSearchAction(projectId: string, _prev: FormState, fo
   if (fetched.failure) return fetched.failure;
   const { result } = fetched;
 
+  let searchId: string;
   try {
-    await storeSearch(user.id, project.id, run, result);
+    searchId = await storeSearch(user.id, project.id, run, result);
   } catch (err) {
     console.error("Saving search results failed:", err);
     return { error: SEARCH_COPY.saveFailed };
   }
 
-  redirect(`/projects/${project.id}`);
+  redirect(resultsHref(project, searchId));
+}
+
+/**
+ * Materials page, "Add research papers": searches the given topic (it becomes the project's topic) and opens
+ * the results, where the student picks papers and continues to write.
+ */
+export async function findPapersForMaterialsAction(projectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const project = await db.project.findFirst({ where: { id: projectId, userId: user.id }, select: { id: true, projectType: true } });
+  if (!project) return { error: SEARCH_COPY.projectNotFound };
+  const parsed = topicSchema.safeParse(formData.get("query"));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+
+  const run = { query: cleanTopic(parsed.data), filters: { ...EMPTY_FILTERS } };
+  const fetched = await fetchPapers(run);
+  if (fetched.failure) return fetched.failure;
+
+  let searchId: string;
+  try {
+    await db.project.update({ where: { id: project.id }, data: { topic: run.query } });
+    searchId = await storeSearch(user.id, project.id, run, fetched.result);
+  } catch (err) {
+    console.error("Saving search results failed:", err);
+    return { error: SEARCH_COPY.saveFailed };
+  }
+
+  redirect(resultsHref(project, searchId));
 }

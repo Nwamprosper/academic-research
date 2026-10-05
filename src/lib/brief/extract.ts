@@ -12,6 +12,7 @@ import {
   normaliseBrief,
   PROJECT_TYPES,
   RETIRED_FIELDS,
+  SEPARATE_FIELDS,
   type Brief,
   type BriefField,
   type BriefWarning,
@@ -100,6 +101,7 @@ export function parseBriefExtraction(text: string, now = new Date()): ParsedBrie
   const record = raw as Record<string, unknown>;
   const brief = normaliseBrief(record);
   for (const field of RETIRED_FIELDS) brief[field] = "";
+  for (const field of SEPARATE_FIELDS) brief[field] = "";
   const fields = new Set<string>(ACTIVE_FIELDS);
   const reported: BriefWarning[] = Array.isArray(record.warnings)
     ? record.warnings

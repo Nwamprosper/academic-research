@@ -5,7 +5,7 @@ import { setWorkTypeAction } from "@/lib/actions/work-type";
 import { workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { ERROR_COPY } from "@/lib/copy/loading";
 import { WORK_TYPE_COPY } from "@/lib/copy/work-types";
-import { isGuidedWorkType, RESEARCH_WORK_TYPES, type WorkType } from "@/lib/work-types";
+import { isGuidedWorkType, isMaterialsFirst, RESEARCH_WORK_TYPES, type WorkType } from "@/lib/work-types";
 import { ChevronDownIcon } from "./icons";
 import { Loader } from "./loader";
 import { cx } from "./ui";
@@ -22,7 +22,7 @@ export function WorkTypeSelect({ projectId, value, lockedTypes = [] }: { project
   const [pending, startTransition] = useSafeTransition();
   const { openUpgrade } = useUpgradePrompt();
 
-  if (isGuidedWorkType(value)) {
+  if (isGuidedWorkType(value) || isMaterialsFirst(value)) {
     return (
       <span className="inline-flex h-9 items-center rounded-lg px-2.5 text-sm text-muted">
         <span className="sr-only">{WORK_TYPE_COPY.projectLabel}: </span>
@@ -69,7 +69,7 @@ export function WorkTypeSelect({ projectId, value, lockedTypes = [] }: { project
             "hover:border-line-strong focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15 disabled:opacity-60",
           )}
         >
-          {RESEARCH_WORK_TYPES.map((type) => (
+          {(RESEARCH_WORK_TYPES.includes(value) ? RESEARCH_WORK_TYPES : [value, ...RESEARCH_WORK_TYPES]).map((type) => (
             <option key={type} value={type}>
               {lockedTypes.includes(type) && type !== current ? WORK_TYPE_COPY.lockedOption(WORK_TYPE_COPY.labels[type]) : WORK_TYPE_COPY.labels[type]}
             </option>

@@ -176,6 +176,11 @@ describe("fullDocumentActionFor", () => {
       "term-paper": "full-paper",
       "literature-review": null,
       "journal-article": "full-paper",
+      "conference-paper": "full-paper",
+      "technical-report": "full-paper",
+      "case-study": "full-paper",
+      "capstone-project": "full-project",
+      "institution-document": "full-paper",
       "it-report": null,
       presentation: null,
     });

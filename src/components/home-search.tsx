@@ -15,7 +15,7 @@ import {
   type HomeWorkTypeDetail,
 } from "@/lib/home-events";
 import { homeInputFor } from "@/lib/home-input";
-import { DEFAULT_WORK_TYPE, homeRouteFor, normaliseWorkType, WORK_TYPES, type WorkType } from "@/lib/work-types";
+import { DEFAULT_WORK_TYPE, homeRouteFor, normaliseWorkType, WORK_TYPE_MENU, type WorkType } from "@/lib/work-types";
 import { ArrowRightIcon, ChevronDownIcon, SearchIcon } from "./icons";
 import { Loader } from "./loader";
 import { SearchBusyNotice, useSearchRetry } from "./search-retry";
@@ -36,7 +36,7 @@ export function HomeSearch({
   const inputRef = useRef<HTMLInputElement>(null);
   const { openUpgrade } = useUpgradePrompt();
   const input = homeInputFor(workType);
-  const guided = homeRouteFor(workType) === "guided";
+  const guided = homeRouteFor(workType) !== "search";
   const dictation = useDictation({ value: query, onChange: setQuery, maxLength: input.maxLength, inputRef });
   const retry = useSearchRetry(state, () => formRef.current?.requestSubmit());
   const busy = pending || retry.waiting;
@@ -46,7 +46,7 @@ export function HomeSearch({
     function onSearch(event: Event) {
       const { query: text } = (event as CustomEvent<HomeSearchDetail>).detail;
       if (busy || !text) return;
-      setWorkType((current) => (homeRouteFor(current) === "guided" ? DEFAULT_WORK_TYPE : current));
+      setWorkType((current) => (homeRouteFor(current) !== "search" ? DEFAULT_WORK_TYPE : current));
       setQuery(text);
       // Let React commit the new values before the form reads them.
       requestAnimationFrame(() => requestAnimationFrame(() => formRef.current?.requestSubmit()));
@@ -97,7 +97,7 @@ export function HomeSearch({
             title={WORK_TYPE_COPY.label}
             className="h-12 w-full cursor-pointer appearance-none truncate rounded-xl border border-line bg-transparent pl-4 pr-9 text-[0.9375rem] font-medium text-ink transition-colors hover:bg-sunken/60 focus:outline-none focus-visible:bg-sunken disabled:opacity-70 sm:h-14 sm:rounded-none sm:border-0 sm:text-sm sm:font-semibold"
           >
-            {WORK_TYPES.map((type) => (
+            {WORK_TYPE_MENU.map((type) => (
               <option key={type} value={type}>
                 {lockedTypes.includes(type) ? WORK_TYPE_COPY.lockedOption(WORK_TYPE_COPY.labels[type]) : WORK_TYPE_COPY.labels[type]}
               </option>

@@ -51,6 +51,11 @@ export const DOCUMENT_TYPE_BY_WORK_TYPE: Record<WorkType, DocumentType> = {
   "term-paper": "essay",
   "literature-review": "literature_review",
   "journal-article": "journal_article",
+  "conference-paper": "conference_paper",
+  "technical-report": "technical_report",
+  "case-study": "case_study",
+  "capstone-project": "capstone",
+  "institution-document": "other",
   "it-report": "siwes_report",
   presentation: "presentation",
 };
@@ -237,6 +242,15 @@ const PHD_DISCUSSION = chapter(
 const FIVE_CHAPTERS = [chapterOne("undergraduate"), chapterTwo("undergraduate"), chapterThree("undergraduate", "user_upload"), chapterFour("undergraduate"), closingChapter("undergraduate")];
 const MASTERS_CHAPTERS = [chapterOne("masters"), chapterTwo("masters"), chapterThree("masters", "user_upload"), chapterFour("masters"), closingChapter("masters")];
 const PHD_CHAPTERS = [chapterOne("phd"), chapterTwo("phd"), chapterThree("phd", "user_upload"), chapterFour("phd"), PHD_DISCUSSION, closingChapter("phd")];
+/**
+ * A capstone is written from the student's materials: Chapters Three and Four accept the student's own
+ * chapter but are written from their uploaded materials or description when none is given.
+ */
+const fromMaterials = (c: Chapter): Chapter =>
+  c.upload_request
+    ? { ...c, content_source: "user_upload_or_ai", upload_request: { ...c.upload_request, prompt: c.upload_request.prompt.replace(".", ", or continue to have it written from your materials."), blocking: false, allow_skip: true } }
+    : c;
+const CAPSTONE_CHAPTERS = FIVE_CHAPTERS.map(fromMaterials);
 /** A proposal describes a planned study, so it writes its own Chapter Three. */
 const PROPOSAL_CHAPTERS = [
   chapterOne("undergraduate", [1500, 2500]),
@@ -371,7 +385,7 @@ const ROOTS: Record<DocumentType, RootSpec> = {
   project: { front: LONG_FRONT, body: FIVE_CHAPTERS, back: [REFERENCES, APPENDICES], level: "undergraduate" },
   dissertation: { front: LONG_FRONT, body: MASTERS_CHAPTERS, back: [REFERENCES, APPENDICES], level: "masters" },
   thesis: { front: LONG_FRONT, body: PHD_CHAPTERS, back: [REFERENCES, APPENDICES], level: "phd" },
-  capstone: { front: LONG_FRONT, body: FIVE_CHAPTERS, back: [REFERENCES, APPENDICES], level: "undergraduate" },
+  capstone: { front: LONG_FRONT, body: CAPSTONE_CHAPTERS, back: [REFERENCES, APPENDICES], level: "undergraduate" },
   research_proposal: { front: LONG_FRONT, body: PROPOSAL_CHAPTERS, back: [REFERENCES, { ...APPENDICES, requirement: "optional" }] },
   literature_review: {
     front: LONG_FRONT,
@@ -425,12 +439,22 @@ const ROOTS: Record<DocumentType, RootSpec> = {
   },
   technical_report: {
     front: LONG_FRONT,
-    body: simpleBody([["introduction", "Introduction"], ["method", "Method"], ["findings", "Findings"], ["recommendations", "Recommendations"]]),
+    body: simpleBody([
+      ["introduction", "Introduction", [500, 900]],
+      ["method", "Method", [800, 1500]],
+      ["findings", "Findings", [1200, 2200]],
+      ["recommendations", "Conclusion and Recommendations", [400, 800]],
+    ]),
     back: [REFERENCES, APPENDICES],
   },
   case_study: {
     front: LONG_FRONT,
-    body: simpleBody([["introduction", "Introduction"], ["case", "The Case"], ["analysis", "Analysis"], ["conclusion", "Conclusion"]]),
+    body: simpleBody([
+      ["introduction", "Introduction", [400, 800]],
+      ["case", "The Case", [800, 1500]],
+      ["analysis", "Analysis", [1200, 2200]],
+      ["conclusion", "Lessons, Conclusion and Recommendations", [400, 800]],
+    ]),
     back: [REFERENCES],
   },
   siwes_report: { front: LONG_FRONT.filter((f) => f.type !== "list_of_tables" && f.type !== "list_of_figures"), body: SIWES_CHAPTERS, back: [REFERENCES] },

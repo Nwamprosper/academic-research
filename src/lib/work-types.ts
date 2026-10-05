@@ -1,7 +1,8 @@
 /**
  * What the user is working on (`Project.projectType`, mirrored in the brief's `project_type`). Client-safe.
  * Research types follow the search → pick papers → next step flow; "it-report" and "presentation" open a
- * guided page instead of search results.
+ * guided page instead of search results; materials-first types open a materials page (the user's own files or
+ * a description, then optional papers, then the full document).
  */
 
 export const WORK_TYPES = [
@@ -15,6 +16,11 @@ export const WORK_TYPES = [
   "term-paper",
   "literature-review",
   "journal-article",
+  "conference-paper",
+  "technical-report",
+  "case-study",
+  "capstone-project",
+  "institution-document",
   "it-report",
   "presentation",
 ] as const;
@@ -23,10 +29,45 @@ export type WorkType = (typeof WORK_TYPES)[number];
 
 export const DEFAULT_WORK_TYPE: WorkType = "general";
 
+/** The "What are you working on?" list, in display order. `nd-project` stays valid for stored projects but is not offered. */
+export const WORK_TYPE_MENU: readonly WorkType[] = [
+  "general",
+  "undergraduate-project",
+  "masters-dissertation",
+  "phd-thesis",
+  "literature-review",
+  "seminar-paper",
+  "term-paper",
+  "research-proposal",
+  "journal-article",
+  "conference-paper",
+  "technical-report",
+  "case-study",
+  "it-report",
+  "capstone-project",
+  "presentation",
+  "institution-document",
+];
+
 /** Work types with a guided page instead of search results. */
 export const GUIDED_WORK_TYPES: ReadonlySet<WorkType> = new Set<WorkType>(["it-report", "presentation"]);
 
-export const RESEARCH_WORK_TYPES: WorkType[] = WORK_TYPES.filter((t) => !GUIDED_WORK_TYPES.has(t));
+export type MaterialsFirstType = "technical-report" | "case-study" | "capstone-project" | "institution-document";
+
+/** Work types written from the user's own materials: no search first, papers are optional. */
+export const MATERIALS_FIRST_WORK_TYPES: ReadonlySet<WorkType> = new Set<MaterialsFirstType>([
+  "technical-report",
+  "case-study",
+  "capstone-project",
+  "institution-document",
+]);
+
+export function isMaterialsFirst(value: string | null | undefined): value is MaterialsFirstType {
+  return MATERIALS_FIRST_WORK_TYPES.has(value as WorkType);
+}
+
+/** Types a research project can switch between on the project page. */
+export const RESEARCH_WORK_TYPES: WorkType[] = WORK_TYPE_MENU.filter((t) => !GUIDED_WORK_TYPES.has(t) && !MATERIALS_FIRST_WORK_TYPES.has(t));
 
 export function isWorkType(value: unknown): value is WorkType {
   return typeof value === "string" && (WORK_TYPES as readonly string[]).includes(value);
@@ -62,6 +103,11 @@ export function normaliseWorkType(value: string | null | undefined): WorkType {
   if (LEGACY[v]) return LEGACY[v];
   if (/^(it(-|$)|siwes|industrial-training|internship)/.test(v)) return "it-report";
   if (/(powerpoint|presentation|slides?)/.test(v)) return "presentation";
+  if (/capstone/.test(v)) return "capstone-project";
+  if (/case-stud/.test(v)) return "case-study";
+  if (/technical-report|project-report/.test(v)) return "technical-report";
+  if (/conference/.test(v)) return "conference-paper";
+  if (/institution/.test(v)) return "institution-document";
   if (/(phd|doctora)/.test(v)) return "phd-thesis";
   if (/(master|msc|mba|ma-|dissertation)/.test(v)) return "masters-dissertation";
   if (/(^nd|ordinary-national-diploma)/.test(v)) return "nd-project";
@@ -77,20 +123,23 @@ export function normaliseWorkType(value: string | null | undefined): WorkType {
 
 /**
  * The project's work type after a change is requested (from Project details or the work-type select).
- * A guided project (IT report, presentation) keeps its type, and a research project cannot become guided:
- * those flows have their own pages and are started from home.
+ * Guided projects (IT report, presentation) and materials-first projects keep their type, and a research
+ * project cannot become one of them: those flows have their own pages and are started from home.
  */
 export function resolveProjectType(current: string | null | undefined, requested: string | null | undefined): WorkType {
   const now = normaliseWorkType(current);
   if (!requested?.trim()) return now;
   const next = normaliseWorkType(requested);
-  if (GUIDED_WORK_TYPES.has(now) || GUIDED_WORK_TYPES.has(next)) return now;
+  const fixed = (t: WorkType) => GUIDED_WORK_TYPES.has(t) || MATERIALS_FIRST_WORK_TYPES.has(t);
+  if (fixed(now) || fixed(next)) return now;
   return next;
 }
 
-export type HomeRoute = "search" | "guided";
+export type HomeRoute = "search" | "guided" | "materials";
 
-/** Where the home form goes for a work type: search results, or a new guided project. */
+/** Where the home form goes for a work type: search results, a new guided project or a new materials project. */
 export function homeRouteFor(workType: WorkType): HomeRoute {
-  return GUIDED_WORK_TYPES.has(workType) ? "guided" : "search";
+  if (GUIDED_WORK_TYPES.has(workType)) return "guided";
+  if (MATERIALS_FIRST_WORK_TYPES.has(workType)) return "materials";
+  return "search";
 }

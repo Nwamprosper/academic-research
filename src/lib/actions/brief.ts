@@ -10,8 +10,11 @@ import { BRIEF_TASK, extractBrief } from "@/lib/brief/extract";
 import {
   briefConflicts,
   MAX_BRIEF_TEXT,
+  maxLengthOf,
   mergeBriefs,
   MIN_BRIEF_TEXT,
+  normaliseBrief,
+  ownWorkOf,
   storedBrief,
   validateBrief,
   type Brief,
@@ -160,7 +163,8 @@ export async function saveBriefAction(projectId: string, input: unknown): Promis
   const project = await ownedProject(projectId, user.id);
   if (!project) return { ok: false, message: BRIEF_COPY.notFound };
 
-  const checked = validateBrief(input);
+  const fields = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  const checked = validateBrief({ ...fields, own_work: ownWorkOf(project.briefJson) });
   if (!checked.ok) return { ok: false, message: BRIEF_COPY.saveFailed, errors: checked.errors };
 
   const projectType = resolveProjectType(project.projectType, checked.brief.project_type);
@@ -175,4 +179,19 @@ export async function saveBriefAction(projectId: string, input: unknown): Promis
     },
   });
   return { ok: true, brief, warnings: checked.warnings };
+}
+
+export type SaveOwnWorkResult = { ok: true; text: string } | { ok: false; message: string };
+
+/** Saves "Describe your work" on its own; the other details and their confirmation stay as they are. */
+export async function saveOwnWorkAction(projectId: string, text: unknown): Promise<SaveOwnWorkResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: BRIEF_COPY.notFound };
+  const project = await ownedProject(projectId, user.id);
+  if (!project) return { ok: false, message: BRIEF_COPY.notFound };
+  if (typeof text !== "string" || text.length > maxLengthOf("own_work")) return { ok: false, message: BRIEF_COPY.warnings.tooLong };
+
+  const saved = normaliseBrief({ ...normaliseBrief(project.briefJson), own_work: text });
+  await db.project.updateMany({ where: { id: project.id, userId: user.id }, data: { briefJson: saved } });
+  return { ok: true, text: saved.own_work };
 }

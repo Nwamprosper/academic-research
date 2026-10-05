@@ -8,14 +8,17 @@ import { guidedProjectFields } from "@/lib/projects/guided";
 import {
   DEFAULT_WORK_TYPE,
   homeRouteFor,
+  isMaterialsFirst,
+  MATERIALS_FIRST_WORK_TYPES,
   normaliseWorkType,
   RESEARCH_WORK_TYPES,
   resolveProjectType,
+  WORK_TYPE_MENU,
   WORK_TYPES,
 } from "@/lib/work-types";
 
 describe("work types", () => {
-  it("offers the twelve options in order, with General research as the default", () => {
+  it("keeps every stored type, with General research as the default", () => {
     expect(WORK_TYPES).toEqual([
       "general",
       "undergraduate-project",
@@ -27,16 +30,43 @@ describe("work types", () => {
       "term-paper",
       "literature-review",
       "journal-article",
+      "conference-paper",
+      "technical-report",
+      "case-study",
+      "capstone-project",
+      "institution-document",
       "it-report",
       "presentation",
     ]);
     expect(DEFAULT_WORK_TYPE).toBe("general");
     expect(WORK_TYPE_COPY.label).toBe("What are you working on?");
     expect(WORK_TYPE_COPY.labels.general).toBe("General research");
-    expect(WORK_TYPE_COPY.labels["it-report"]).toBe("IT / SIWES report");
-    expect(WORK_TYPE_COPY.labels.presentation).toBe("PowerPoint presentation");
-    expect(RESEARCH_WORK_TYPES).not.toContain("it-report");
-    expect(RESEARCH_WORK_TYPES).not.toContain("presentation");
+    expect(WORK_TYPE_COPY.labels["it-report"]).toBe("SIWES / Industrial training report");
+    expect(WORK_TYPE_COPY.labels.presentation).toBe("Academic presentation");
+    expect(WORK_TYPE_COPY.labels["term-paper"]).toBe("Academic essay");
+    expect(WORK_TYPE_COPY.labels["institution-document"]).toBe("Other institution-specific document");
+  });
+
+  it("lists the menu in the owner's order, without ND project", () => {
+    expect(WORK_TYPE_MENU).toEqual([
+      "general",
+      "undergraduate-project",
+      "masters-dissertation",
+      "phd-thesis",
+      "literature-review",
+      "seminar-paper",
+      "term-paper",
+      "research-proposal",
+      "journal-article",
+      "conference-paper",
+      "technical-report",
+      "case-study",
+      "it-report",
+      "capstone-project",
+      "presentation",
+      "institution-document",
+    ]);
+    for (const type of ["it-report", "presentation", ...MATERIALS_FIRST_WORK_TYPES]) expect(RESEARCH_WORK_TYPES).not.toContain(type);
   });
 
   it("maps values stored before the list existed", () => {
@@ -49,6 +79,10 @@ describe("work types", () => {
     expect(normaliseWorkType("SIWES report")).toBe("it-report");
     expect(normaliseWorkType("item list")).toBe("general");
     expect(normaliseWorkType("PhD")).toBe("phd-thesis");
+    expect(normaliseWorkType("Capstone")).toBe("capstone-project");
+    expect(normaliseWorkType("case study report")).toBe("case-study");
+    expect(normaliseWorkType("Technical report")).toBe("technical-report");
+    expect(normaliseWorkType("conference paper")).toBe("conference-paper");
   });
 
   it("keeps guided projects guided and research projects in the research flow", () => {
@@ -57,12 +91,19 @@ describe("work types", () => {
     expect(resolveProjectType("general", "it-report")).toBe("general");
     expect(resolveProjectType("it-report", "masters-dissertation")).toBe("it-report");
     expect(resolveProjectType("presentation", "general")).toBe("presentation");
+    expect(resolveProjectType("case-study", "phd-thesis")).toBe("case-study");
+    expect(resolveProjectType("general", "technical-report")).toBe("general");
   });
 
-  it("routes home: research types search, IT reports and presentations open a new guided project", () => {
+  it("routes home: research types search, guided types and materials-first types open a new project", () => {
     for (const type of RESEARCH_WORK_TYPES) expect(homeRouteFor(type)).toBe("search");
     expect(homeRouteFor("it-report")).toBe("guided");
     expect(homeRouteFor("presentation")).toBe("guided");
+    for (const type of MATERIALS_FIRST_WORK_TYPES) {
+      expect(homeRouteFor(type)).toBe("materials");
+      expect(isMaterialsFirst(type)).toBe(true);
+    }
+    expect(isMaterialsFirst("journal-article")).toBe(false);
   });
 
   it("changes the home input for the guided types", () => {
@@ -73,6 +114,7 @@ describe("work types", () => {
       required: false,
     });
     expect(homeInputFor("presentation")).toMatchObject({ placeholder: "Title of your presentation (optional)", submit: "Start", required: false });
+    expect(homeInputFor("case-study")).toMatchObject({ placeholder: "Title of your document (optional)", submit: "Start", required: false });
   });
 
   it("creates a new guided project with a unique topic key and pre-filled details", () => {
@@ -87,6 +129,11 @@ describe("work types", () => {
     expect(deck.title).toBe("Malaria in pregnancy");
     expect(deck.briefJson).toMatchObject({ project_type: "presentation", title_or_topic: "Malaria in pregnancy" });
     expect(guidedProjectFields("presentation", "").title).toBe("Presentation");
+    const report = guidedProjectFields("technical-report", "Solar pump for a school farm");
+    expect(report.title).toBe("Solar pump for a school farm");
+    expect(report.projectType).toBe("technical-report");
+    expect(report.briefJson).toMatchObject({ project_type: "technical-report", title_or_topic: "Solar pump for a school farm" });
+    expect(guidedProjectFields("capstone-project", "").title).toBe("Capstone project");
   });
 });
 
