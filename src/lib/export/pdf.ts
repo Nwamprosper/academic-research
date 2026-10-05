@@ -1,5 +1,6 @@
 import "server-only";
 import { existsSync } from "node:fs";
+import { PDFDocument } from "pdf-lib";
 import { resolveLayout } from "@/lib/templates/layout";
 import { printSettings, type PrintSettings } from "./html";
 import { paginate } from "./paginate";
@@ -68,7 +69,8 @@ export const BROWSER_IDLE_MS = 2 * 60 * 1000;
 type Browser = import("puppeteer-core").Browser;
 
 /** Milliseconds per stage of one render (logged by the export service). */
-export type RenderTimings = { launchMs: number; pageMs: number; setContentMs: number; pdfMs: number; numberMs: number; parts: number; reused: boolean };
+/** `frontPages`: preliminary pages printed before the body (numbered apart from it). */
+export type RenderTimings = { launchMs: number; pageMs: number; setContentMs: number; pdfMs: number; numberMs: number; parts: number; reused: boolean; frontPages: number };
 
 /**
  * One headless browser per server process, launched on first use and reused by later exports (launching
@@ -181,7 +183,8 @@ export async function renderPdf(
         await page.evaluate(() => document.body.setAttribute("data-part", "body"));
       }
       const body = await page.pdf(options);
-      if (timings) Object.assign(timings, { pdfMs: lap(), parts: split ? 2 : 1 });
+      const frontPages = front ? (await PDFDocument.load(front)).getPageCount() : 0;
+      if (timings) Object.assign(timings, { pdfMs: lap(), parts: split ? 2 : 1, frontPages });
       const pdf = await paginate(front, body, { ...settings.paginate, titlePage: settings.paginate.titlePage && hasFront }, settings.restart);
       if (timings) timings.numberMs = lap();
       return pdf;

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { OUTPUT_COPY } from "@/lib/copy";
-import { FileTextIcon } from "./icons";
+import { CORRECTIONS_COPY } from "@/lib/copy/corrections";
+import { FileTextIcon, PencilIcon } from "./icons";
 import { cx } from "./ui";
 
 export type OutputItem = {
@@ -27,8 +28,23 @@ export function OutputList({ projectId, outputs }: { projectId: string; outputs:
   if (outputs.length === 0) {
     return <p className="px-3 py-4 text-center text-xs leading-relaxed text-muted">{OUTPUT_COPY.listEmpty}</p>;
   }
+  const finished = outputs.some((o) => o.status === "complete" || o.status === "flagged");
   return (
     <ul className="space-y-1">
+      {finished && (
+        <li>
+          <Link
+            href={`/projects/${projectId}/corrections`}
+            className="group flex items-center gap-2.5 rounded-xl border border-dashed border-line-strong px-3 py-2.5 transition-colors hover:border-accent"
+          >
+            <PencilIcon className="size-4 shrink-0 text-faint group-hover:text-accent" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[0.8125rem] font-semibold leading-snug text-ink group-hover:text-accent">{CORRECTIONS_COPY.documentsEntry}</span>
+              <span className="block truncate text-[0.6875rem] text-faint">{CORRECTIONS_COPY.documentsEntryHint}</span>
+            </span>
+          </Link>
+        </li>
+      )}
       {outputs.map((output) => (
         <li key={output.id}>
           <Link

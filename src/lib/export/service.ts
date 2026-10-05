@@ -6,7 +6,10 @@ import type { ReasonCode } from "@/lib/billing/types";
 import { EXPORT_COPY } from "@/lib/copy/export";
 import { db } from "@/lib/db";
 import { fullDocumentPrint, frozenLayout } from "@/lib/full-document/print";
+import { outlineUnits } from "@/lib/corrections/outline";
+import { buildPageMap } from "@/lib/corrections/page-map";
 import { FULL_DOCUMENT_TASK, HIDDEN_TASKS, outputKindOf, type StoredReference } from "@/lib/generation/types";
+import { extractPdfPages } from "@/lib/rag/extract";
 import type { LayoutKind } from "@/lib/templates/layout";
 import { blobConfigured, writeBlob } from "@/lib/uploads/blob";
 import { addStorage } from "@/lib/uploads/storage";
@@ -128,18 +131,23 @@ export async function createExport(
   };
 
   let file: Uint8Array;
+  let frontPages = 0;
   try {
     if (format === "docx") {
       file = await buildDocx(printInput);
       console.info(JSON.stringify({ event: "export.timing", format, loadMs, totalMs: Math.round(performance.now() - started) }));
     } else {
-      file = await printPdf(printInput, assets!, plan.exportWatermark, loadMs, started);
+      const printed = await printPdf(printInput, assets!, plan.exportWatermark, loadMs, started);
+      file = printed.pdf;
+      frontPages = printed.frontPages;
     }
   } catch (error) {
     const unavailable = error instanceof BrowserUnavailableError;
     console.error(JSON.stringify({ event: "export.render_failed", format, unavailable, error: error instanceof Error ? error.name : "UnknownError" }));
     throw new ExportError(unavailable ? E.unavailable : E.failed, unavailable ? 503 : 500);
   }
+
+  if (format === "pdf") await savePageMap({ id: output.id, content: output.content, references: output.references }, file, frontPages);
 
   const expiresAt = new Date(now.getTime() + EXPORT_TTL_MS);
   const base = { userId, projectId: input.projectId, generationId: output.id, format, citationStyle: style, bytes: file.byteLength, expiresAt };
@@ -173,7 +181,28 @@ export async function createExport(
   return result;
 }
 
-async function printPdf(input: PrintInput, assets: Awaited<ReturnType<typeof printAssets>>, watermark: boolean, loadMs: number, started: number): Promise<Uint8Array> {
+/**
+ * Records which sections fall on which printed body page, so corrections can be located by page number.
+ * Never fails the export.
+ */
+async function savePageMap(output: { id: string; content: string; references: unknown }, file: Uint8Array, frontPages: number): Promise<void> {
+  try {
+    const { pages } = await extractPdfPages(new Uint8Array(file));
+    const ownChapters = (output.references as { ownChapters?: string[] } | null)?.ownChapters;
+    const map = buildPageMap(pages.map((p) => p.text), frontPages, outlineUnits(output.content, { ownChapters }), output.content);
+    await db.generation.update({ where: { id: output.id }, data: { pageMap: map as object } });
+  } catch (error) {
+    console.error(JSON.stringify({ event: "export.page_map_failed", error: error instanceof Error ? error.name : "UnknownError" }));
+  }
+}
+
+async function printPdf(
+  input: PrintInput,
+  assets: Awaited<ReturnType<typeof printAssets>>,
+  watermark: boolean,
+  loadMs: number,
+  started: number,
+): Promise<{ pdf: Uint8Array; frontPages: number }> {
   const htmlStarted = performance.now();
   const doc = buildPrintDocument(input, { assetCss: assets.fontCss, sansCss: assets.sansCss, mathCss: assets.mathCss });
   const html = doc.html;
@@ -192,5 +221,5 @@ async function printPdf(input: PrintInput, assets: Awaited<ReturnType<typeof pri
       totalMs: Math.round(performance.now() - started),
     }),
   );
-  return pdf;
+  return { pdf, frontPages: timings.frontPages ?? 0 };
 }

@@ -29,6 +29,7 @@ import { buildContext } from "@/lib/rag/context";
 import { toPaperMeta } from "@/lib/rag/paper";
 import { retrieveChunks } from "@/lib/rag/retrieve";
 import { fileSourceKey, type ContextChunk, type DocumentSource, type FileMeta } from "@/lib/rag/types";
+import { CORRECTION_SECTION_PREFIX } from "@/lib/corrections/types";
 import { keepsVersions, snapshotOutput } from "@/lib/versions/history";
 import { findChapter, normaliseRewrittenChapter, replaceChapter, validationOptionsFor, type ChapterPart } from "./report";
 
@@ -374,7 +375,7 @@ async function citedChunks(text: string, paperIds: string[], fileIds: string[]):
 /** Earlier versions of each chapter of an output, newest first. */
 export async function chapterVersions(userId: string, outputId: string): Promise<ChapterVersion[]> {
   const rows = await db.generation.findMany({
-    where: { userId, parentGenerationId: outputId, task: EDIT_TASK, status: "complete" },
+    where: { userId, parentGenerationId: outputId, task: EDIT_TASK, status: "complete", NOT: { section: { startsWith: CORRECTION_SECTION_PREFIX } } },
     orderBy: { createdAt: "desc" },
     select: { id: true, section: true, createdAt: true, instructions: true, references: true },
   });
@@ -384,12 +385,12 @@ export async function chapterVersions(userId: string, outputId: string): Promise
   });
 }
 
-function usageCost(u: UsageRecord): number {
+export function usageCost(u: UsageRecord): number {
   const tier = TASK_ROUTES[u.task as keyof typeof TASK_ROUTES]?.tier;
   return tier ? estimateCostUsd(tier, u) : 0;
 }
 
-function usageRow(u: UsageRecord, userId: string, generationId: string) {
+export function usageRow(u: UsageRecord, userId: string, generationId: string) {
   return {
     userId,
     generationId,

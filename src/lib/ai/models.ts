@@ -41,6 +41,7 @@ export const TASK_KINDS = [
   "query-rewrite",
   "topic-label",
   "image-read",
+  "correction-read",
   "embed",
 ] as const;
 
@@ -134,6 +135,8 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   "topic-label": sonnet(60, 2_000, 0, "low"),
   /** Uploaded images: transcription and factual description (vision input). */
   "image-read": sonnet(6_000, 0, 0),
+  /** Photos of marked pages: the printed text and the handwritten notes, kept apart (vision input). */
+  "correction-read": sonnet(3_000, 0, 0),
   embed: { provider: "openai", tier: "openai-embedding", maxTokens: 0, temperature: 0, contextTokens: 0 },
 };
 

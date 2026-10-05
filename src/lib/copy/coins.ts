@@ -49,6 +49,7 @@ export const COINS_COPY = {
     "it-report-preview": "IT report (Chapter One)",
     presentation: "Presentation",
     rewrite: "Section rewrite",
+    correction: "Correction",
     qa: "Question answered",
     "summary-basic": "Basic summary",
     "summary-detailed": "Detailed summary",

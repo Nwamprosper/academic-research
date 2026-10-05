@@ -3,11 +3,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DownloadMenu } from "@/components/export-button";
 import { FullDocumentProgress, type ProgressView } from "@/components/full-document-progress";
-import { ArrowLeftIcon, BookmarkIcon, ClockIcon, FileTextIcon } from "@/components/icons";
+import { ArrowLeftIcon, BookmarkIcon, ClockIcon, FileTextIcon, PencilIcon } from "@/components/icons";
 import { OutputDocument, ReferenceList } from "@/components/output-document";
 import { RecentExports } from "@/components/recent-exports";
 import { ReportChapters } from "@/components/report-chapters";
-import { Badge } from "@/components/ui";
+import { Badge, buttonClass } from "@/components/ui";
+import { CORRECTIONS_COPY } from "@/lib/copy/corrections";
+import { outlineUnits } from "@/lib/corrections/outline";
+import { correctionsHref } from "@/lib/corrections/types";
 import { getPlanConfig } from "@/lib/billing/config";
 import { previewActions } from "@/lib/billing/gate";
 import { exportFormatState, versionHistoryState } from "@/lib/billing/locks";
@@ -15,7 +18,7 @@ import { CitationExportButton } from "@/components/citation-export-button";
 import { VersionHistory, type VersionRow } from "@/components/version-history";
 import { VERSIONS_COPY } from "@/lib/copy/versions";
 import { relativeDay } from "@/lib/format";
-import { getVersion, listVersions, VERSION_LIMIT } from "@/lib/versions/history";
+import { getVersion, listVersions, VERSION_LIMIT, versionReason } from "@/lib/versions/history";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { EXPORT_COPY } from "@/lib/copy/export";
@@ -107,7 +110,10 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
     : [[], null, [], { layout: null }];
   const front = frontContentOf(doc.segments);
   const historyLocked = versionHistoryState(plan) !== "open" || user.planStatus === "lapsed";
-  const showHistory = Boolean(output?.content && chaptered && view.status !== "preview");
+  const correctable = Boolean(
+    output?.content && view.status === "complete" && outlineUnits(output.content, { ownChapters: storedRefs?.ownChapters }).some((u) => !u.locked),
+  );
+  const showHistory = Boolean(output?.content && (chaptered || correctable) && view.status !== "preview");
   const [kept, viewing] =
     output && showHistory && !historyLocked
       ? await Promise.all([listVersions(user.id, output.id), viewingId ? getVersion(user.id, output.id, viewingId) : null])
@@ -151,6 +157,12 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
               lockedMessage={lapsedMessage}
               docxUpgradeMessage={UPGRADE_COPY.friction.docx}
             />
+            {correctable && (
+              <Link href={correctionsHref(projectId, output.id)} className={buttonClass("secondary", "md", "gap-2")}>
+                <PencilIcon className="size-4" />
+                {CORRECTIONS_COPY.button}
+              </Link>
+            )}
             {lapsedMessage && <p className="max-w-56 text-right text-xs leading-relaxed text-muted">{lapsedMessage}</p>}
           </div>
         )}
@@ -218,7 +230,7 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-8">
                 <ClockIcon className="size-4 text-muted" />
                 <h2 id="version-view-title" className="text-xs font-semibold uppercase tracking-wide text-muted">
-                  {VERSIONS_COPY.reasons[viewing.reason === "restore" ? "restore" : "rewrite"]} · {stamp(viewing.createdAt)}
+                  {VERSIONS_COPY.reasons[versionReason(viewing.reason)]} · {stamp(viewing.createdAt)}
                 </h2>
               </div>
               <article className="px-5 py-6 sm:px-8">

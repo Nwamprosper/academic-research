@@ -9,7 +9,11 @@ import { FULL_DOCUMENT_TASK, HIDDEN_TASKS } from "@/lib/generation/types";
 /** Versions kept per output (Pro); older ones are deleted as new ones arrive. */
 export { VERSION_LIMIT };
 
-export type VersionReason = "rewrite" | "restore";
+export type VersionReason = "rewrite" | "restore" | "correction";
+
+export function versionReason(value: string): VersionReason {
+  return value === "restore" || value === "correction" ? value : "rewrite";
+}
 
 export type VersionSnapshot = {
   userId: string;
@@ -62,7 +66,7 @@ export async function listVersions(userId: string, generationId: string): Promis
     take: VERSION_LIMIT,
     select: { id: true, reason: true, section: true, createdAt: true, content: true },
   });
-  return rows.map((r) => ({ id: r.id, reason: r.reason === "restore" ? "restore" : "rewrite", section: r.section, createdAt: r.createdAt, words: words(r.content) }));
+  return rows.map((r) => ({ id: r.id, reason: versionReason(r.reason), section: r.section, createdAt: r.createdAt, words: words(r.content) }));
 }
 
 /** One kept version of the user's output, or null. */

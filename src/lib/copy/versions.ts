@@ -3,7 +3,7 @@ export const VERSIONS_COPY = {
   heading: "Versions",
   intro: (limit: number) => `Each time a chapter is rewritten, the text before the change is kept here. The last ${limit} versions are kept.`,
   empty: "No earlier versions yet. Rewrite a chapter and the text before the change will be kept here.",
-  reasons: { rewrite: "Before a rewrite", restore: "Before a restore" },
+  reasons: { rewrite: "Before a rewrite", restore: "Before a restore", correction: "Before corrections" },
   chapter: (label: string) => `of ${label}`,
   words: (n: number) => `${n.toLocaleString("en-GB")} words`,
   view: "View",

@@ -177,6 +177,8 @@ function request(task: GenerationTask, input: PromptInput): string {
       return input.question ?? "";
     case "image-read":
       return "Transcribe and describe the attached image.";
+    case "correction-read":
+      return "Read the attached marked page.";
     case "format-guide":
       return "Return the JSON diff for the formatting and structure this document requires.";
     case "presentation": {

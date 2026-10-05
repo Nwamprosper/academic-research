@@ -188,6 +188,7 @@ export const ACTION_IDS = [
   "it-report-preview",
   "presentation",
   "rewrite",
+  "correction",
   "qa",
   "summary-basic",
   "summary-detailed",
@@ -220,6 +221,8 @@ export const ACTION_COST_DEFAULTS: Record<ActionId, number> = {
   "it-report-preview": 11,
   presentation: 25,
   rewrite: 5,
+  // One corrected section (photo reading included); charged only when the section is rewritten.
+  correction: 3,
   qa: 5,
   "summary-basic": 3,
   "summary-detailed": 5,

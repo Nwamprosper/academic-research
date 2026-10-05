@@ -51,6 +51,7 @@ describe("defaults", () => {
     for (const action of ACTION_IDS) expect(typeof ACTION_COST_DEFAULTS[action]).toBe("number");
     expect(ACTION_COST_DEFAULTS["lit-review"]).toBe(60);
     expect(ACTION_COST_DEFAULTS["lit-review-short"]).toBe(35);
+    expect(ACTION_COST_DEFAULTS.correction).toBe(3);
     expect(PLAN_DEFAULTS.student).toMatchObject({ priceKobo: 750_000, dailyCap: 80, monthlyPool: 500, topicLimit: 5 });
     expect(PLAN_DEFAULTS.pro).toMatchObject({ priceKobo: 2_250_000, dailyCap: 250, monthlyPool: 2000, topicLimit: null, versionHistory: true });
     expect(PLAN_DEFAULTS.free).toMatchObject({

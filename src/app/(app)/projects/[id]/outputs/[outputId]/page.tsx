@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeftIcon, CheckIcon, ClockIcon, DownloadIcon, FileTextIcon, AlertIcon, BookmarkIcon } from "@/components/icons";
+import { ArrowLeftIcon, CheckIcon, ClockIcon, DownloadIcon, FileTextIcon, AlertIcon, BookmarkIcon, PencilIcon } from "@/components/icons";
 import { OutputDocument, ReferenceList } from "@/components/output-document";
 import { CitationExportButton } from "@/components/citation-export-button";
 import { DownloadMenu } from "@/components/export-button";
@@ -11,7 +11,10 @@ import { Badge, cx } from "@/components/ui";
 import { RecentExports } from "@/components/recent-exports";
 import { ReportChapters } from "@/components/report-chapters";
 import { CitationStyleToggle } from "@/components/citation-style-toggle";
+import { CORRECTIONS_COPY } from "@/lib/copy/corrections";
 import { EXPORT_COPY } from "@/lib/copy/export";
+import { outlineUnits } from "@/lib/corrections/outline";
+import { CORRECTABLE_TASKS, correctionsHref } from "@/lib/corrections/types";
 import { listExports, loadReferencePapers } from "@/lib/export/queries";
 import { citationStyleOf, styleReferences } from "@/lib/export/references";
 import { getPlanConfig } from "@/lib/billing/config";
@@ -24,7 +27,7 @@ import { DOCUMENT_ACTIONS, type ActionId } from "@/lib/billing/defaults";
 import { exportFormatState, freeDocumentPromptDue, versionHistoryState } from "@/lib/billing/locks";
 import { VersionHistory, type VersionRow } from "@/components/version-history";
 import { VERSIONS_COPY } from "@/lib/copy/versions";
-import { getVersion, listVersions, VERSION_LIMIT } from "@/lib/versions/history";
+import { getVersion, listVersions, VERSION_LIMIT, versionReason } from "@/lib/versions/history";
 import { isPaidPlan } from "@/lib/billing/logic";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
@@ -118,6 +121,9 @@ export default async function OutputPage({ params, searchParams }: Params) {
   const finished = (output.status === "complete" || output.status === "flagged") && output.content;
   const chaptered = CHAPTER_KINDS.has(kind);
   const itPreview = output.coinAction === "it-report-preview";
+  const correctable =
+    Boolean(finished) && !itPreview && (CORRECTABLE_TASKS as readonly string[]).includes(output.task) && outlineUnits(output.content ?? "").length > 0;
+  const showHistory = (chaptered || correctable) && !itPreview;
   // A chaptered report lists only the sources it actually cites.
   const sourceRefs = chaptered ? refs.filter((r) => r.cited) : refs;
   const [versions, prices] =
@@ -126,7 +132,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
       : [[], null];
   const historyLocked = versionHistoryState(plan) !== "open" || user.planStatus === "lapsed";
   const [kept, viewing] =
-    chaptered && finished && !historyLocked && !itPreview
+    showHistory && finished && !historyLocked
       ? await Promise.all([listVersions(user.id, output.id), viewingId ? getVersion(user.id, output.id, viewingId) : null])
       : [[], null];
   const versionRows: VersionRow[] = kept.map((v) => ({
@@ -220,6 +226,12 @@ export default async function OutputPage({ params, searchParams }: Params) {
                 buttonClassName={cx(BIG_BUTTON, "w-full bg-accent text-white hover:bg-accent-hover disabled:opacity-70")}
               />
             </div>
+            {correctable && (
+              <Link href={correctionsHref(projectId, output.id)} className={cx(BIG_BUTTON, "mt-3 w-full border border-line-strong text-ink hover:bg-sunken")}>
+                <PencilIcon className="size-5" />
+                {CORRECTIONS_COPY.button}
+              </Link>
+            )}
             {chaptered && prices && !itPreview && (
               <a href="#document-text" className="mt-3 inline-flex text-sm font-semibold text-accent hover:underline">
                 {OUTPUT_COPY.rewriteChapter}
@@ -316,7 +328,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
               <p className="border-t border-line px-5 py-3 text-xs text-faint sm:px-8">{OUTPUT_COPY.disclosure}</p>
             </section>
 
-            {chaptered && !itPreview && (
+            {showHistory && (
               <VersionHistory
                 projectId={projectId}
                 outputId={output.id}
@@ -332,7 +344,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
                 <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-8">
                   <ClockIcon className="size-4 text-muted" />
                   <h2 id="version-view-title" className="text-xs font-semibold uppercase tracking-wide text-muted">
-                    {VERSIONS_COPY.reasons[viewing.reason === "restore" ? "restore" : "rewrite"]} ·{" "}
+                    {VERSIONS_COPY.reasons[versionReason(viewing.reason)]} ·{" "}
                     {`${relativeDay(viewing.createdAt)}, ${viewing.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`}
                   </h2>
                 </div>

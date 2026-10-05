@@ -12,7 +12,7 @@ import { Loader } from "./loader";
 import { buttonClass, cx } from "./ui";
 import { useUpgradePrompt } from "./upgrade-prompt";
 
-export type VersionRow = { id: string; reason: "rewrite" | "restore"; chapter: string | null; when: string; words: number };
+export type VersionRow = { id: string; reason: "rewrite" | "restore" | "correction"; chapter: string | null; when: string; words: number };
 
 const C = VERSIONS_COPY;
 
