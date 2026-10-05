@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { StorageBar } from "@/components/storage-bar";
 import { PlanBadge } from "@/components/plan-badge";
-import { Card } from "@/components/ui";
+import { SignOutButton } from "@/components/sign-out-button";
+import { buttonClass, Card } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { devResetCoinsAction, devSetPlanAction } from "@/lib/actions/billing-dev";
-import { logoutAction } from "@/lib/actions/auth";
 import { PLAN_IDS } from "@/lib/billing/defaults";
 import { PLANS_HREF } from "@/lib/billing/links";
 import { COINS_COPY } from "@/lib/copy/coins";
@@ -120,9 +120,9 @@ export default async function AccountPage() {
         </section>
       )}
 
-      <form action={logoutAction} className="mt-8">
-        <SubmitButton variant="secondary" pendingText="Signing out…">Sign out</SubmitButton>
-      </form>
+      <div className="mt-8">
+        <SignOutButton className={buttonClass("secondary")} />
+      </div>
     </div>
   );
 }

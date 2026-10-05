@@ -74,7 +74,7 @@ async function fetchTrending(countryCode: string | null, limit: number): Promise
     if (!response.ok) return [];
     return topicsFromGroups((await response.json()) as GroupByResponse, limit);
   } catch (error) {
-    console.error(`Trending topics unavailable (${countryCode ?? "global"}):`, (error as Error).message);
+    console.warn(`Trending topics unavailable (${countryCode ?? "global"}):`, (error as Error).message);
     return [];
   }
 }

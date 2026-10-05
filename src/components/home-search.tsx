@@ -82,9 +82,9 @@ export function HomeSearch({
         action={action}
         onSubmit={onSubmit}
         role="search"
-        className="flex scroll-mt-24 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-soft transition focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10 sm:h-14 sm:flex-row sm:items-center"
+        className="grid scroll-mt-24 grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-2xl border border-line bg-surface p-3.5 shadow-soft transition focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10 sm:flex sm:h-14 sm:flex-row sm:items-center sm:gap-0 sm:overflow-hidden sm:p-0"
       >
-        <div className="relative shrink-0 border-b border-line sm:w-48 sm:border-b-0 sm:border-r">
+        <div className="relative order-2 min-w-0 sm:order-1 sm:w-48 sm:shrink-0 sm:border-r sm:border-line">
           <label htmlFor="home-work-type" className="sr-only">
             {WORK_TYPE_COPY.label}
           </label>
@@ -95,7 +95,7 @@ export function HomeSearch({
             onChange={(e) => setWorkType(normaliseWorkType(e.target.value))}
             disabled={pending}
             title={WORK_TYPE_COPY.label}
-            className="h-11 w-full cursor-pointer appearance-none truncate bg-transparent pl-4 pr-9 text-sm font-semibold text-ink transition-colors hover:bg-sunken/60 focus:outline-none focus-visible:bg-sunken disabled:opacity-70 sm:h-14"
+            className="h-12 w-full cursor-pointer appearance-none truncate rounded-xl border border-line bg-transparent pl-4 pr-9 text-[0.9375rem] font-medium text-ink transition-colors hover:bg-sunken/60 focus:outline-none focus-visible:bg-sunken disabled:opacity-70 sm:h-14 sm:rounded-none sm:border-0 sm:text-sm sm:font-semibold"
           >
             {WORK_TYPES.map((type) => (
               <option key={type} value={type}>
@@ -106,7 +106,7 @@ export function HomeSearch({
           <ChevronDownIcon className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
         </div>
 
-        <div className="group flex h-14 min-w-0 flex-1 items-center gap-3 pl-4 pr-2">
+        <div className="group order-1 col-span-2 flex h-14 min-w-0 items-center gap-3 rounded-xl bg-sunken/70 pl-4 pr-2 sm:order-2 sm:col-span-1 sm:flex-1 sm:rounded-none sm:bg-transparent">
           <SearchIcon className="size-4.5 shrink-0 text-faint" />
           <input
             ref={inputRef}
@@ -125,29 +125,29 @@ export function HomeSearch({
             className="h-full min-w-0 flex-1 bg-transparent text-[0.9375rem] text-ink placeholder:text-faint focus:outline-none disabled:opacity-70"
           />
           <VoiceInputButton dictation={dictation} disabled={pending} className="-mr-1" />
-          {guided ? (
-            <button
-              type="submit"
-              disabled={pending}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100"
-            >
-              {busy ? <Loader silent /> : input.submit}
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={pending}
-              aria-label={input.submit}
-              title={input.submit}
-              className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100"
-            >
-              {busy ? <Loader silent /> : <ArrowRightIcon className="size-4.5" strokeWidth={2.2} />}
-            </button>
-          )}
         </div>
+        {guided ? (
+          <button
+            type="submit"
+            disabled={pending}
+            className="order-3 inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100 sm:mr-2 sm:h-10 sm:px-4"
+          >
+            {busy ? <Loader silent /> : input.submit}
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={pending}
+            aria-label={input.submit}
+            title={input.submit}
+            className="order-3 grid h-12 w-16 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100 sm:mr-2 sm:size-10"
+          >
+            {busy ? <Loader silent /> : <ArrowRightIcon className="size-5 sm:size-4.5" strokeWidth={2.2} />}
+          </button>
+        )}
       </form>
 
-      <div className="mt-3 min-h-6">
+      <div className="mt-3 sm:min-h-6">
         <div aria-live="polite">
           {state.busy && (retry.waiting || retry.gaveUp) ? (
             <SearchBusyNotice waiting={retry.waiting} />

@@ -47,7 +47,7 @@ export function DashboardCard({
     <section
       aria-labelledby={headingId}
       style={{ "--i": index } as CSSProperties}
-      className={cx("dash-card dash-enter relative flex min-w-0 flex-col rounded-2xl p-5 sm:p-6", TONE_CLASS[tone], className)}
+      className={cx("dash-card dash-enter relative flex min-w-0 flex-col rounded-2xl p-4 sm:p-6", TONE_CLASS[tone], className)}
     >
       {!header ? (
         children
@@ -59,11 +59,11 @@ export function DashboardCard({
           <h2 id={headingId} className="text-base font-semibold leading-snug text-ink">
             {title}
           </h2>
-          {subtitle && <p className="mt-0.5 text-xs leading-relaxed text-muted">{subtitle}</p>}
+          {subtitle && <p className="mt-0.5 hidden text-xs leading-relaxed text-muted sm:block">{subtitle}</p>}
         </div>
         {action}
       </header>
-      <div className="mt-4 flex min-h-0 flex-1 flex-col">{children}</div>
+      <div className="mt-2 flex min-h-0 flex-1 flex-col sm:mt-4">{children}</div>
         </>
       )}
     </section>

@@ -117,6 +117,7 @@ export const ACCOUNT_MENU_COPY = {
   account: "Account",
   plans: "Plans",
   signOut: "Sign out",
+  signingOut: "Signing out…",
 };
 
 export function planName(plan: string): string {

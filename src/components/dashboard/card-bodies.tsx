@@ -36,11 +36,11 @@ export async function PopularBody({ data }: { data: Promise<PopularResult | null
         <span className="dash-icon rounded-full px-2 py-0.5 font-semibold">{label}</span>
         <span className="sr-only">. {hint}</span>
       </p>
-      <ol className="mt-3 space-y-1">
+      <ol className="mt-2 space-y-0.5 sm:mt-3 sm:space-y-1">
         {result.items.slice(0, 6).map((item, i) => {
           const share = relativeShare(item.score, top);
           return (
-            <li key={item.query}>
+            <li key={item.query} className={i >= 3 ? "hidden sm:block" : undefined}>
               <TopicSearchButton
                 query={item.query}
                 className="group relative flex w-full items-center gap-3 overflow-hidden rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-sunken/70"
@@ -95,10 +95,10 @@ export async function SinceVisitBody({ data }: { data: Promise<SinceVisitResult>
 
   return (
     <div className="dash-fade flex flex-1 flex-col">
-      <p className="text-xs text-muted">{result.capped ? SINCE_COPY.sinceCapped(SINCE_VISIT_MAX_DAYS) : SINCE_COPY.since(shortDate(result.since))}</p>
-      <ul className="mt-2 divide-y divide-line">
-        {shown.map(({ paper, group }) => (
-          <li key={`${group.projectId}-${paper.id}`} className="min-w-0 py-3">
+      <p className="hidden text-xs text-muted sm:block">{result.capped ? SINCE_COPY.sinceCapped(SINCE_VISIT_MAX_DAYS) : SINCE_COPY.since(shortDate(result.since))}</p>
+      <ul className="divide-y divide-line sm:mt-2">
+        {shown.map(({ paper, group }, i) => (
+          <li key={`${group.projectId}-${paper.id}`} className={i > 0 ? "hidden min-w-0 py-3 sm:block" : "min-w-0 py-2 sm:py-3"}>
             <a
               href={paper.url}
               target="_blank"
@@ -113,8 +113,8 @@ export async function SinceVisitBody({ data }: { data: Promise<SinceVisitResult>
               {paper.openAccess && (
                 <span className="rounded-full bg-oa-bg px-1.5 text-[0.6875rem] font-semibold text-oa">{DASHBOARD_COPY.emerging.openAccess}</span>
               )}
-              <span aria-hidden="true">·</span>
-              <span className="truncate">{group.topic}</span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span className="hidden truncate sm:inline">{group.topic}</span>
             </p>
           </li>
         ))}

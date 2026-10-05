@@ -64,15 +64,15 @@ export function DiscoverPanel({ headingId, papers, groups }: { headingId: string
         </div>
       </div>
 
-      <div id={idFor("emerging").panel} role="tabpanel" aria-labelledby={idFor("emerging").tab} hidden={tab !== "emerging"} className="mt-4 flex flex-1 flex-col">
+      <div id={idFor("emerging").panel} role="tabpanel" aria-labelledby={idFor("emerging").tab} hidden={tab !== "emerging"} className="mt-3 flex flex-1 flex-col sm:mt-4">
         {papers.length === 0 ? (
           <p className="my-auto py-4 text-sm text-muted">{E.empty}</p>
         ) : (
           <>
-            <p className="text-xs text-muted">{C.emergingHint}</p>
-            <ul key={page} className="dash-fade mt-3 grid gap-3 sm:grid-cols-2">
+            <p className="hidden text-xs text-muted sm:block">{C.emergingHint}</p>
+            <ul key={page} className="dash-fade grid gap-2.5 sm:mt-3 sm:grid-cols-2 sm:gap-3">
               {shown.map((paper) => (
-                <li key={paper.id} className="flex flex-col rounded-xl border border-line bg-surface p-4 transition-colors hover:border-line-strong">
+                <li key={paper.id} className="flex flex-col rounded-xl border border-line bg-surface p-3.5 transition-colors hover:border-line-strong sm:p-4">
                   <p className="truncate text-xs font-semibold text-accent-ink">{paper.venue ?? E.source}</p>
                   <a
                     href={paper.url}
@@ -83,17 +83,18 @@ export function DiscoverPanel({ headingId, papers, groups }: { headingId: string
                     {paper.title}
                     <span className="sr-only"> ({E.openPaper})</span>
                   </a>
-                  <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-3 text-xs text-muted">
+                  <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-xs text-muted sm:pt-3">
                     <time dateTime={paper.date}>{shortDate(paper.date)}</time>
                     {paper.openAccess && <span className="rounded-full bg-oa-bg px-2 py-0.5 text-[0.6875rem] font-semibold text-oa">{E.openAccess}</span>}
                     {paper.topic && (
                       <button
                         type="button"
                         onClick={() => requestHomeSearch(paper.topic!)}
+                        title={E.searchTopic}
                         className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold text-accent-ink transition-colors hover:bg-accent-soft"
                       >
                         <SearchIcon className="size-3.5" />
-                        {E.searchTopic}
+                        <span className="sr-only sm:not-sr-only">{E.searchTopic}</span>
                       </button>
                     )}
                   </div>
@@ -103,7 +104,8 @@ export function DiscoverPanel({ headingId, papers, groups }: { headingId: string
             {pages > 1 && (
               <div className="mt-3 flex items-center justify-end gap-1">
                 <span className="mr-auto text-xs tabular-nums text-faint">
-                  {page + 1} / {pages} · {E.source}
+                  {page + 1} / {pages}
+                  <span className="hidden sm:inline"> · {E.source}</span>
                 </span>
                 <button
                   type="button"
@@ -129,15 +131,15 @@ export function DiscoverPanel({ headingId, papers, groups }: { headingId: string
         )}
       </div>
 
-      <div id={idFor("trending").panel} role="tabpanel" aria-labelledby={idFor("trending").tab} hidden={tab !== "trending"} className="mt-4 flex flex-1 flex-col">
+      <div id={idFor("trending").panel} role="tabpanel" aria-labelledby={idFor("trending").tab} hidden={tab !== "trending"} className="mt-3 flex flex-1 flex-col sm:mt-4">
         {!group ? (
           <p className="my-auto py-4 text-sm text-muted">{DASHBOARD_COPY.trending.empty}</p>
         ) : (
           <>
-            <p className="text-xs text-muted">{C.trendingHint(group.name)}</p>
-            <ul key={group.code ?? "world"} aria-label={DASHBOARD_COPY.trending.topicsLabel(group.name)} className="dash-fade mt-3 flex flex-wrap gap-2">
-              {group.topics.map((topic) => (
-                <li key={topic.query}>
+            <p className="hidden text-xs text-muted sm:block">{C.trendingHint(group.name)}</p>
+            <ul key={group.code ?? "world"} aria-label={DASHBOARD_COPY.trending.topicsLabel(group.name)} className="dash-fade flex flex-wrap gap-2 sm:mt-3">
+              {group.topics.map((topic, i) => (
+                <li key={topic.query} className={i >= 5 ? "hidden sm:block" : undefined}>
                   <button
                     type="button"
                     onClick={() => requestHomeSearch(topic.query)}

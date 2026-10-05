@@ -7,6 +7,7 @@ import type { UpgradePlanCard } from "@/lib/billing/plan-features";
 import type { WalletSummary } from "@/lib/billing/types";
 import { CoinMeter } from "./coin-meter";
 import { DisplayMenu } from "./display-menu";
+import { HeaderGreeting } from "./header-greeting";
 import { HomeIcon, MenuIcon, PanelLeftIcon, PlusIcon, XIcon } from "./icons";
 import { Logo } from "./logo";
 import { ProjectMenuProvider } from "./project-menu";
@@ -106,6 +107,11 @@ export function AppShell({
             <PlusIcon className="size-4" strokeWidth={2.2} />
             New project
           </Link>
+          {/* Phones: the top bar keeps only the coin pill, so display and theme live here. */}
+          <div className="mt-3 flex items-center gap-2 px-1 sm:hidden">
+            <DisplayMenu align="left" />
+            <ThemeToggle />
+          </div>
 
           {user && (
             <>
@@ -123,8 +129,8 @@ export function AppShell({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between bg-canvas/85 px-4 backdrop-blur sm:px-6">
-          <div className="flex items-center gap-2">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 bg-canvas/85 px-4 backdrop-blur sm:px-6">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
@@ -143,11 +149,14 @@ export function AppShell({
                 <PanelLeftIcon className="size-4.5" />
               </button>
             )}
+            {user && pathname === "/" && <HeaderGreeting name={user.name} />}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {wallet && <CoinMeter initial={wallet} />}
-            <DisplayMenu />
-            <ThemeToggle />
+            <div className="hidden items-center gap-2 sm:flex">
+              <DisplayMenu />
+              <ThemeToggle />
+            </div>
           </div>
         </header>
         {unverifiedEmail && <VerifyEmailBanner email={unverifiedEmail} canSend={verifyEmailReady} />}

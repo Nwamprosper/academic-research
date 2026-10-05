@@ -67,6 +67,8 @@ export const DASHBOARD_COPY = {
     itReportHint: "Guided industrial training report",
     presentation: "Create a presentation",
     presentationHint: "Slides from your own files",
+    itReportShort: "IT report",
+    presentationShort: "Presentation",
     continue: "Continue latest project",
     continueEmpty: "Start a new search",
     continueEmptyHint: "Enter a topic above to begin",

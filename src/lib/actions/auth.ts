@@ -108,8 +108,9 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   redirect(destination);
 }
 
+/** Clears the session cookie; the client then loads the sign-in page fresh (see `SignOutButton`). */
 export async function logoutAction() {
-  await signOut({ redirectTo: "/" });
+  await signOut({ redirect: false });
 }
 
 export async function forgotPasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {

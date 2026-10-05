@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { logoutAction } from "@/lib/actions/auth";
 import { PLANS_HREF } from "@/lib/billing/links";
 import { WALLET_EVENT, type WalletSummary } from "@/lib/billing/types";
 import { ACCOUNT_MENU_COPY } from "@/lib/copy/plans";
 import { CoinIcon, LogOutIcon, UserIcon } from "./icons";
 import { PlanBadge } from "./plan-badge";
+import { SignOutButton } from "./sign-out-button";
 import { buttonClass } from "./ui";
 import { useDismiss } from "./use-dismiss";
 
@@ -79,12 +79,7 @@ export function UserMenu({ user }: { user: MenuUser }) {
             <CoinIcon className="size-4" />
             {ACCOUNT_MENU_COPY.plans}
           </Link>
-          <form action={logoutAction}>
-            <button type="submit" role="menuitem" className={item}>
-              <LogOutIcon className="size-4 text-muted" />
-              {ACCOUNT_MENU_COPY.signOut}
-            </button>
-          </form>
+          <SignOutButton role="menuitem" className={`${item} disabled:opacity-80`} icon={<LogOutIcon className="size-4 text-muted" />} />
         </div>
       )}
     </div>

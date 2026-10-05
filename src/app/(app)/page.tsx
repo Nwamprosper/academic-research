@@ -39,23 +39,26 @@ export default async function HomePage() {
       {/* Starts under the translucent header so the tint has no seam. */}
       <div aria-hidden="true" className="dashboard-backdrop pointer-events-none absolute inset-x-0 -top-16 bottom-0 -z-10" />
 
-      <div className="mx-auto w-full max-w-2xl px-4 pt-[5vh] sm:px-6 sm:pt-[7vh]">
+      <div className={user ? "mx-auto w-full max-w-2xl px-4 pt-2 sm:px-6 sm:pt-[7vh]" : "mx-auto w-full max-w-2xl px-4 pt-[5vh] sm:px-6 sm:pt-[7vh]"}>
         {user ? (
-          <HomeGreeting name={firstName(user.name)} recentTopic={latest?.title ?? null} />
+          // Phones show the greeting in the top bar; the heading stays for screen readers.
+          <div className="sr-only sm:not-sr-only">
+            <HomeGreeting name={firstName(user.name)} recentTopic={latest?.title ?? null} />
+          </div>
         ) : (
           <h1 className="text-balance text-center text-3xl font-bold tracking-tight text-ink sm:text-[2.5rem] sm:leading-tight">{HOME_COPY.heading}</h1>
         )}
-        <div className="mt-6">
+        <div className={user ? "sm:mt-6" : "mt-6"}>
           <HomeSearch lockedTypes={lockedTypes} />
         </div>
         {user && (
-          <div className="mt-1">
-            <QuickActions lockedTypes={lockedTypes} latest={latest && { id: latest.id, title: latest.title }} />
+          <div className="sm:mt-1">
+            <QuickActions lockedTypes={lockedTypes} latest={latest && { id: latest.id, title: latest.title, meta: `${latest.when} · ${latest.sources}` }} />
           </div>
         )}
       </div>
 
-      <div role="region" aria-label={DASHBOARD_COPY.regionLabel} className="mx-auto mt-8 grid w-full max-w-3xl grid-cols-1 gap-4 px-4 pb-16 sm:px-6 md:grid-cols-2">
+      <div role="region" aria-label={DASHBOARD_COPY.regionLabel} className="mx-auto mt-5 grid w-full max-w-3xl grid-cols-1 gap-3 px-4 pb-12 sm:mt-8 sm:gap-4 sm:px-6 sm:pb-16 md:grid-cols-2">
         {recent && (
           <DashboardCard id="pick-up" tone="violet" title={DASHBOARD_COPY.pickUp.title} header={false} index={0}>
             <CardTabs
