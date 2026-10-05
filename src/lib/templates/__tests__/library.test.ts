@@ -27,6 +27,31 @@ describe("template library", () => {
     }
   });
 
+  it("gives each new writing type its own structure", () => {
+    expect(DOCUMENT_TYPE_BY_WORK_TYPE).toMatchObject({
+      "conference-paper": "conference_paper",
+      "technical-report": "technical_report",
+      "case-study": "case_study",
+      "capstone-project": "capstone",
+      "institution-document": "other",
+    });
+    const titles = (type: Parameters<typeof baseTemplateId>[0]) => resolveType(type).t.structure.body.map((c) => c.title);
+    expect(titles("technical_report")).toEqual(["Introduction", "Method", "Findings", "Conclusion and Recommendations"]);
+    expect(titles("case_study")).toEqual(["Introduction", "The Case", "Analysis", "Lessons, Conclusion and Recommendations"]);
+    for (const type of ["technical_report", "case_study"] as const) {
+      for (const chapter of resolveType(type).t.structure.body) expect(chapter.word_range, `${type} ${chapter.title}`).toBeDefined();
+    }
+  });
+
+  it("writes capstone chapters from the student's materials when no chapter file is given", () => {
+    const uploads = resolveType("capstone").t.structure.body.filter((c) => c.upload_request);
+    expect(uploads.length).toBeGreaterThan(0);
+    for (const chapter of uploads) {
+      expect(chapter.content_source).toBe("user_upload_or_ai");
+      expect(chapter.upload_request).toMatchObject({ blocking: false, allow_skip: true });
+    }
+  });
+
   it("applies the Nigerian norm on top of the generic root", () => {
     const { t } = resolveType("project");
     const f = t.formatting;

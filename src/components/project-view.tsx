@@ -7,7 +7,11 @@ import { getPlanConfig } from "@/lib/billing/config";
 import { getWalletSummary, previewActions } from "@/lib/billing/gate";
 import { exportFormatState, lockedWorkTypes, uploadState } from "@/lib/billing/locks";
 import { briefExtractionAvailable } from "@/lib/brief/extract";
-import { normaliseBrief, ownWorkOf, storedBrief } from "@/lib/brief/schema";
+import { normaliseBrief, ownWorkOf, storedBrief, type Brief } from "@/lib/brief/schema";
+import { citationStyleOf } from "@/lib/export/references";
+import { planSegments } from "@/lib/full-document/plan";
+import { resolveProjectLayout } from "@/lib/templates/project-layout";
+import { formatGuideSummary } from "@/lib/templates/summary";
 import { OUTPUT_COPY, PROJECT_COPY } from "@/lib/copy";
 import { MATERIALS_COPY } from "@/lib/copy/materials";
 import { db } from "@/lib/db";
@@ -19,7 +23,7 @@ import { isGuidedWorkType, isMaterialsFirst, normaliseWorkType } from "@/lib/wor
 import { CitationExportButton } from "./citation-export-button";
 import { CoinPill } from "./coin-pill";
 import { GuidedProject } from "./guided-project";
-import { MaterialsProject } from "./materials-project";
+import { MaterialsProject, type GuideView } from "./materials-project";
 import type { ProjectPanelData } from "./next-step-bar";
 import { WorkTypeSelect } from "./work-type-select";
 import { requireUser } from "@/lib/session";
@@ -47,6 +51,25 @@ function toPaperItem(paper: Paper): PaperItem {
 
 function toPickItem(paper: Paper): PickItem {
   return { id: paper.id, title: paper.title, authors: formatAuthors(paper.authors, 2), year: paper.year };
+}
+
+/** What the app read from the project's format guide: its name, format line and chapters (cached readings only). */
+async function formatGuideView(
+  project: { id: string; projectType: string | null; formatCache: unknown; citationStyle: string | null },
+  brief: Brief | null,
+): Promise<GuideView | null> {
+  const { layout, guide } = await resolveProjectLayout({
+    kind: "full-document",
+    project,
+    documentFormat: brief?.document_format,
+    citationStyle: citationStyleOf(project.citationStyle),
+    read: false,
+  });
+  if (!guide) return null;
+  const chapters = planSegments(layout.template, { workType: project.projectType ?? "", studyType: "quantitative" })
+    .filter((s) => s.role === "chapter")
+    .map((s) => s.title);
+  return { name: guide.name, summary: formatGuideSummary(layout.formatting), chapters };
 }
 
 async function loadFilesSection(userId: string, projectId: string) {
@@ -141,6 +164,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
 
   const materials = isMaterialsFirst(workType);
   if (materials && !searchId) {
+    const guide = workType === "institution-document" ? await formatGuideView(project, brief) : null;
     return (
       <div className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:px-6 lg:px-10">
         <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -162,6 +186,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
           ownWork={ownWorkOf(project.briefJson)}
           topic={project.topic}
           papers={{ picked: saved.length, searchId: searches[0]?.id ?? null }}
+          guide={guide}
         />
       </div>
     );

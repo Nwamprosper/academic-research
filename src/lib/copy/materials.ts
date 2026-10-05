@@ -14,6 +14,11 @@ export const MATERIALS_COPY = {
   stepFilesHint: "Upload anything you have. A description below is enough if you have no files.",
   guideHint:
     "Upload your institution's guideline or a sample document, then switch on \u201cUse as format guide\u201d under it. Your document follows its structure and format.",
+  stepGuide: "1. Your institution's guideline and materials",
+  stepGuideDetails: "2. Project details",
+  guideRead: (name: string) => `Read from ${name}`,
+  guideChapters: "Sections",
+  guideNone: "No guideline yet. Without one, the document uses a general academic structure and your details' document format.",
   stepDescribe: "3. Describe your work",
   describeHint: "What you did, how you did it and what came out of it. Facts and figures you give here are kept exactly.",
   describeLabel: "Description of your work",

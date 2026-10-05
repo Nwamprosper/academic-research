@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useMemo, useRef, useState, type ReactNode } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { saveOwnWorkAction } from "@/lib/actions/brief";
 import { findPapersForMaterialsAction } from "@/lib/actions/search";
 import { initialFormState } from "@/lib/actions/state";
@@ -25,6 +25,29 @@ import { useSafeTransition } from "./use-safe-transition";
 import { VoiceInputButton } from "./voice-input-button";
 
 const MAX_OWN_WORK = maxLengthOf("own_work");
+
+/** What the app read from the project's format guide (Other institution-specific document). */
+export type GuideView = { name: string; summary: string; chapters: string[] };
+
+function GuideRead({ guide }: { guide: GuideView | null }) {
+  if (!guide) return <p className="mt-4 rounded-xl bg-sunken px-4 py-3 text-xs leading-relaxed text-muted">{C.guideNone}</p>;
+  return (
+    <div className="mt-4 rounded-xl border border-accent/30 bg-accent-soft px-4 py-3">
+      <p className="text-xs font-semibold text-accent-ink">{C.guideRead(guide.name)}</p>
+      <p className="mt-1 text-sm text-ink">{guide.summary}</p>
+      {guide.chapters.length > 0 && (
+        <>
+          <p className="mt-3 text-xs font-semibold text-ink">{C.guideChapters}</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-sm text-ink">
+            {guide.chapters.map((title, i) => (
+              <li key={`${i}-${title}`}>{title}</li>
+            ))}
+          </ol>
+        </>
+      )}
+    </div>
+  );
+}
 
 function Step({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
@@ -72,6 +95,7 @@ export function MaterialsProject({
   ownWork,
   topic,
   papers,
+  guide = null,
 }: {
   projectId: string;
   workType: MaterialsFirstType;
@@ -83,6 +107,7 @@ export function MaterialsProject({
   topic: string;
   /** Picked papers and the latest search, when the student has already looked for papers. */
   papers: { picked: number; searchId: string | null };
+  guide?: GuideView | null;
 }) {
   const router = useRouter();
   const uploads = useProjectUploads(projectId, pricing.plan, data.uploads.config);
@@ -101,6 +126,17 @@ export function MaterialsProject({
   const processingFiles = uploads.files.filter((f) => f.status === "uploaded" || f.status === "processing").length + uploads.uploads.length;
   const dirty = description.trim() !== savedDescription.trim();
   const busy = saving || continuing;
+  const guideFirst = workType === "institution-document";
+  const guideKey = uploads.files
+    .filter((f) => f.role === "format_guide" && f.status === "ready")
+    .map((f) => f.id)
+    .join(",");
+  const shownGuideKey = useRef(guideKey);
+  useEffect(() => {
+    if (!guideFirst || guideKey === shownGuideKey.current) return;
+    shownGuideKey.current = guideKey;
+    router.refresh();
+  }, [guideFirst, guideKey, router]);
 
   async function persistDescription(): Promise<boolean> {
     if (!dirty) return true;
@@ -156,31 +192,44 @@ export function MaterialsProject({
   }
 
   const files = uploads.enabled ? <ProjectFiles uploads={uploads} /> : <UploadEntry projectId={projectId} state={data.uploads.state} />;
-  const guideFirst = workType === "institution-document";
+  const details = (
+    <Step title={guideFirst ? C.stepGuideDetails : C.stepDetails} hint={C.stepDetailsHint}>
+      <ProjectBrief
+        projectId={projectId}
+        initialBrief={data.brief.initial}
+        briefRaw={data.brief.raw}
+        price={data.brief.price}
+        analysisAvailable={data.brief.analysisAvailable}
+        plan={pricing.plan}
+        variant="research"
+        prefill={prefill}
+        showHeader={false}
+        flushRef={flushBrief}
+      />
+    </Step>
+  );
 
   return (
     <div className="mt-6 grid gap-8 xl:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-5">
         <p className="max-w-2xl text-sm leading-relaxed text-muted">{C.intro[workType]}</p>
 
-        <Step title={C.stepDetails} hint={C.stepDetailsHint}>
-          <ProjectBrief
-            projectId={projectId}
-            initialBrief={data.brief.initial}
-            briefRaw={data.brief.raw}
-            price={data.brief.price}
-            analysisAvailable={data.brief.analysisAvailable}
-            plan={pricing.plan}
-            variant="research"
-            prefill={prefill}
-            showHeader={false}
-            flushRef={flushBrief}
-          />
-        </Step>
-
-        <Step title={C.stepFiles} hint={guideFirst ? C.guideHint : C.stepFilesHint}>
-          {files}
-        </Step>
+        {guideFirst ? (
+          <>
+            <Step title={C.stepGuide} hint={C.guideHint}>
+              {files}
+              <GuideRead guide={guide} />
+            </Step>
+            {details}
+          </>
+        ) : (
+          <>
+            {details}
+            <Step title={C.stepFiles} hint={C.stepFilesHint}>
+              {files}
+            </Step>
+          </>
+        )}
 
         <Step title={C.stepDescribe} hint={C.describeHint}>
           <label htmlFor="materials-description" className="sr-only">
