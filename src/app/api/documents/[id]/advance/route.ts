@@ -3,7 +3,7 @@ import { advanceOnce, continueDocument } from "@/lib/full-document/runner";
 import { ADVANCE_HEADER, verifyAdvanceToken } from "@/lib/full-document/schedule";
 
 export const runtime = "nodejs";
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 const NO_STORE = { "cache-control": "no-store" };
 
