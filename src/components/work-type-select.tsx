@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { setWorkTypeAction } from "@/lib/actions/work-type";
 import { workTypeUpgradeMessage } from "@/lib/billing/locks";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { WORK_TYPE_COPY } from "@/lib/copy/work-types";
 import { isGuidedWorkType, RESEARCH_WORK_TYPES, type WorkType } from "@/lib/work-types";
 import { ChevronDownIcon } from "./icons";
 import { Loader } from "./loader";
 import { cx } from "./ui";
+import { useSafeTransition } from "./use-safe-transition";
 import { useUpgradePrompt } from "./upgrade-prompt";
 
 /**
@@ -17,7 +19,7 @@ import { useUpgradePrompt } from "./upgrade-prompt";
 export function WorkTypeSelect({ projectId, value, lockedTypes = [] }: { projectId: string; value: WorkType; lockedTypes?: WorkType[] }) {
   const [current, setCurrent] = useState(value);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSafeTransition();
   const { openUpgrade } = useUpgradePrompt();
 
   if (isGuidedWorkType(value)) {
@@ -43,6 +45,9 @@ export function WorkTypeSelect({ projectId, value, lockedTypes = [] }: { project
         setCurrent(previous);
         setError(result.message);
       }
+    }, () => {
+      setCurrent(previous);
+      setError(ERROR_COPY.action);
     });
   }
 

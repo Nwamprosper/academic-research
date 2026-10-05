@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { resendVerificationAction, type ResendResult } from "@/lib/actions/verify-email";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { VERIFY_EMAIL_COPY } from "@/lib/copy/verify-email";
 import { MailIcon, XIcon } from "./icons";
 import { Loader } from "./loader";
 import { buttonClass } from "./ui";
+import { useSafeTransition } from "./use-safe-transition";
 
 const DISMISS_KEY = "verify-email-banner-hidden";
 const noSubscribe = () => () => {};
@@ -24,7 +26,7 @@ function hiddenThisSession() {
  */
 export function VerifyEmailBanner({ email, canSend = true }: { email: string; canSend?: boolean }) {
   const [result, setResult] = useState<ResendResult | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSafeTransition();
   const [closed, setClosed] = useState(false);
   const storedHidden = useSyncExternalStore(noSubscribe, hiddenThisSession, () => false);
 
@@ -33,7 +35,7 @@ export function VerifyEmailBanner({ email, canSend = true }: { email: string; ca
   function resend() {
     startTransition(async () => {
       setResult(await resendVerificationAction());
-    });
+    }, () => setResult({ ok: false, message: ERROR_COPY.action }));
   }
 
   function close() {

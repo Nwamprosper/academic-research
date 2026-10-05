@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { setCitationStyleAction } from "@/lib/actions/citation-style";
 import { startFullDocumentAction } from "@/lib/actions/full-document";
 import { PLANS_HREF } from "@/lib/billing/links";
@@ -14,6 +14,7 @@ import { MAX_SETUP_TEXT } from "@/lib/full-document/types";
 import { AlertIcon, CheckIcon, LockIcon, UploadIcon } from "./icons";
 import { Loader } from "./loader";
 import { Button, Card, FormMessage, Label, Textarea, buttonClass, cx } from "./ui";
+import { useSafeTransition } from "./use-safe-transition";
 import { useUpgradePrompt } from "./upgrade-prompt";
 
 const S = FULL_DOCUMENT_COPY.setup;
@@ -27,8 +28,9 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
   const [showInstructions, setShowInstructions] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [styleSaved, setStyleSaved] = useState(false);
-  const [pending, startTransition] = useTransition();
-  const [stylePending, startStyle] = useTransition();
+  const [pending, startTransition] = useSafeTransition();
+  const [stylePending, startStyle] = useSafeTransition();
+  const failed = () => setError(FULL_DOCUMENT_COPY.errors.generic);
   const shortOfSources = view.sources.have < view.sources.need;
   const startBlockedReason = !view.briefConfirmed
     ? S.basicsMissing
@@ -70,7 +72,7 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
       }
       if (result.upgrade) openUpgrade({ reason: "NEED_UPGRADE" });
       setError(result.message);
-    });
+    }, failed);
   }
 
   function applyGuideStyle() {
@@ -84,7 +86,7 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
       } else {
         setError(result.message);
       }
-    });
+    }, failed);
   }
 
   return (

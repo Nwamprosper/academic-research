@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { restoreVersionAction } from "@/lib/actions/versions";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { VERSIONS_COPY } from "@/lib/copy/versions";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { ClockIcon, LockIcon } from "./icons";
+import { Loader } from "./loader";
 import { buttonClass, cx } from "./ui";
 import { useUpgradePrompt } from "./upgrade-prompt";
 
@@ -45,11 +47,19 @@ export function VersionHistory({
   const base = basePath;
 
   function restore(id: string) {
-    if (!window.confirm(C.restoreConfirm)) return;
+    if (pending || !window.confirm(C.restoreConfirm)) return;
     setBusyId(id);
     setNotice(null);
     startTransition(async () => {
-      const result = await restoreVersionAction(projectId, outputId, id);
+      let result: Awaited<ReturnType<typeof restoreVersionAction>>;
+      try {
+        result = await restoreVersionAction(projectId, outputId, id);
+      } catch (error) {
+        console.error(error);
+        setBusyId(null);
+        setNotice({ text: ERROR_COPY.action, tone: "error" });
+        return;
+      }
       setBusyId(null);
       if (result.ok) {
         setNotice({ text: C.restored, tone: "info" });
@@ -109,8 +119,10 @@ export function VersionHistory({
                       type="button"
                       onClick={() => restore(v.id)}
                       disabled={pending}
-                      className="text-xs font-semibold text-accent hover:underline disabled:opacity-50"
+                      aria-busy={busyId === v.id}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline disabled:opacity-50"
                     >
+                      {busyId === v.id && <Loader silent />}
                       {busyId === v.id ? C.restoring : C.restore}
                     </button>
                   </span>

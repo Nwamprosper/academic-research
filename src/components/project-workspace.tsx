@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useMemo, useState, useTransition } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { hasFilters as filtersActive, type SearchFilters } from "@/lib/academic/filters";
 import { setPaperPickedAction } from "@/lib/actions/papers";
 import { deleteFileAction } from "@/lib/actions/uploads";
 import type { NextStepPricing } from "@/lib/billing/types";
 import { OUTPUT_COPY, PICKS_COPY, PROJECT_COPY } from "@/lib/copy";
-import { LOADING_COPY } from "@/lib/copy/loading";
+import { ERROR_COPY, LOADING_COPY } from "@/lib/copy/loading";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import { MAX_PAPERS } from "@/lib/generation/types";
 import type { FileItem } from "@/lib/uploads/kinds";
@@ -20,6 +20,7 @@ import { OutputList, type OutputItem } from "./project-outputs";
 import { ResultsToolbar, RunSearchButton } from "./project-toolbar";
 import { StepIndicator } from "./step-indicator";
 import { Button, cx } from "./ui";
+import { useSafeTransition } from "./use-safe-transition";
 
 export type PaperItem = {
   id: string;
@@ -359,7 +360,7 @@ function MaterialsList({ files, uploads }: { files: FileItem[]; uploads: Project
 function MaterialRow({ file, uploads }: { file: FileItem; uploads: ProjectUploads }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSafeTransition();
 
   function remove() {
     startTransition(async () => {
@@ -371,6 +372,9 @@ function MaterialRow({ file, uploads }: { file: FileItem; uploads: ProjectUpload
       }
       setConfirming(false);
       setError(result.message);
+    }, () => {
+      setConfirming(false);
+      setError(ERROR_COPY.action);
     });
   }
 

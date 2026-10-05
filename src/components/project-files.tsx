@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, useTransition, type Dr
 import { confirmFileTextAction, deleteFileAction, retryFileAction, setFileRoleAction } from "@/lib/actions/uploads";
 import { opensUpgradeScreen } from "@/lib/billing/locks";
 import { WALLET_EVENT, type ReasonCode, type WalletSummary } from "@/lib/billing/types";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import type { StorageMode } from "@/lib/uploads/blob";
 import { acceptAttribute, formatBytes, kindFromName, type FileItem, type StorageSummary, type UploadKind } from "@/lib/uploads/kinds";
@@ -77,6 +78,19 @@ export async function sendProjectFile(
   projectId: string,
   file: File,
   on: { onPhase?: (phase: "uploading" | "checking") => void; onProgress?: (percent: number) => void } = {},
+): Promise<SendResult> {
+  try {
+    return await sendProjectFileOnce(projectId, file, on);
+  } catch (error) {
+    console.error(error);
+    return { ok: false, message: C.errors.uploadFailed, reason: null };
+  }
+}
+
+async function sendProjectFileOnce(
+  projectId: string,
+  file: File,
+  on: { onPhase?: (phase: "uploading" | "checking") => void; onProgress?: (percent: number) => void },
 ): Promise<SendResult> {
   const prepared = await fetch("/api/uploads", {
     method: "POST",
@@ -402,8 +416,24 @@ function FileRow({
     .filter(Boolean)
     .join(" · ");
 
-  function retry() {
+  const [doing, setDoing] = useState<"retry" | "remove" | "guide" | "confirm" | null>(null);
+
+  function run(kind: NonNullable<typeof doing>, work: () => Promise<void>, onFail?: () => void) {
+    if (pending) return;
+    setDoing(kind);
     startTransition(async () => {
+      try {
+        await work();
+      } catch (error) {
+        console.error(error);
+        onFail?.();
+        onNotice(ERROR_COPY.action);
+      }
+    });
+  }
+
+  function retry() {
+    run("retry", async () => {
       const result = await retryFileAction(file.id);
       onNotice(result.ok ? null : result.message);
       await onChanged();
@@ -411,7 +441,7 @@ function FileRow({
   }
 
   function remove() {
-    startTransition(async () => {
+    run("remove", async () => {
       const result = await deleteFileAction(file.id);
       setConfirming(false);
       if (result.ok) onRemoved(file.id);
@@ -422,7 +452,7 @@ function FileRow({
   const guide = file.role === "format_guide";
 
   function toggleGuide() {
-    startTransition(async () => {
+    run("guide", async () => {
       const result = await setFileRoleAction(file.id, guide ? "material" : "format_guide");
       onNotice(result.ok ? null : result.message);
       await onChanged();
@@ -431,14 +461,20 @@ function FileRow({
 
   function toggleConfirmed(value: boolean) {
     setConfirmed(value);
-    startTransition(async () => {
-      const result = await confirmFileTextAction(file.id, value);
-      if (!result.ok) {
-        setConfirmed(!value);
-        onNotice(result.message);
-      }
-    });
+    run(
+      "confirm",
+      async () => {
+        const result = await confirmFileTextAction(file.id, value);
+        if (!result.ok) {
+          setConfirmed(!value);
+          onNotice(result.message);
+        }
+      },
+      () => setConfirmed(!value),
+    );
   }
+
+  const spinning = (kind: NonNullable<typeof doing>) => pending && doing === kind;
 
   return (
     <li className="py-3">
@@ -465,7 +501,8 @@ function FileRow({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {file.retryable && (
-            <Button variant="secondary" size="sm" onClick={retry} disabled={pending}>
+            <Button variant="secondary" size="sm" onClick={retry} disabled={pending} aria-busy={spinning("retry")}>
+              {spinning("retry") && <Loader silent className="text-xs" />}
               {C.retry}
             </Button>
           )}
@@ -487,7 +524,7 @@ function FileRow({
           <p className="text-sm text-ink">{C.removeConfirm(file.name)}</p>
           <div className="mt-2 flex gap-2">
             <Button variant="danger" size="sm" onClick={remove} disabled={pending}>
-              {pending ? <Loader silent className="text-xs" /> : null}
+              {spinning("remove") && <Loader silent className="text-xs" />}
               {C.removeYes}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setConfirming(false)} disabled={pending}>
@@ -529,6 +566,7 @@ function FileRow({
                 <span className={cx("size-4 rounded-full bg-white shadow-sm transition-transform motion-reduce:transition-none", guide ? "translate-x-4.5" : "translate-x-0.5")} />
               </span>
               {C.formatGuide.use}
+              {spinning("guide") && <Loader silent className="text-xs" />}
             </button>
           </div>
           {guide && <p className="mt-1 text-xs text-muted">{C.formatGuide.note}</p>}
@@ -542,8 +580,9 @@ function FileRow({
                 <p className="mt-2 text-xs text-muted">{C.noPreview}</p>
               )}
               <label className="mt-3 flex items-center gap-2 text-xs font-medium text-ink">
-                <input type="checkbox" checked={confirmed} onChange={(e) => toggleConfirmed(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+                <input type="checkbox" checked={confirmed} onChange={(e) => toggleConfirmed(e.target.checked)} disabled={pending} className="size-4 accent-[var(--accent)]" />
                 {C.textLooksRight}
+                {spinning("confirm") && <Loader silent className="text-xs" />}
               </label>
             </div>
           )}

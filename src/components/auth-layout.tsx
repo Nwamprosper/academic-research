@@ -1,23 +1,21 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AUTH_COPY } from "@/lib/copy";
-import { cx } from "./ui";
+import { APP_NAME } from "@/lib/copy";
+import { BookOpenIcon } from "./icons";
 
-export function AuthTabs({ active }: { active: "login" | "register" }) {
-  const tab = (isActive: boolean) =>
-    cx(
-      "flex-1 rounded-md px-4 py-1.5 text-center text-xs font-semibold transition-colors",
-      isActive ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink",
-    );
+/** The one card every sign-in screen sits in: an icon tile, then the page's heading and form. */
+export function AuthCard({ children }: { children: ReactNode }) {
   return (
-    <nav aria-label="Account" className="inline-flex w-48 rounded-lg bg-sunken p-1">
-      <Link href="/login" className={tab(active === "login")} aria-current={active === "login" ? "page" : undefined}>
-        {AUTH_COPY.signIn}
+    <div className="w-full max-w-sm rounded-3xl border border-line bg-surface p-6 shadow-soft sm:p-8">
+      <Link
+        href="/"
+        aria-label={`${APP_NAME} home`}
+        className="grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent-ink transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:hover:scale-100"
+      >
+        <BookOpenIcon className="size-6" />
       </Link>
-      <Link href="/register" className={tab(active === "register")} aria-current={active === "register" ? "page" : undefined}>
-        {AUTH_COPY.signUp}
-      </Link>
-    </nav>
+      <div className="mt-6">{children}</div>
+    </div>
   );
 }
 
@@ -25,7 +23,7 @@ export function AuthHeading({ title, subtitle }: { title: string; subtitle?: Rea
   return (
     <div>
       <h1 className="text-[1.75rem] font-bold leading-tight tracking-tight text-ink">{title}</h1>
-      {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
+      {subtitle && <p className="mt-1.5 text-[0.9375rem] text-muted">{subtitle}</p>}
     </div>
   );
 }

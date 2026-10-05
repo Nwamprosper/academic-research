@@ -7,7 +7,7 @@ import { CitationExportButton } from "@/components/citation-export-button";
 import { DownloadMenu } from "@/components/export-button";
 import { FreeDocumentUpgrade } from "@/components/free-document-upgrade";
 import { CopyButton, FailureCard, OutputStream, StillWriting, type RetryRequest } from "@/components/output-stream";
-import { Badge } from "@/components/ui";
+import { Badge, cx } from "@/components/ui";
 import { RecentExports } from "@/components/recent-exports";
 import { ReportChapters } from "@/components/report-chapters";
 import { CitationStyleToggle } from "@/components/citation-style-toggle";
@@ -44,12 +44,14 @@ import { expireStaleGenerations } from "@/lib/generation/stale";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { isSlideStyle, parseDeck } from "@/lib/presentation/schema";
 import { PresentationPreview } from "@/components/presentation-preview";
-import { buttonClass } from "@/components/ui";
 import { getCurrentUser, requireUser } from "@/lib/session";
 import { storedBrief } from "@/lib/brief/schema";
 import { screenLayout } from "@/lib/templates/layout";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
-import { layoutSummary } from "@/lib/templates/summary";
+import { layoutParts } from "@/lib/templates/summary";
+
+const BIG_BUTTON =
+  "inline-flex h-13 items-center justify-center gap-2 rounded-2xl px-4 text-[0.9375rem] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-[0.98] motion-reduce:transform-none";
 
 const ENDPOINT: Record<OutputKind, string> = {
   "lit-review": "literature-review",
@@ -157,52 +159,56 @@ export default async function OutputPage({ params, searchParams }: Params) {
         {OUTPUT_COPY.backToProject}
       </Link>
 
-      <header className="mt-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-4 rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            {kind === "qa" && output.question ? output.question : OUTPUT_COPY.titles[kind]}
-          </h1>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
-            {kind === "qa" && <span>{OUTPUT_COPY.titles.qa}</span>}
-            {kind === "qa" && <span className="text-faint">·</span>}
-            {output.format && <span>{OUTPUT_COPY.formatLabel[output.format]}</span>}
-            {output.format && <span className="text-faint">·</span>}
-            {!DECK_KINDS.has(kind) && (!chaptered || output.inputPaperIds.length > 0) && (
-              <>
-                <span>{OUTPUT_COPY.papersUsed(output.inputPaperIds.length)}</span>
-                <span className="text-faint">·</span>
-              </>
-            )}
-            <span>{when}</span>
-            {finished && (
-              <Badge tone={output.status === "complete" ? "oa" : "paywall"}>{OUTPUT_COPY.status[output.status]}</Badge>
-            )}
-          </div>
-          {finished && <p className="mt-2 text-xs text-faint">{OUTPUT_COPY.disclosure}</p>}
-          {output.instructions && (
-            <p className="mt-2 max-w-2xl whitespace-pre-line break-words text-sm text-muted">
-              <span className="font-semibold text-ink">{OUTPUT_COPY.yourInstructions}</span> {output.instructions}
-            </p>
+      <header className="mt-5 rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6">
+        <div className="flex items-center justify-between gap-3">
+          {finished ? (
+            <Badge tone={output.status === "complete" ? "oa" : "paywall"}>{OUTPUT_COPY.status[output.status]}</Badge>
+          ) : (
+            <span />
           )}
+          <span className="shrink-0 text-sm text-faint">{when}</span>
         </div>
+        <h1 className="mt-3 text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+          {kind === "qa" && output.question ? output.question : OUTPUT_COPY.titles[kind]}
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          {[
+            kind === "qa" ? OUTPUT_COPY.titles.qa : null,
+            output.format ? OUTPUT_COPY.formatLabel[output.format] : null,
+            !DECK_KINDS.has(kind) && (!chaptered || output.inputPaperIds.length > 0) ? OUTPUT_COPY.papersUsed(output.inputPaperIds.length) : null,
+          ]
+            .filter(Boolean)
+            .map((part) => `${part}. `)
+            .join("")}
+          {finished && OUTPUT_COPY.disclosure}
+        </p>
+        {output.instructions && (
+          <p className="mt-2 whitespace-pre-line break-words text-sm text-muted">
+            <span className="font-semibold text-ink">{OUTPUT_COPY.yourInstructions}</span> {output.instructions}
+          </p>
+        )}
+        {finished && !DECK_KINDS.has(kind) && (
+          <ul className="mt-4 flex flex-wrap gap-2" title={EXPORT_COPY.layout.hint} aria-label={EXPORT_COPY.layout.label}>
+            {layoutParts(layout.formatting).map((part) => (
+              <li key={part} className="rounded-full bg-sunken px-3 py-1 text-xs font-medium text-muted">
+                {part}
+              </li>
+            ))}
+          </ul>
+        )}
         {finished && deck && !plan.documentKinds.includes("presentation") && (
-          <p className="text-sm text-muted">{PRESENTATION_COPY.downloadLocked}</p>
+          <p className="mt-4 text-sm text-muted">{PRESENTATION_COPY.downloadLocked}</p>
         )}
         {finished && deck && plan.documentKinds.includes("presentation") && (
-          <a href={`/api/projects/${projectId}/outputs/${output.id}/pptx`} download className={buttonClass("primary", "md")}>
-            <DownloadIcon className="size-4" />
+          <a href={`/api/projects/${projectId}/outputs/${output.id}/pptx`} download className={cx(BIG_BUTTON, "mt-5 w-full bg-accent text-white hover:bg-accent-hover")}>
+            <DownloadIcon className="size-5" />
             {PRESENTATION_COPY.download}
           </a>
         )}
         {finished && !DECK_KINDS.has(kind) && (
-          <div className="flex flex-col items-end gap-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <CopyButton content={output.content!} references={refs} />
-              {chaptered && prices && !itPreview && (
-                <a href="#document-text" className={buttonClass("secondary", "sm")}>
-                  {OUTPUT_COPY.rewriteChapter}
-                </a>
-              )}
+          <>
+            <div className="mt-5 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+              <CopyButton content={output.content!} references={refs} className={cx(BIG_BUTTON, "border border-line-strong text-ink hover:bg-sunken")} />
               <DownloadMenu
                 outputId={output.id}
                 projectId={projectId}
@@ -211,14 +217,16 @@ export default async function OutputPage({ params, searchParams }: Params) {
                 projectStyle={style}
                 lockedMessage={lapsedMessage}
                 docxUpgradeMessage={UPGRADE_COPY.friction.docx}
+                buttonClassName={cx(BIG_BUTTON, "w-full bg-accent text-white hover:bg-accent-hover disabled:opacity-70")}
               />
             </div>
-            {lapsedMessage && <p className="max-w-56 text-right text-xs leading-relaxed text-muted">{lapsedMessage}</p>}
-            <p className="text-right text-xs text-faint" title={EXPORT_COPY.layout.hint}>
-              <span className="sr-only">{EXPORT_COPY.layout.label}: </span>
-              {layoutSummary(layout.formatting)}
-            </p>
-          </div>
+            {chaptered && prices && !itPreview && (
+              <a href="#document-text" className="mt-3 inline-flex text-sm font-semibold text-accent hover:underline">
+                {OUTPUT_COPY.rewriteChapter}
+              </a>
+            )}
+            {lapsedMessage && <p className="mt-2 text-xs leading-relaxed text-muted">{lapsedMessage}</p>}
+          </>
         )}
       </header>
       {finished && !DECK_KINDS.has(kind) && exports.length > 0 && (
@@ -375,14 +383,18 @@ function ValidationNotice({ validation, status }: { validation: StoredValidation
   if (!validation) return null;
   const f = OUTPUT_COPY.flags;
   const flags = [
-    validation.invalidRefs > 0 && f.invalid(validation.invalidRefs),
-    status === "flagged" && validation.uncitedSentenceCount > 0 && f.uncited(validation.uncitedSentenceCount, validation.sentenceCount),
-    validation.freeformCitations.length > 0 && f.freeform,
-    validation.unknownDois.length > 0 && f.unknownDois,
-    validation.papersWithoutText.length > 0 && f.noText(validation.papersWithoutText.length),
-    validation.lowRelevance && f.lowRelevance,
-    validation.regenerated && f.regenerated,
-  ].filter((x): x is string => Boolean(x));
+    validation.invalidRefs > 0 && { count: String(validation.invalidRefs), text: f.short.invalid(validation.invalidRefs) },
+    status === "flagged" &&
+      validation.uncitedSentenceCount > 0 && { count: `${validation.uncitedSentenceCount}/${validation.sentenceCount}`, text: f.short.uncited },
+    validation.freeformCitations.length > 0 && { text: f.freeform },
+    validation.unknownDois.length > 0 && { text: f.unknownDois },
+    validation.papersWithoutText.length > 0 && {
+      count: String(validation.papersWithoutText.length),
+      text: f.short.noText(validation.papersWithoutText.length),
+    },
+    validation.lowRelevance && { text: f.lowRelevance },
+    validation.regenerated && { text: f.regenerated },
+  ].filter((x): x is { count?: string; text: string } => Boolean(x));
 
   if (status === "complete" && flags.length === 0) {
     return validation.validRefs + validation.repairedRefs > 0 ? (
@@ -393,18 +405,21 @@ function ValidationNotice({ validation, status }: { validation: StoredValidation
     ) : null;
   }
   return (
-    <div role="note" className="rounded-2xl border border-paywall/30 bg-paywall-bg p-4">
-      <div className="flex items-start gap-3">
-        <AlertIcon className="mt-0.5 size-4.5 shrink-0 text-paywall" />
-        <div>
-          <p className="text-sm font-semibold text-paywall">{f.title}</p>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm leading-relaxed text-ink marker:text-paywall">
-            {flags.map((flag) => (
-              <li key={flag}>{flag}</li>
-            ))}
-          </ul>
-        </div>
-      </div>
+    <div role="note" className="rounded-2xl border border-paywall/30 bg-paywall-bg px-4 pt-4 sm:px-5">
+      <p className="flex items-center gap-2.5 pb-3 text-[0.9375rem] font-semibold text-paywall">
+        <AlertIcon className="size-4.5 shrink-0" />
+        {f.title}
+      </p>
+      <ul>
+        {flags.map((flag) => (
+          <li key={flag.text} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-3 border-t border-paywall/20 py-3.5 text-sm leading-relaxed text-ink">
+            <span className="font-semibold tabular-nums text-paywall" aria-hidden={!flag.count}>
+              {flag.count ?? "•"}
+            </span>
+            <span>{flag.text}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

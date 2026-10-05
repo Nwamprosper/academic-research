@@ -9,7 +9,7 @@ export default function ForgotPasswordPage() {
   return (
     <>
       <AuthHeading title={AUTH_COPY.forgotTitle} subtitle={AUTH_COPY.forgotSubtitle} />
-      <div className="mt-8">
+      <div className="mt-6">
         <ForgotPasswordForm />
       </div>
       <AuthFooter>

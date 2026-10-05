@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { startGenerationAction } from "@/lib/actions/generations";
 import { PLANS_HREF } from "@/lib/billing/links";
 import { documentState, opensUpgradeScreen } from "@/lib/billing/locks";
@@ -12,7 +12,9 @@ import { NEXT_STEP_COPY, OUTPUT_COPY } from "@/lib/copy";
 import { COINS_COPY, suggestsUpgrade } from "@/lib/copy/coins";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
+import { useSafeTransition } from "./use-safe-transition";
 import { MAX_INSTRUCTIONS_LENGTH } from "@/lib/generation/types";
 import { DEFAULT_SLIDE_STYLE, SLIDE_STYLES, type SlideStyle } from "@/lib/presentation/schema";
 import { SLIDE_THEMES } from "@/lib/presentation/theme";
@@ -139,7 +141,7 @@ export function GuidedProject({
   const [instructions, setInstructions] = useState("");
   const [slideStyle, setSlideStyle] = useState<SlideStyle>(DEFAULT_SLIDE_STYLE);
   const [message, setMessage] = useState<Message | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSafeTransition();
   const price = pricing[workType];
   const locked = documentState(price) === "locked";
   const it = workType === "it-report";
@@ -184,7 +186,7 @@ export function GuidedProject({
       if (result.wallet) window.dispatchEvent(new CustomEvent(WALLET_EVENT, { detail: result.wallet }));
       if (result.reason) explain(result.reason, result.message);
       else setMessage({ text: result.message, error: true });
-    });
+    }, () => setMessage({ text: ERROR_COPY.action, error: true }));
   }
 
   const brief = (

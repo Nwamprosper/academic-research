@@ -4,6 +4,11 @@ import type { Formatting } from "./schema";
 
 /** "A4 · Times New Roman 12 · 1.5 spacing · APA 7". Client-safe. */
 export function layoutSummary(formatting: Formatting): string {
+  return layoutParts(formatting).join(" \u00b7 ");
+}
+
+/** The same facts as separate items: ["A4", "Times New Roman 12", "1.5 spacing", "APA 7"]. */
+export function layoutParts(formatting: Formatting): string[] {
   const L = EXPORT_COPY.layout;
   const { style, edition } = formatting.citation;
   const editionNumber = edition?.match(/\d+/)?.[0];
@@ -13,7 +18,7 @@ export function layoutSummary(formatting: Formatting): string {
     `${formatting.typography.body_font} ${formatting.typography.body_size_pt}`,
     L.spacing(formatting.spacing.line_spacing),
     citation,
-  ].join(" \u00b7 ");
+  ];
 }
 
 /**

@@ -99,14 +99,24 @@ export function FullDocumentProgress({
     return () => window.clearInterval(timer);
   }, [finished, refresh]);
 
-  function act(run: () => Promise<{ ok: boolean; message?: string }>) {
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const busy = pending ? busyKey : null;
+
+  const act: Act = (key, run) => {
+    if (pending) return;
     setError(null);
+    setBusyKey(key);
     startTransition(async () => {
-      const result = await run();
-      if (!result.ok) setError(result.message ?? FULL_DOCUMENT_COPY.errors.generic);
-      await refresh();
+      try {
+        const result = await run();
+        if (!result.ok) setError(result.message ?? FULL_DOCUMENT_COPY.errors.generic);
+        await refresh();
+      } catch (caught) {
+        console.error(caught);
+        setError(FULL_DOCUMENT_COPY.errors.generic);
+      }
     });
-  }
+  };
 
   return (
     <div className="space-y-4">
@@ -119,8 +129,8 @@ export function FullDocumentProgress({
         </div>
         <div className="flex items-center gap-2">
           {view.status === "failed" && (
-            <Button type="button" size="sm" onClick={() => act(() => retryDocumentAction(view.id))} disabled={pending}>
-              {pending ? <Loader label={P.retrying} showLabel /> : P.tryAgain}
+            <Button type="button" size="sm" onClick={() => act("retry", () => retryDocumentAction(view.id))} disabled={pending}>
+              {busy === "retry" ? <Loader label={P.retrying} showLabel /> : P.tryAgain}
             </Button>
           )}
           {(!finished || view.status === "preview") && (
@@ -131,9 +141,10 @@ export function FullDocumentProgress({
               disabled={pending}
               onClick={() => {
                 const preview = view.status === "preview";
-                if (window.confirm(preview ? P.discardConfirm : P.cancelConfirm)) act(() => cancelDocumentAction(view.id));
+                if (window.confirm(preview ? P.discardConfirm : P.cancelConfirm)) act("cancel", () => cancelDocumentAction(view.id));
               }}
             >
+              {busy === "cancel" && <Loader silent />}
               {view.status === "preview" ? P.discardPreview : P.cancel}
             </Button>
           )}
@@ -156,7 +167,7 @@ export function FullDocumentProgress({
                 size="sm"
                 disabled={pending}
                 onClick={() =>
-                  act(async () => {
+                  act("continue", async () => {
                     const result = await unlockPreviewAction(view.id);
                     if (!result.ok && "upgrade" in result) openUpgrade({ reason: "NEED_UPGRADE", message: UPGRADE_COPY.friction.previewChapters });
                     if (result.ok) router.refresh();
@@ -164,7 +175,7 @@ export function FullDocumentProgress({
                   })
                 }
               >
-                {pending ? <Loader label={P.continuing} showLabel /> : P.continue}
+                {busy === "continue" ? <Loader label={P.continuing} showLabel /> : P.continue}
               </Button>
             ) : (
               <Button type="button" size="sm" onClick={() => openUpgrade({ reason: "NEED_UPGRADE", message: UPGRADE_COPY.friction.previewChapters })}>
@@ -186,6 +197,7 @@ export function FullDocumentProgress({
             finished={finished}
             uploadKinds={uploadKinds}
             pending={pending}
+            busy={busy}
             act={act}
             onChanged={refresh}
           />
@@ -194,6 +206,8 @@ export function FullDocumentProgress({
     </div>
   );
 }
+
+type Act = (key: string, run: () => Promise<{ ok: boolean; message?: string }>) => void;
 
 const STATUS_TONE: Record<string, "neutral" | "oa" | "paywall" | "accent"> = {
   complete: "oa",
@@ -251,6 +265,7 @@ function SegmentRow({
   finished,
   uploadKinds,
   pending,
+  busy,
   act,
   onChanged,
 }: {
@@ -261,7 +276,8 @@ function SegmentRow({
   finished: boolean;
   uploadKinds: UploadKind[];
   pending: boolean;
-  act: (run: () => Promise<{ ok: boolean; message?: string }>) => void;
+  busy: string | null;
+  act: Act;
   onChanged: () => Promise<void>;
 }) {
   const showUpload = !finished && segment.upload && (segment.status === "queued" || segment.status === "awaiting_upload");
@@ -298,11 +314,11 @@ function SegmentRow({
           </p>
         )}
         {showUpload && (
-          <UploadSlot segment={segment} documentId={documentId} projectId={projectId} uploadKinds={uploadKinds} pending={pending} act={act} onChanged={onChanged} />
+          <UploadSlot segment={segment} documentId={documentId} projectId={projectId} uploadKinds={uploadKinds} pending={pending} busy={busy} act={act} onChanged={onChanged} />
         )}
         {segment.kind === "fit_upload" && segment.status === "complete" && <FitResults checks={segment.checks as FitChecks | null} />}
         {segment.role === "consistency" && segment.status === "complete" && <ConsistencyResults checks={segment.checks as ConsistencyChecks | null} />}
-        {segment.status === "awaiting_approval" && !finished && <Approval segment={segment} documentId={documentId} pending={pending} act={act} />}
+        {segment.status === "awaiting_approval" && !finished && <Approval segment={segment} documentId={documentId} pending={pending} busy={busy} act={act} />}
       </div>
     </li>
   );
@@ -314,6 +330,7 @@ function UploadSlot({
   projectId,
   uploadKinds,
   pending,
+  busy,
   act,
   onChanged,
 }: {
@@ -322,7 +339,8 @@ function UploadSlot({
   projectId: string;
   uploadKinds: UploadKind[];
   pending: boolean;
-  act: (run: () => Promise<{ ok: boolean; message?: string }>) => void;
+  busy: string | null;
+  act: Act;
   onChanged: () => Promise<void>;
 }) {
   const [phase, setPhase] = useState<"idle" | "uploading" | "checking">("idle");
@@ -343,15 +361,21 @@ function UploadSlot({
       return;
     }
     setPhase("uploading");
-    const sent = await sendProjectFile(projectId, chosen, { onPhase: setPhase, onProgress: setPercent });
-    setPhase("idle");
-    if (!sent.ok) {
-      setError(sent.message);
-      return;
+    try {
+      const sent = await sendProjectFile(projectId, chosen, { onPhase: setPhase, onProgress: setPercent });
+      if (!sent.ok) {
+        setError(sent.message);
+        return;
+      }
+      const attached = await attachChapterUploadAction(documentId, segment.key, sent.fileId);
+      if (!attached.ok) setError(attached.message);
+      await onChanged();
+    } catch (caught) {
+      console.error(caught);
+      setError(FULL_DOCUMENT_COPY.errors.generic);
+    } finally {
+      setPhase("idle");
     }
-    const attached = await attachChapterUploadAction(documentId, segment.key, sent.fileId);
-    if (!attached.ok) setError(attached.message);
-    await onChanged();
   }
 
   const idle = phase === "idle" && !pending;
@@ -412,7 +436,8 @@ function UploadSlot({
           )}
         </Button>
         {file && optional && (
-          <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => act(() => removeChapterUploadAction(documentId, segment.key))}>
+          <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => act(`remove:${segment.key}`, () => removeChapterUploadAction(documentId, segment.key))}>
+            {busy === `remove:${segment.key}` && <Loader silent />}
             {P.remove}
           </Button>
         )}
@@ -497,12 +522,14 @@ function Approval({
   segment,
   documentId,
   pending,
+  busy,
   act,
 }: {
   segment: ProgressSegment;
   documentId: string;
   pending: boolean;
-  act: (run: () => Promise<{ ok: boolean; message?: string }>) => void;
+  busy: string | null;
+  act: Act;
 }) {
   const [preview, setPreview] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -511,8 +538,8 @@ function Approval({
   return (
     <div className="mt-3 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" onClick={() => act(() => approveSegmentAction(documentId, segment.key))} disabled={pending}>
-          {pending ? <Loader label={P.approving} showLabel /> : P.approve}
+        <Button type="button" size="sm" onClick={() => act(`approve:${segment.key}`, () => approveSegmentAction(documentId, segment.key))} disabled={pending}>
+          {busy === `approve:${segment.key}` ? <Loader label={P.approving} showLabel /> : P.approve}
         </Button>
         <span className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
         {left > 0 && (
@@ -534,7 +561,7 @@ function Approval({
             e.preventDefault();
             const text = instructions.trim();
             if (!text) return;
-            act(async () => {
+            act(`rewrite:${segment.key}`, async () => {
               const result = await rewriteSegmentAction(documentId, segment.key, text);
               if (result.ok) {
                 setAsking(false);
@@ -549,7 +576,7 @@ function Approval({
           </label>
           <Textarea id={`rewrite-${segment.key}`} rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={P.rewritePlaceholder} maxLength={1000} />
           <Button type="submit" size="sm" disabled={pending || !instructions.trim()}>
-            {pending ? <Loader label={P.rewriting} showLabel /> : P.rewriteSubmit}
+            {busy === `rewrite:${segment.key}` ? <Loader label={P.rewriting} showLabel /> : P.rewriteSubmit}
           </Button>
         </form>
       )}

@@ -7,6 +7,7 @@ export function cx(...classes: (string | false | null | undefined)[]) {
 
 const buttonVariants = {
   primary: "bg-accent text-white shadow-sm hover:bg-accent-hover",
+  inverse: "bg-ink text-canvas shadow-sm hover:opacity-90",
   secondary: "border border-line bg-surface text-ink hover:bg-sunken",
   ghost: "text-muted hover:bg-sunken hover:text-ink",
   danger: "text-danger hover:bg-danger-bg",
@@ -16,6 +17,7 @@ const buttonSizes = {
   sm: "h-8 px-3 text-xs",
   md: "h-10 px-4 text-sm",
   lg: "h-11 px-5 text-sm",
+  xl: "h-13 px-6 text-[0.9375rem]",
 };
 
 export type ButtonVariant = keyof typeof buttonVariants;

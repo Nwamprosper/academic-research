@@ -23,6 +23,7 @@ import type { Brief } from "@/lib/brief/schema";
 import type { FullDocumentOffer } from "@/lib/full-document/types";
 import { NEXT_STEP_COPY, OUTPUT_COPY, type NextStepId } from "@/lib/copy";
 import { COINS_COPY, suggestsUpgrade } from "@/lib/copy/coins";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import {
@@ -173,8 +174,16 @@ export function NextStepBar({
     setBusy(id);
     setReply(null);
     startTransition(async () => {
-      await flushBrief.current?.();
-      const result = await startGenerationAction(projectId, kind, extra ? { ...options, instructions: extra } : options);
+      let result: Awaited<ReturnType<typeof startGenerationAction>>;
+      try {
+        await flushBrief.current?.();
+        result = await startGenerationAction(projectId, kind, extra ? { ...options, instructions: extra } : options);
+      } catch (error) {
+        console.error(error);
+        setBusy(null);
+        setReply({ text: ERROR_COPY.action, tone: "error" });
+        return;
+      }
       if (result.ok) {
         router.push(`/projects/${projectId}/outputs/${result.outputId}`);
         return;

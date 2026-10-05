@@ -45,7 +45,7 @@ export function HomeSearch({
   useEffect(() => {
     function onSearch(event: Event) {
       const { query: text } = (event as CustomEvent<HomeSearchDetail>).detail;
-      if (pending || !text) return;
+      if (busy || !text) return;
       setWorkType((current) => (homeRouteFor(current) === "guided" ? DEFAULT_WORK_TYPE : current));
       setQuery(text);
       // Let React commit the new values before the form reads them.
@@ -62,7 +62,7 @@ export function HomeSearch({
       window.removeEventListener(HOME_SEARCH_EVENT, onSearch);
       window.removeEventListener(HOME_WORK_TYPE_EVENT, onWorkType);
     };
-  }, [pending]);
+  }, [busy]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     dictation.accept();
@@ -129,7 +129,8 @@ export function HomeSearch({
         {guided ? (
           <button
             type="submit"
-            disabled={pending}
+            disabled={busy}
+            aria-busy={busy}
             className="order-3 inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100 sm:mr-2 sm:h-10 sm:px-4"
           >
             {busy ? <Loader silent /> : input.submit}
@@ -137,7 +138,8 @@ export function HomeSearch({
         ) : (
           <button
             type="submit"
-            disabled={pending}
+            disabled={busy}
+            aria-busy={busy}
             aria-label={input.submit}
             title={input.submit}
             className="order-3 grid h-12 w-16 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100 sm:mr-2 sm:size-10"

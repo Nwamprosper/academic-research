@@ -11,7 +11,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
   return (
     <>
       <AuthHeading title={AUTH_COPY.resetTitle} />
-      <div className="mt-8">
+      <div className="mt-6">
         {token ? (
           <ResetPasswordForm token={token} />
         ) : (

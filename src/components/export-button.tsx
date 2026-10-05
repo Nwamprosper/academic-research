@@ -63,10 +63,14 @@ function useDocumentExport({ outputId, projectId, format, lockedMessage, upgrade
       return;
     }
     startTransition(async () => {
-      const result = await exportPdfAction(outputId);
-      if (!result.ok && "reason" in result) blocked(result.reason, result.message);
-      else if (!result.ok) setNotice(result.message);
-      else router.refresh();
+      try {
+        const result = await exportPdfAction(outputId);
+        if (!result.ok && "reason" in result) blocked(result.reason, result.message);
+        else if (!result.ok) setNotice(result.message);
+        else router.refresh();
+      } catch {
+        setNotice(EXPORT_COPY.errors.unavailable);
+      }
     });
   }
 
@@ -201,6 +205,8 @@ export function DownloadMenu({
   projectStyle = "apa",
   lockedMessage,
   docxUpgradeMessage,
+  className,
+  buttonClassName,
 }: {
   outputId: string;
   projectId: string;
@@ -209,6 +215,8 @@ export function DownloadMenu({
   projectStyle?: CitationStyleId;
   lockedMessage?: string;
   docxUpgradeMessage?: string;
+  className?: string;
+  buttonClassName?: string;
 }) {
   const pdfExport = useDocumentExport({ outputId, projectId, format: "pdf", lockedMessage });
   const docxExport = useDocumentExport({ outputId, projectId, format: "docx", lockedMessage, upgradeMessage: docxUpgradeMessage });
@@ -222,7 +230,7 @@ export function DownloadMenu({
   ];
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className={cx("relative", className)}>
       <button
         type="button"
         onClick={() => {
@@ -231,9 +239,10 @@ export function DownloadMenu({
           setOpen(!open);
         }}
         disabled={pending}
+        aria-busy={pending}
         aria-expanded={open}
         aria-haspopup="menu"
-        className={buttonClass("primary", "md")}
+        className={buttonClassName ?? buttonClass("primary", "md")}
       >
         {pending ? <Loader silent className="text-sm" /> : <DownloadIcon className="size-4" />}
         {pending ? preparing : EXPORT_COPY.downloadMenu}

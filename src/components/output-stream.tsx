@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { WALLET_EVENT } from "@/lib/billing/types";
 import { OUTPUT_COPY } from "@/lib/copy";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { toPlainText } from "@/lib/generation/plain";
 import { startGenerationAction } from "@/lib/actions/generations";
 import { STAGES, type OutputKind, type Stage, type StoredReference, type StreamEvent, type SummaryFormat } from "@/lib/generation/types";
@@ -179,7 +180,15 @@ export function FailureCard({ message, projectId, retry }: { message: string; pr
     setPending(true);
     setError(null);
     const { kind, ...options } = retry;
-    const result = await startGenerationAction(projectId, kind, options);
+    let result: Awaited<ReturnType<typeof startGenerationAction>>;
+    try {
+      result = await startGenerationAction(projectId, kind, options);
+    } catch (caught) {
+      console.error(caught);
+      setPending(false);
+      setError(ERROR_COPY.action);
+      return;
+    }
     if (result.ok) {
       router.push(`/projects/${projectId}/outputs/${result.outputId}`);
       return;
@@ -199,7 +208,7 @@ export function FailureCard({ message, projectId, retry }: { message: string; pr
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             {retry && (
               <button type="button" onClick={onRetry} disabled={pending} className={buttonClass("primary", "sm")}>
-                {pending ? OUTPUT_COPY.retrying : OUTPUT_COPY.retry}
+                {pending ? <Loader label={OUTPUT_COPY.retrying} showLabel /> : OUTPUT_COPY.retry}
               </button>
             )}
             <Link href={`/projects/${projectId}`} className="text-sm font-semibold text-accent hover:underline">
@@ -227,7 +236,7 @@ export function StillWriting() {
   );
 }
 
-export function CopyButton({ content, references }: { content: string; references: StoredReference[] }) {
+export function CopyButton({ content, references, className }: { content: string; references: StoredReference[]; className?: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   async function copy() {
     try {
@@ -239,8 +248,8 @@ export function CopyButton({ content, references }: { content: string; reference
     setTimeout(() => setState("idle"), 2000);
   }
   return (
-    <button type="button" onClick={copy} className={buttonClass("secondary", "sm")} aria-live="polite">
-      {state === "copied" ? <CheckIcon className="size-3.5 text-oa" /> : <CopyIcon className="size-3.5" />}
+    <button type="button" onClick={copy} className={className ?? buttonClass("secondary", "sm")} aria-live="polite">
+      {state === "copied" ? <CheckIcon className="size-4 text-oa" /> : <CopyIcon className="size-4" />}
       {state === "copied" ? OUTPUT_COPY.copied : state === "failed" ? OUTPUT_COPY.copyFailed : OUTPUT_COPY.copy}
     </button>
   );

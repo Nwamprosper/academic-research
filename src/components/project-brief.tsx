@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition, type RefObject } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import { analyseBriefAction, saveBriefAction } from "@/lib/actions/brief";
 import { opensUpgradeScreen } from "@/lib/billing/locks";
 import { WALLET_EVENT, type ActionPrice, type WalletSummary } from "@/lib/billing/types";
@@ -21,10 +21,12 @@ import {
   type BriefWarning,
 } from "@/lib/brief/schema";
 import { BRIEF_COPY as C } from "@/lib/copy/brief";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { AlertIcon, CheckIcon, ChevronDownIcon, FileTextIcon } from "./icons";
 import { Loader } from "./loader";
 import { buttonClass, cx, Input, Label, Textarea } from "./ui";
 import { useDictation } from "./use-dictation";
+import { useSafeTransition } from "./use-safe-transition";
 import { useUpgradePrompt } from "./upgrade-prompt";
 import { VoiceInputButton } from "./voice-input-button";
 
@@ -93,7 +95,7 @@ export function ProjectBrief({
   const [errors, setErrors] = useState<Partial<Record<BriefField, string>>>({});
   const [notice, setNotice] = useState<Notice | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSafeTransition();
   const textRef = useRef<HTMLTextAreaElement>(null);
   const dictation = useDictation({ value: text, onChange: setText, maxLength: MAX_BRIEF_TEXT, inputRef: textRef });
 
@@ -206,7 +208,7 @@ export function ProjectBrief({
       }
       if (result.reason && opensUpgradeScreen(result.reason, plan)) openUpgrade({ reason: result.reason });
       setNotice({ text: result.message, tone: result.reason ? "info" : "error" });
-    });
+    }, () => setNotice({ text: ERROR_COPY.action, tone: "error" }));
   }
 
   const update = (field: BriefField, value: string) => setDraft((d) => ({ ...d, [field]: value }));

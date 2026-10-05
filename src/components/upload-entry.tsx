@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { startUploadAction } from "@/lib/actions/locked-features";
 import type { LockState } from "@/lib/billing/locks";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { LockIcon, UploadIcon } from "./icons";
 import { Loader } from "./loader";
 import { cx } from "./ui";
+import { useSafeTransition } from "./use-safe-transition";
 import { useUpgradePrompt } from "./upgrade-prompt";
 
 /**
@@ -25,7 +27,7 @@ export function UploadEntry({
 }) {
   const { openUpgrade } = useUpgradePrompt();
   const [notice, setNotice] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSafeTransition();
   const locked = state === "locked";
 
   function click() {
@@ -41,7 +43,7 @@ export function UploadEntry({
       } else {
         setNotice(result.message);
       }
-    });
+    }, () => setNotice(ERROR_COPY.action));
   }
 
   return (

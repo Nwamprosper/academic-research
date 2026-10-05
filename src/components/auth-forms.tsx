@@ -21,12 +21,19 @@ import { initialFormState } from "@/lib/actions/state";
 import { AUTH_COPY } from "@/lib/copy";
 import { OAUTH_PROVIDERS, type OAuthProviderId } from "@/lib/oauth-providers";
 import { CheckIcon, EyeIcon, EyeOffIcon, GoogleIcon } from "./icons";
+import { Loader } from "./loader";
 import { SubmitButton } from "./submit-button";
-import { buttonClass, FormMessage, Input, Label } from "./ui";
+import { cx, FormMessage, Input, Label } from "./ui";
 
 const PROVIDER_ICONS: Record<OAuthProviderId, React.ReactNode> = {
   google: <GoogleIcon className="size-[1.125rem]" />,
 };
+
+/** Large sign-in fields; the label stays for screen readers and the placeholder shows what to type. */
+const authField =
+  "h-13 w-full rounded-xl border border-line bg-sunken/40 px-4 text-[0.9375rem] text-ink placeholder:text-faint transition-colors hover:border-line-strong focus:border-accent focus:bg-surface focus:outline-none focus:ring-4 focus:ring-accent/15";
+
+const linkRow = "mt-5 flex items-center justify-between gap-3 text-sm";
 
 export function SocialButtons({
   available,
@@ -50,11 +57,12 @@ export function SocialButtons({
             name="provider"
             value={provider.id}
             disabled={pending}
+            aria-busy={pending}
             onClick={() => setNotice(configured ? null : AUTH_COPY.providerUnavailable(provider.label))}
-            className={buttonClass("secondary", "lg", "w-full gap-3 shadow-sm")}
+            className="flex h-11 w-full items-center justify-center gap-3 rounded-xl text-[0.9375rem] font-medium text-ink transition hover:bg-sunken active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-wait disabled:opacity-80 motion-reduce:active:scale-100"
           >
-            {PROVIDER_ICONS[provider.id]}
-            {AUTH_COPY.continueWith(provider.label)}
+            {pending ? <Loader silent className="size-4" /> : PROVIDER_ICONS[provider.id]}
+            <span aria-live="polite">{pending ? AUTH_COPY.connecting(provider.label) : AUTH_COPY.continueWith(provider.label)}</span>
           </button>
         );
       })}
@@ -67,59 +75,73 @@ export function SocialButtons({
   );
 }
 
-export function EmailDivider() {
-  return (
-    <div className="my-6 flex items-center gap-3 text-[0.6875rem] text-faint">
-      <span className="h-px flex-1 bg-line" />
-      {AUTH_COPY.orEmail}
-      <span className="h-px flex-1 bg-line" />
-    </div>
-  );
-}
-
 export function RegisterForm() {
   const [state, action] = useActionState(registerAction, initialFormState);
   return (
-    <form action={action} className="space-y-4">
+    <form action={action} className="space-y-3.5">
       <FormMessage error={state.error} />
       <div>
-        <Label htmlFor="name">Full name</Label>
-        <Input id="name" name="name" autoComplete="name" placeholder="Maya Okafor" required />
+        <label htmlFor="name" className="sr-only">
+          {AUTH_COPY.namePlaceholder}
+        </label>
+        <input id="name" name="name" autoComplete="name" placeholder={AUTH_COPY.namePlaceholder} required className={authField} />
       </div>
       <div>
-        <Label htmlFor="email">Email</Label>
-        <Input
+        <label htmlFor="email" className="sr-only">
+          Email
+        </label>
+        <input
           id="email"
           name="email"
           type="email"
           autoComplete="username"
           inputMode="email"
-          placeholder="you@university.edu"
+          placeholder={AUTH_COPY.emailPlaceholder}
           required
+          className={authField}
         />
       </div>
       <div>
-        <Label htmlFor="password">Password</Label>
+        <label htmlFor="password" className="sr-only">
+          Password
+        </label>
         <PasswordInput
           id="password"
           name="password"
           autoComplete="new-password"
           minLength={8}
-          placeholder="At least 8 characters"
+          placeholder={AUTH_COPY.newPasswordPlaceholder}
           required
+          className={authField}
         />
       </div>
-      <SubmitButton className="mt-2 w-full" size="lg" pendingText={AUTH_COPY.creatingAccount}>{AUTH_COPY.createAccount}</SubmitButton>
+      <div className="pt-1.5">
+        <SubmitButton variant="inverse" size="xl" className="w-full" pendingText={AUTH_COPY.creatingAccount}>
+          {AUTH_COPY.createAccountLink}
+        </SubmitButton>
+      </div>
+      <p className={cx(linkRow, "justify-center text-muted")}>
+        <span>
+          {AUTH_COPY.haveAccount}{" "}
+          <Link href="/login" className="font-semibold text-accent-ink hover:underline">
+            {AUTH_COPY.signIn}
+          </Link>
+        </span>
+      </p>
     </form>
   );
 }
 
 /** Password field with an in-field show/hide toggle. Stays a real password input for password managers. */
-function PasswordInput(props: Omit<ComponentProps<"input">, "type">) {
+function PasswordInput({ className, ...props }: Omit<ComponentProps<"input">, "type">) {
   const [visible, setVisible] = useState(false);
   return (
     <div className="relative">
-      <Input {...props} type={visible ? "text" : "password"} className="pr-11" />
+      {className ? (
+        <input {...props} type={visible ? "text" : "password"} className={cx(className, "pr-12")} />
+      ) : (
+        <Input {...props} type={visible ? "text" : "password"} className="pr-11" />
+      )}
       <button
         type="button"
         onClick={() => setVisible((v) => !v)}
@@ -127,7 +149,7 @@ function PasswordInput(props: Omit<ComponentProps<"input">, "type">) {
         aria-pressed={visible}
         aria-controls={props.id}
         title={visible ? "Hide password" : "Show password"}
-        className="absolute inset-y-0 right-1 my-auto grid size-8 place-items-center rounded-md text-faint transition-colors hover:bg-sunken hover:text-ink"
+        className="absolute inset-y-0 right-1.5 my-auto grid size-9 place-items-center rounded-lg text-faint transition-colors hover:bg-sunken hover:text-ink"
       >
         {visible ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
       </button>
@@ -171,57 +193,61 @@ export function LoginForm({ callbackUrl, notice }: { callbackUrl?: string; notic
   }
 
   return (
-    <form action={action} onSubmit={rememberEmail} className="space-y-4">
+    <form action={action} onSubmit={rememberEmail} className="space-y-3.5">
       <FormMessage error={state.error} message={state.error ? undefined : notice} />
       <input type="hidden" name="callbackUrl" value={callbackUrl ?? "/"} />
       <div>
-        <Label htmlFor="email">Email</Label>
-        <Input
+        <label htmlFor="email" className="sr-only">
+          Email
+        </label>
+        <input
           ref={emailRef}
           id="email"
           name="email"
           type="email"
           autoComplete="username"
           inputMode="email"
-          placeholder="you@university.edu"
+          placeholder={AUTH_COPY.emailPlaceholder}
           required
+          className={authField}
         />
       </div>
       <div>
-        <div className="flex items-center justify-between">
-          <Label htmlFor="password">Password</Label>
-          <Link href="/forgot-password" className="mb-1.5 text-xs font-semibold text-accent-ink hover:underline">
-            {AUTH_COPY.forgotLink}
-          </Link>
-        </div>
-        <PasswordInput id="password" name="password" autoComplete="current-password" required />
+        <label htmlFor="password" className="sr-only">
+          Password
+        </label>
+        <PasswordInput id="password" name="password" autoComplete="current-password" placeholder={AUTH_COPY.passwordPlaceholder} required className={authField} />
       </div>
       <RememberMe checked={remember} onChange={setRemember} />
-      <SubmitButton className="w-full" size="lg" pendingText={AUTH_COPY.signingIn}>{AUTH_COPY.signIn}</SubmitButton>
+      <div className="pt-1.5">
+        <SubmitButton variant="inverse" size="xl" className="w-full" pendingText={AUTH_COPY.signingIn}>
+          {AUTH_COPY.signIn}
+        </SubmitButton>
+      </div>
+      <div className={linkRow}>
+        <Link href="/forgot-password" className="text-ink/80 hover:text-ink hover:underline">
+          {AUTH_COPY.forgotLink}
+        </Link>
+        <Link href="/register" className="font-medium text-accent-ink hover:underline">
+          {AUTH_COPY.createAccountLink}
+        </Link>
+      </div>
     </form>
   );
 }
 
 function RememberMe({ checked, onChange }: { checked: boolean; onChange: (value: boolean) => void }) {
   return (
-    <label className="group flex cursor-pointer items-start gap-3 rounded-lg py-0.5 select-none">
-      <input
-        type="checkbox"
-        name="remember"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="peer sr-only"
-      />
+    <label className="group flex cursor-pointer items-center gap-3 rounded-lg py-1 select-none" title={checked ? AUTH_COPY.rememberOn : AUTH_COPY.rememberOff}>
+      <input type="checkbox" name="remember" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
       <span
         aria-hidden="true"
-        className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-[0.3rem] border border-line-strong bg-surface text-white transition-colors group-hover:border-faint peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-4 peer-focus-visible:ring-accent/20 [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100"
+        className="grid size-6 shrink-0 place-items-center rounded-md border border-line-strong bg-surface text-canvas transition-colors group-hover:border-faint peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:ring-4 peer-focus-visible:ring-accent/20 [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100"
       >
-        <CheckIcon className="size-3 transition-opacity" strokeWidth={3} />
+        <CheckIcon className="size-4 transition-opacity" strokeWidth={3} />
       </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-medium leading-5 text-ink">{AUTH_COPY.rememberMe}</span>
-        <span className="block text-xs text-muted">{checked ? AUTH_COPY.rememberOn : AUTH_COPY.rememberOff}</span>
-      </span>
+      <span className="text-[0.9375rem] text-ink">{AUTH_COPY.rememberMe}</span>
+      <span className="sr-only">. {checked ? AUTH_COPY.rememberOn : AUTH_COPY.rememberOff}</span>
     </label>
   );
 }

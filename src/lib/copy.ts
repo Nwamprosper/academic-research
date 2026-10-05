@@ -189,6 +189,14 @@ export const OUTPUT_COPY = {
     noText: (count: number) =>
       `${count} selected ${count === 1 ? "paper has" : "papers have"} no abstract or open-access text, so ${count === 1 ? "it" : "they"} could not be used as evidence.`,
     lowRelevance: "The selected papers appear to contain little that is directly relevant to this request.",
+    /** Short forms shown beside a number ("18/25", "1") in the review box. */
+    short: {
+      invalid: (count: number) =>
+        `${count === 1 ? "Citation" : "Citations"} could not be matched to a selected paper and ${count === 1 ? "is" : "are"} marked as unsupported.`,
+      uncited: "Substantive sentences have no citation. Treat them as unsupported until checked against the sources.",
+      noText: (count: number) =>
+        `Selected ${count === 1 ? "paper has" : "papers have"} no abstract or open-access text, so ${count === 1 ? "it" : "they"} could not be used as evidence.`,
+    },
   },
   verified: (valid: number) =>
     `All ${valid} ${valid === 1 ? "citation resolves" : "citations resolve"} to the selected papers.`,
@@ -293,9 +301,15 @@ export const AUTH_COPY = {
   signUp: "Sign up",
   signingIn: "Signing in…",
   loginTitle: "Welcome back",
-  loginSubtitle: "Sign in to continue your research.",
+  loginSubtitle: "Sign in to continue.",
   registerTitle: "Create your account",
-  registerSubtitle: "Set up your research workspace in a few steps.",
+  registerSubtitle: "Start your research in minutes.",
+  createAccountLink: "Create account",
+  emailPlaceholder: "you@university.edu",
+  passwordPlaceholder: "Password",
+  newPasswordPlaceholder: "Password (at least 8 characters)",
+  namePlaceholder: "Full name",
+  connecting: (provider: string) => `Connecting to ${provider}…`,
   newHere: "New to the platform?",
   createAccount: "Create an account",
   creatingAccount: "Creating account…",
@@ -315,7 +329,7 @@ export const AUTH_COPY = {
   orEmail: "or continue with email",
   continueWith: (provider: string) => `Continue with ${provider}`,
   providerUnavailable: (provider: string) => `${provider} sign-in is not available yet. Please use your email address.`,
-  rememberMe: "Remember me",
+  rememberMe: "Keep me signed in",
   rememberOn: "Stay signed in for 30 days and remember your email address on this device.",
   rememberOff: "Sign out when the browser is closed.",
   oauthErrors: {

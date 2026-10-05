@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, useTransition } from "react";
+import { useId, useState } from "react";
 import { setCitationStyleAction } from "@/lib/actions/citation-style";
 import type { CitationStyleId } from "@/lib/ai/citations";
 import { OUTPUT_COPY } from "@/lib/copy";
+import { ERROR_COPY } from "@/lib/copy/loading";
 import { Loader } from "./loader";
 import { cx } from "./ui";
+import { useSafeTransition } from "./use-safe-transition";
 
 const STYLES: CitationStyleId[] = ["apa", "harvard"];
 
@@ -16,7 +18,7 @@ export function CitationStyleToggle({ projectId, style }: { projectId: string; s
   const labelId = useId();
   const [current, setCurrent] = useState(style);
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, startTransition] = useSafeTransition();
 
   function choose(next: CitationStyleId) {
     if (next === current || pending) return;
@@ -31,6 +33,9 @@ export function CitationStyleToggle({ projectId, style }: { projectId: string; s
         return;
       }
       router.refresh();
+    }, () => {
+      setCurrent(previous);
+      setError(ERROR_COPY.action);
     });
   }
 

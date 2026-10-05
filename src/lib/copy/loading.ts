@@ -16,3 +16,13 @@ export const LOADING_COPY = {
     account: "Loading your account…",
   },
 } as const;
+
+/** Shown when a page or action fails unexpectedly. */
+export const ERROR_COPY = {
+  title: "Something went wrong",
+  body: "That did not go through. Please try again; your work is saved.",
+  retry: "Try again",
+  retrying: "Trying again…",
+  home: "Go to the home page",
+  action: "That did not go through. Please try again.",
+} as const;
