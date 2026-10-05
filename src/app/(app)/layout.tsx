@@ -6,6 +6,7 @@ import { getWalletSummary } from "@/lib/billing/gate";
 import { upgradePlanCards } from "@/lib/billing/plan-features";
 import { touchLastSeen } from "@/lib/dashboard/data";
 import { db } from "@/lib/db";
+import { emailConfigured } from "@/lib/email";
 import { formatName } from "@/lib/format-name";
 import { getCurrentUser } from "@/lib/session";
 
@@ -42,6 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       initialCollapsed={cookieStore.get("sidebar")?.value === "collapsed"}
       wallet={user ? wallet : null}
       unverifiedEmail={user && !user.emailVerified ? user.email : null}
+      verifyEmailReady={emailConfigured() || process.env.NODE_ENV !== "production"}
       upgradePlans={user ? upgradePlanCards(plans) : []}
     >
       {children}

@@ -1,7 +1,9 @@
 /** Email verification (email/password accounts). */
 export const VERIFY_EMAIL_COPY = {
   banner: "Please verify your email address to start writing.",
-  bannerDetail: (email: string) => `We sent a link to ${email}.`,
+  bannerDetail: (email: string) => `Open the link we sent to ${email}.`,
+  bannerUnavailable: "Verification emails are not available yet. Please check back soon.",
+  dismiss: "Hide this message",
   resend: "Resend link",
   resending: "Sending…",
   sent: "A new link has been sent. It is valid for 24 hours.",

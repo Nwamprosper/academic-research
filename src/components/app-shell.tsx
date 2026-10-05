@@ -29,6 +29,7 @@ export function AppShell({
   initialCollapsed,
   wallet,
   unverifiedEmail,
+  verifyEmailReady = true,
   upgradePlans = [],
   children,
 }: {
@@ -38,6 +39,8 @@ export function AppShell({
   wallet: WalletSummary | null;
   /** Set for signed-in users whose email address is not verified yet. */
   unverifiedEmail: string | null;
+  /** False when the server cannot send verification emails (no email provider in production). */
+  verifyEmailReady?: boolean;
   /** Paid plans for the upgrade screen. */
   upgradePlans?: UpgradePlanCard[];
   children: ReactNode;
@@ -147,7 +150,7 @@ export function AppShell({
             <ThemeToggle />
           </div>
         </header>
-        {unverifiedEmail && <VerifyEmailBanner email={unverifiedEmail} />}
+        {unverifiedEmail && <VerifyEmailBanner email={unverifiedEmail} canSend={verifyEmailReady} />}
         <main className="flex-1">{children}</main>
       </div>
     </div>

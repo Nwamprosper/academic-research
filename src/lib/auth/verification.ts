@@ -26,8 +26,13 @@ export async function sendVerificationLink(userId: string): Promise<SendResult> 
   });
   if (recent) return { ok: false, error: "too_soon" };
 
+  if (!emailConfigured() && process.env.NODE_ENV === "production") {
+    console.error("Email verification requested but RESEND_API_KEY / EMAIL_FROM are not set.");
+    return { ok: false, error: "send_failed" };
+  }
+
   const { token, tokenHash } = createResetToken();
-  await db.verificationToken.create({ data: { userId, tokenHash, expiresAt: new Date(Date.now() + TOKEN_TTL_MS) } });
+  const record = await db.verificationToken.create({ data: { userId, tokenHash, expiresAt: new Date(Date.now() + TOKEN_TTL_MS) } });
   const appUrl = process.env.APP_URL ?? "http://localhost:3000";
   const url = `${appUrl}/verify-email?token=${token}`;
 
@@ -37,12 +42,10 @@ export async function sendVerificationLink(userId: string): Promise<SendResult> 
       return { ok: true };
     } catch (error) {
       console.error(error);
+      // A link that never arrived must not hold back "Resend link" for a minute.
+      await db.verificationToken.delete({ where: { id: record.id } }).catch(() => undefined);
       return { ok: false, error: "send_failed" };
     }
-  }
-  if (process.env.NODE_ENV === "production") {
-    console.error("Email verification requested but RESEND_API_KEY / EMAIL_FROM are not set.");
-    return { ok: false, error: "send_failed" };
   }
   console.info(`[dev] Email verification link for ${user.email}: ${url}`);
   return { ok: true, devUrl: url };
