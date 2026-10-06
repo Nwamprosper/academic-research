@@ -12,7 +12,7 @@ export const VERSIONS_COPY = {
   restoring: "Restoring…",
   restoreConfirm: "Restore this version? The current text is kept as a version, so you can switch back.",
   restored: "Version restored.",
-  locked: "Version history is available on Pro.",
+  locked: "Version history is included in every package.",
   lockedBody: "On Pro, the text before every chapter rewrite is kept, and you can view or restore any of the last 10 versions.",
   seePlans: "See plans",
   notFound: "This version could not be found.",

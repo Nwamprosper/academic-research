@@ -26,7 +26,6 @@ export function ChapterRewrite({
   chapterId,
   title,
   price,
-  plan,
 }: {
   projectId: string;
   outputId: string;
@@ -45,8 +44,8 @@ export function ChapterRewrite({
   const locked = isPlanLocked(price);
 
   function explain(reason: ReasonCode, text: string) {
-    setMessage({ text, tone: "info", upgrade: suggestsUpgrade(reason, plan) });
-    if (opensUpgradeScreen(reason, plan)) openUpgrade({ reason });
+    setMessage({ text, tone: "info", upgrade: suggestsUpgrade(reason) });
+    if (opensUpgradeScreen(reason)) openUpgrade({ reason });
   }
 
   function toggle() {

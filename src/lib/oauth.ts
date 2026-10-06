@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { formatName } from "@/lib/format-name";
 import { OAUTH_PROVIDERS, type OAuthProviderId } from "@/lib/oauth-providers";
+import { attachReferralFromCookie } from "@/lib/referrals/cookie";
 
 const ENV_PREFIX: Record<OAuthProviderId, string> = {
   google: "AUTH_GOOGLE",
@@ -41,7 +42,11 @@ export async function linkOAuthAccount(identity: OAuthIdentity): Promise<LinkRes
     where: { provider_providerAccountId: { provider, providerAccountId } },
     select: { userId: true },
   });
-  if (linked) return { ok: true, userId: linked.userId };
+  if (linked) {
+    // The provider has just proved the address again.
+    if (identity.emailVerified) await db.user.updateMany({ where: { id: linked.userId, reverifyRequiredAt: { not: null } }, data: { reverifyRequiredAt: null } });
+    return { ok: true, userId: linked.userId };
+  }
 
   const email = identity.email?.trim().toLowerCase() || null;
   const verifiedEmail = identity.emailVerified ? email : null;
@@ -86,6 +91,7 @@ export async function linkOAuthAccount(identity: OAuthIdentity): Promise<LinkRes
       accounts: { create: { provider, providerAccountId } },
     },
   });
+  await attachReferralFromCookie(user.id).catch(() => false);
   return { ok: true, userId: user.id };
 }
 

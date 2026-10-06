@@ -32,10 +32,10 @@ describe("locked feature actions", () => {
   });
 
   it("allows export on paid plans and rejects a lapsed plan with NEED_UPGRADE", async () => {
-    mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "student", planStatus: "active" });
+    mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "paid", planStatus: "active" });
     mocks.canExport.mockResolvedValue({ ok: true, cost: 0 });
     await expect(exportPdfAction("g1")).resolves.toEqual({ ok: true });
-    mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "student", planStatus: "lapsed" });
+    mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "paid", planStatus: "lapsed" });
     mocks.canExport.mockResolvedValue({ ok: false, reason: "NEED_UPGRADE", message: "Renew to continue.", cost: 0 });
     await expect(exportPdfAction("g1")).resolves.toEqual({ ok: false, reason: "NEED_UPGRADE", message: "Renew to continue." });
   });
@@ -50,15 +50,15 @@ describe("locked feature actions", () => {
   });
 
   it("rejects uploads on a lapsed paid plan, and says coming soon on an active one", async () => {
-    mocks.getPlanConfig.mockResolvedValue(PLAN_DEFAULTS.student);
-    mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "student", planStatus: "lapsed" });
+    mocks.getPlanConfig.mockResolvedValue(PLAN_DEFAULTS.paid);
+    mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "paid", planStatus: "lapsed" });
     await expect(startUploadAction("p1")).resolves.toMatchObject({ reason: "NEED_UPGRADE" });
-    mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "student", planStatus: "active" });
+    mocks.getCurrentUser.mockResolvedValue({ id: "u1", plan: "paid", planStatus: "active" });
     await expect(startUploadAction("p1")).resolves.toMatchObject({ comingSoon: true });
   });
 
   it("does not reveal other users' outputs or projects", async () => {
-    mocks.getCurrentUser.mockResolvedValue({ id: "u2", plan: "pro", planStatus: "active" });
+    mocks.getCurrentUser.mockResolvedValue({ id: "u2", plan: "paid", planStatus: "active" });
     mocks.generation.findFirst.mockResolvedValue(null);
     mocks.project.findFirst.mockResolvedValue(null);
     await expect(exportPdfAction("g1")).resolves.toMatchObject({ ok: false, reason: "NEED_UPGRADE" });

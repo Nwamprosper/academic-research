@@ -62,6 +62,8 @@ export const setupInputSchema = z.object({
   researchQuestions: list.optional().default([]),
   hypotheses: list.optional().default([]),
   instructions: z.string().trim().max(MAX_SETUP_TEXT).optional().default(""),
+  /** Write only the preliminary pages and the first `upTo` chapters now (paid plans; the rest can follow). */
+  upTo: z.number().int().min(1).max(20).optional(),
 });
 export type SetupInput = z.infer<typeof setupInputSchema>;
 
@@ -71,7 +73,10 @@ export type DocumentSetup = SetupInput & {
   sourceOrder: { paperIds: string[]; fileIds: string[] };
   /** Full price at start (to hold the remainder again after "Try again" or an upgrade from a preview). */
   price: number;
-  /** Started on a plan with document previews: only `previewKeys` are written until the student upgrades. */
+  /**
+   * Only `previewKeys` are written until the student continues: a Free-plan preview (Chapter One), or the
+   * chapters a paid student chose (`upTo`).
+   */
   preview?: boolean;
   /** Testing only: scales every word range (never set from the setup screen). */
   lengthScale?: number;

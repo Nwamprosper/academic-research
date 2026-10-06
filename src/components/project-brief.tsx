@@ -56,7 +56,6 @@ export function ProjectBrief({
   briefRaw,
   price,
   analysisAvailable,
-  plan,
   className,
   onSaved,
   variant = "research",
@@ -185,7 +184,7 @@ export function ProjectBrief({
       return;
     }
     if (price.blocked) {
-      if (opensUpgradeScreen(price.blocked.reason, plan)) openUpgrade({ reason: price.blocked.reason });
+      if (opensUpgradeScreen(price.blocked.reason)) openUpgrade({ reason: price.blocked.reason });
       setNotice({ text: price.blocked.message, tone: "info" });
       return;
     }
@@ -206,7 +205,7 @@ export function ProjectBrief({
         setShowFields(true);
         return;
       }
-      if (result.reason && opensUpgradeScreen(result.reason, plan)) openUpgrade({ reason: result.reason });
+      if (result.reason && opensUpgradeScreen(result.reason)) openUpgrade({ reason: result.reason });
       setNotice({ text: result.message, tone: result.reason ? "info" : "error" });
     }, () => setNotice({ text: ERROR_COPY.action, tone: "error" }));
   }

@@ -150,8 +150,8 @@ export function NextStepBar({
   /** Explains a blocked option; plan locks and empty coins also open the upgrade screen. */
   function explainBlocked(reason: ReasonCode, message: string) {
     const documentUsed = reason === "DOC_LOCKED";
-    setReply({ text: documentUsed ? UPGRADE_COPY.documentUsed : message, tone: "info", upgrade: suggestsUpgrade(reason, pricing.plan) });
-    if (opensUpgradeScreen(reason, pricing.plan)) openUpgrade({ reason });
+    setReply({ text: documentUsed ? UPGRADE_COPY.documentUsed : message, tone: "info", upgrade: suggestsUpgrade(reason) });
+    if (opensUpgradeScreen(reason)) openUpgrade({ reason });
   }
 
   function start(kind: OutputKind, id: NextStepId | "qa", options: { format?: SummaryFormat; question?: string } = {}) {

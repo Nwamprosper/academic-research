@@ -46,18 +46,18 @@ describe("generate", () => {
   it("routes the task to the right provider and returns text, usage and model", async () => {
     const anthropic = fakeAdapter("anthropic", ["Hello ", "world [P1:c0]."]);
     const result = await generate(
-      { task: "lit-review", system: "sys", context: "<sources/>", messages: [{ role: "user", content: "go" }] },
+      { task: "gap-analysis", system: "sys", context: "<sources/>", messages: [{ role: "user", content: "go" }] },
       { adapters: { anthropic: anthropic.adapter } },
     );
     expect(result).toMatchObject({
-      task: "lit-review",
+      task: "gap-analysis",
       provider: "anthropic",
       model: "claude-opus-5-5",
       text: "Hello world [P1:c0].",
       data: undefined,
       usage,
     });
-    expect(anthropic.calls[0]).toMatchObject({ model: "claude-opus-5-5", maxTokens: 10_000, context: "<sources/>" });
+    expect(anthropic.calls[0]).toMatchObject({ model: "claude-opus-5-5", maxTokens: 5_000, context: "<sources/>" });
     expect(anthropic.calls[0].temperature).toBeUndefined();
   });
 
@@ -71,14 +71,14 @@ describe("generate", () => {
     for await (const delta of stream) seen.push(delta);
     expect(seen).toEqual(["a", "b", "c"]);
     const result = await stream.result;
-    expect(result).toMatchObject({ provider: "anthropic", model: "claude-sonnet-5-5", text: "abc" });
-    expect(anthropic.calls[0]).toMatchObject({ effort: "low", temperature: undefined, maxTokens: 900 });
+    expect(result).toMatchObject({ provider: "anthropic", model: "claude-haiku-4-5", text: "abc" });
+    expect(anthropic.calls[0]).toMatchObject({ effort: undefined, temperature: 0.2, maxTokens: 900 });
   });
 
   it("drops effort for models that do not accept it", () => {
     vi.stubEnv("ANTHROPIC_MODEL_SONNET", "claude-sonnet-4-5-20250929");
-    const { request } = buildProviderRequest({ task: "paper-summary-basic", system: "s", messages: [] });
-    expect(request).toMatchObject({ model: "claude-sonnet-4-5-20250929", effort: undefined, temperature: 0.2 });
+    const { request } = buildProviderRequest({ task: "extract-fields", system: "s", messages: [] });
+    expect(request).toMatchObject({ model: "claude-sonnet-4-5-20250929", effort: undefined, temperature: 0 });
   });
 
   it("exposes a ReadableStream for route handlers", async () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { resolveLayout } from "@/lib/templates/layout";
 import {
   appliesTo,
+  chapterCount,
   chapterTask,
   nextStep,
   planSegments,
@@ -129,5 +130,17 @@ describe("Free-plan previews", () => {
     const shares = planShares("full-project", segments, 180);
     expect(previewPrice("full-project", segments, 180)).toBe((shares.get("prelims") ?? 0) + (shares.get("ch1") ?? 0));
     expect(previewPrice("full-project", segments, 180)).toBeLessThanOrEqual(60);
+  });
+
+  it("writes the first chapters a paid student chooses, priced at their shares", () => {
+    const segments = plan("undergraduate-project");
+    expect(chapterCount(segments)).toBe(5);
+    expect([...previewKeys(segments, 3)]).toEqual(["prelims", "ch1", "ch2", "ch3"]);
+    expect([...previewKeys(segments, 0)]).toEqual(["prelims", "ch1"]);
+    const shares = planShares("full-project", segments, 1800);
+    const three = ["prelims", "ch1", "ch2", "ch3"].reduce((sum, key) => sum + (shares.get(key) ?? 0), 0);
+    expect(previewPrice("full-project", segments, 1800, 3)).toBe(three);
+    expect(previewPrice("full-project", segments, 1800, 3)).toBeLessThan(1800);
+    expect(previewPrice("full-project", segments, 1800, 3)).toBeGreaterThan(previewPrice("full-project", segments, 1800, 1));
   });
 });

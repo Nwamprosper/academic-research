@@ -8,6 +8,8 @@ import { GateError } from "@/lib/billing/errors";
 import {
   canStartFullDocument,
   chargeSegment,
+  defaultPreviewPricer,
+  fullDocumentActionFor,
   reholdFullDocument,
   releaseFullDocument,
   reserveFullDocument,
@@ -27,7 +29,7 @@ import type { ResolvedTemplate } from "@/lib/templates/schema";
 import { isHigherDegree } from "@/lib/work-types";
 import { joinSegments, mergeReferences, sortReferences } from "./assemble";
 import { readMemory, seedMemory, type ProjectMemory } from "./memory";
-import { findPlanned, nextStep, planSegments, planShares, previewKeys, previewPrice, type PlannedSegment } from "./plan";
+import { chapterCount, findPlanned, nextStep, planSegments, planShares, previewKeys, previewPrice, type PlannedSegment } from "./plan";
 import { requestAdvance } from "./schedule";
 import {
   FINISHED_STATUSES,
@@ -190,7 +192,9 @@ export async function startFullDocument(
     select: { id: true, topic: true, title: true, projectType: true, formatCache: true, briefJson: true, briefConfirmedAt: true, citationStyle: true },
   });
   if (!project) return { ok: false, message: E.notFound };
-  const check = await canStartFullDocument(userId, project.projectType);
+  const action = fullDocumentActionFor(project.projectType);
+  const requestedPart = action && setupInput.upTo ? defaultPreviewPricer(action, project.projectType, setupInput.upTo) : undefined;
+  const check = await canStartFullDocument(userId, project.projectType, { partOf: requestedPart });
   if (!check.ok) return { ok: false, message: check.message, reason: check.reason };
   const brief = storedBrief(project);
   if (!brief) return { ok: false, message: E.needBrief, reason: "BRIEF" };
@@ -215,9 +219,20 @@ export async function startFullDocument(
   const template = layout.template;
   const workType = project.projectType ?? "";
   const lengthScale = options.lengthScale && options.lengthScale > 0 && options.lengthScale <= 1 ? options.lengthScale : undefined;
-  const setup: DocumentSetup = { ...setupInput, sourceOrder, price: check.fullPrice, ...(check.preview ? { preview: true } : {}), ...(lengthScale ? { lengthScale } : {}) };
-  const plan = planSegments(template, { workType, studyType: setup.studyType, lengthScale });
-  const unlocked = check.preview ? previewKeys(plan) : null;
+  const plan = planSegments(template, { workType, studyType: setupInput.studyType, lengthScale });
+  const { upTo: requested, ...input } = setupInput;
+  const freePreview = check.preview && !check.part;
+  const upTo = !freePreview && requested && requested < chapterCount(plan) ? requested : undefined;
+  const partial = freePreview || upTo !== undefined;
+  const setup: DocumentSetup = {
+    ...input,
+    sourceOrder,
+    price: check.fullPrice,
+    ...(partial ? { preview: true } : {}),
+    ...(upTo ? { upTo } : {}),
+    ...(lengthScale ? { lengthScale } : {}),
+  };
+  const unlocked = partial ? previewKeys(plan, upTo) : null;
 
   const doc = await db.fullDocument.create({
     data: {
@@ -237,8 +252,11 @@ export async function startFullDocument(
   });
   let held: number;
   try {
-    const reserved = await reserveFullDocument(userId, doc.id, check.action, { previewOf: (full) => previewPrice(check.action, plan, full) });
-    if (Boolean(reserved.preview) !== check.preview) throw new GateError("NEED_UPGRADE", E.planChanged, reserved.wallet);
+    const reserved = await reserveFullDocument(userId, doc.id, check.action, {
+      previewOf: (full) => previewPrice(check.action, plan, full),
+      partOf: upTo ? (full) => previewPrice(check.action, plan, full, upTo) : undefined,
+    });
+    if (Boolean(reserved.preview) !== partial) throw new GateError("NEED_UPGRADE", E.planChanged, reserved.wallet);
     held = reserved.price;
   } catch (error) {
     await db.fullDocument.delete({ where: { id: doc.id } }).catch(() => {});
@@ -246,7 +264,7 @@ export async function startFullDocument(
     throw error;
   }
   await db.fullDocument.update({ where: { id: doc.id }, data: { status: "running" } });
-  log("started", { documentId: doc.id, action: check.action, segments: plan.length, price: held, preview: check.preview });
+  log("started", { documentId: doc.id, action: check.action, segments: plan.length, price: held, preview: check.preview, upTo: upTo ?? null });
   if (options.schedule !== false) await continueDocument(doc.id);
   return { ok: true, documentId: doc.id };
 }
@@ -668,8 +686,8 @@ export async function retryDocument(userId: string, documentId: string): Promise
   if (!doc) return { ok: false, message: E.notFound };
   if (doc.status !== "failed") return { ok: false, message: E.finished };
   const setup = readSetup(doc.setup);
-  // A preview owes only the preview's share; the locked segments are paid for when they are unlocked.
-  const price = setup.preview ? previewPrice(doc.coinAction as FullDocumentAction, planOf(doc), setup.price) : setup.price;
+  // A partial run owes only its share; the locked segments are paid for when they are unlocked.
+  const price = setup.preview ? previewPrice(doc.coinAction as FullDocumentAction, planOf(doc), setup.price, setup.upTo) : setup.price;
   try {
     await reholdFullDocument(userId, documentId, price);
   } catch (error) {
@@ -697,7 +715,9 @@ export async function unlockPreview(userId: string, documentId: string): Promise
       from: "preview",
       onHeld: async (tx) => {
         await tx.documentSegment.updateMany({ where: { documentId, status: "locked" }, data: { status: "queued" } });
-        await tx.fullDocument.update({ where: { id: documentId }, data: { outputId: null, setup: { ...setup, preview: false } as object } });
+        const rest: Record<string, unknown> = { ...setup };
+        delete rest.upTo;
+        await tx.fullDocument.update({ where: { id: documentId }, data: { outputId: null, setup: { ...rest, preview: false } as object } });
       },
     });
   } catch (error) {
@@ -849,8 +869,9 @@ export async function getDocumentView(userId: string, documentId: string) {
     coinsReserved: doc.coinsReserved,
     coinsCharged: doc.coinsCharged,
     /** What this run costs: the preview's share while it is a preview, else the full price. */
-    price: setup.preview ? previewPrice(action, plan, setup.price) : setup.price,
+    price: setup.preview ? previewPrice(action, plan, setup.price, setup.upTo) : setup.price,
     preview: Boolean(setup.preview),
+    upTo: setup.upTo ?? null,
     /** Coins still owed for the whole document (held when a preview is continued). */
     remainingPrice: Math.max(0, setup.price - doc.coinsCharged),
     outputId: doc.outputId,

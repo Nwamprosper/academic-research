@@ -18,11 +18,11 @@ export const EXPORT_COPY = {
     outputHint: "The sources cited in this document.",
   },
   /** Printed diagonally across every page of a Free plan PDF. */
-  watermark: `Prepared with ${APP_NAME} — Free plan`,
+  watermark: `Prepared with ${APP_NAME} — Free version`,
   menuLabel: "Reference style",
   downloadMenu: "Download",
   downloadMenuLabel: "Choose a file type and reference style",
-  locked: "Upgrade to use",
+  locked: "Included in every package",
   styles: { apa: "APA (7th edition)", harvard: "Harvard" },
   currentStyle: "Used on this page",
   preparing: "Preparing your PDF…",

@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => {
     tx,
     db: {
       account: { findUnique: vi.fn(), create: vi.fn() },
-      user: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
+      user: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
       $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
     },
   };
@@ -77,10 +77,11 @@ describe("linkOAuthAccount", () => {
     expect(mocks.tx.user.update).not.toHaveBeenCalled();
   });
 
-  it("returns the linked user without changes when the identity is already linked", async () => {
+  it("returns the linked user when the identity is already linked, ending any re-verification", async () => {
     mocks.db.account.findUnique.mockResolvedValue({ userId: "u3" });
     await expect(linkOAuthAccount(identity)).resolves.toEqual({ ok: true, userId: "u3" });
     expect(mocks.db.user.findUnique).not.toHaveBeenCalled();
+    expect(mocks.db.user.updateMany).toHaveBeenCalledWith({ where: { id: "u3", reverifyRequiredAt: { not: null } }, data: { reverifyRequiredAt: null } });
   });
 
   it("never links by an email the provider did not verify", async () => {

@@ -3,6 +3,7 @@ import { CardBodySkeleton, DashboardCard } from "@/components/dashboard/dashboar
 import { DiscoverBody, PopularBody, SinceVisitBody, SinceVisitCount } from "@/components/dashboard/card-bodies";
 import { CardTabs } from "@/components/dashboard/card-tabs";
 import { DashboardRefresh } from "@/components/dashboard/dashboard-refresh";
+import { OwnedPackages } from "@/components/dashboard/owned-packages";
 import { QuickActions } from "@/components/dashboard/quick-actions";
 import { HomeGreeting } from "@/components/home-greeting";
 import { HomeSearch } from "@/components/home-search";
@@ -54,6 +55,9 @@ export default async function HomePage() {
         {user && (
           <div className="sm:mt-1">
             <QuickActions lockedTypes={lockedTypes} latest={latest && { id: latest.id, title: latest.title, meta: `${latest.when} · ${latest.sources}` }} />
+            <Suspense fallback={null}>
+              <OwnedPackages userId={user.id} />
+            </Suspense>
           </div>
         )}
       </div>

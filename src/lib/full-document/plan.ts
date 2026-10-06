@@ -87,9 +87,9 @@ function planSections(sections: Section[], studyType: StudyType, scale: number):
 }
 
 /**
- * Model route of a written chapter: the strongest model for Chapters One and Two of every chaptered type
- * and for every chapter of a dissertation or thesis; the faster one for an undergraduate's later
- * chapters and for the sections of short papers.
+ * Route of a written chapter: the larger budgets ("full-chapter") for Chapters One and Two of every
+ * chaptered type and for every chapter of a dissertation or thesis; the smaller ones for an
+ * undergraduate's later chapters and for the sections of short papers.
  */
 export function chapterTask(workType: string | null | undefined, number: number): GenerationTask {
   if (isHigherDegree(workType)) return "full-chapter";
@@ -160,17 +160,29 @@ export function planShares(action: FullDocumentAction, plan: PlannedSegment[], p
   return new Map(plan.map((s, i) => [s.key, shares[i]]));
 }
 
-/** Segments a Free-plan preview writes: the preliminary pages and the first body chapter. */
-export function previewKeys(plan: PlannedSegment[]): Set<string> {
-  const first = plan.filter((s) => s.role === "chapter").sort((a, b) => a.order - b.order)[0];
-  return new Set(plan.filter((s) => s.role === "prelims" || s === first).map((s) => s.key));
+export function chapterCount(plan: PlannedSegment[]): number {
+  return plan.filter((s) => s.role === "chapter").length;
 }
 
-/** Coins of a preview: the shares of `previewKeys` out of the full price (so an upgrade holds exactly the rest). */
-export function previewPrice(action: FullDocumentAction, plan: PlannedSegment[], price: number): number {
+/**
+ * Segments of a partial run: the preliminary pages and the first `upTo` body chapters (a Free-plan
+ * preview writes Chapter One only; a paid student may choose "Chapters 1 to 3 only").
+ */
+export function previewKeys(plan: PlannedSegment[], upTo = 1): Set<string> {
+  const chapters = new Set(
+    plan
+      .filter((s) => s.role === "chapter")
+      .sort((a, b) => a.order - b.order)
+      .slice(0, Math.max(1, upTo)),
+  );
+  return new Set(plan.filter((s) => s.role === "prelims" || chapters.has(s)).map((s) => s.key));
+}
+
+/** Coins of a partial run: the shares of `previewKeys` out of the full price (so continuing holds exactly the rest). */
+export function previewPrice(action: FullDocumentAction, plan: PlannedSegment[], price: number, upTo = 1): number {
   const shares = planShares(action, plan, price);
   let sum = 0;
-  for (const key of previewKeys(plan)) sum += shares.get(key) ?? 0;
+  for (const key of previewKeys(plan, upTo)) sum += shares.get(key) ?? 0;
   return sum;
 }
 

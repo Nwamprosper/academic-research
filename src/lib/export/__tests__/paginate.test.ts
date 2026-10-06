@@ -98,4 +98,14 @@ describe("paginate", () => {
     const items = (await (await pdf.getPage(1)).getTextContent()).items.map((it) => ("str" in it ? it.str : ""));
     expect(items.join(" ")).not.toContain("Free plan");
   });
+
+  it("prints the export reference small on every page, title page included, and keeps it in the keywords", async () => {
+    const out = await paginate(await blank(1), await blank(2), { ...OPTIONS, trace: "Ref K7Q2MZP-WM12345678" });
+    const pdf = await getDocumentProxy(new Uint8Array(out));
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const items = (await (await pdf.getPage(i)).getTextContent()).items.map((it) => ("str" in it ? it.str : ""));
+      expect(items).toContain("Ref K7Q2MZP-WM12345678");
+    }
+    expect((await PDFDocument.load(out)).getKeywords()).toBe("Ref K7Q2MZP-WM12345678");
+  });
 });

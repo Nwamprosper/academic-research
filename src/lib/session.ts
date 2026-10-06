@@ -19,8 +19,12 @@ export const getCurrentUser = cache(async () => {
       image: true,
       plan: true,
       planStatus: true,
+      planRenewsAt: true,
+      graceUntil: true,
+      lapsedAt: true,
       emailVerified: true,
       createdAt: true,
+      region: true,
       passwordHash: true,
     },
   });

@@ -3,8 +3,10 @@ import {
   ACTION_COST_DEFAULTS,
   ADDED_DOCUMENT_KINDS,
   ADDED_UPLOAD_KINDS,
+  PACKAGE_DEFAULTS,
   PLAN_DEFAULTS,
   PLAN_IDS,
+  PRICING_DEFAULTS,
   SUPERSEDED_ACTION_COSTS,
   SUPERSEDED_PLAN_VALUES,
   type ActionId,
@@ -12,7 +14,7 @@ import {
   type PlanId,
 } from "./defaults";
 
-type BillingClient = Pick<PrismaClient, "planConfig" | "actionCost">;
+type BillingClient = Pick<PrismaClient, "planConfig" | "actionCost" | "packageConfig" | "pricingConfig">;
 
 function planRow(id: (typeof PLAN_IDS)[number]) {
   return { ...PLAN_DEFAULTS[id] };
@@ -42,10 +44,12 @@ export function supersededPlanUpdates(id: PlanId, row: Partial<Record<keyof Plan
   return out as Partial<PlanDefaults>;
 }
 
+const pricingRows = () => Object.entries(PRICING_DEFAULTS).map(([key, value]) => ({ key, value: value as never }));
+
 /**
- * Writes default plan and cost rows. By default only missing rows are inserted, rows still holding a
- * superseded default move to the current one, and document and upload kinds added since a plan row was
- * seeded are appended, so values edited in the database are kept; `overwrite` restores every row to the defaults.
+ * Writes default tier, package, pricing and cost rows. By default only missing rows are inserted, rows still
+ * holding a superseded default move to the current one, and document and upload kinds added since a tier row
+ * was seeded are appended, so values edited in the database are kept; `overwrite` restores every row.
  */
 export async function seedBillingDefaults(client: BillingClient, options: { overwrite?: boolean } = {}) {
   if (options.overwrite) {
@@ -56,13 +60,21 @@ export async function seedBillingDefaults(client: BillingClient, options: { over
     for (const [action, coins] of Object.entries(ACTION_COST_DEFAULTS)) {
       await client.actionCost.upsert({ where: { action }, create: { action, coins }, update: { coins } });
     }
-    return { plans: PLAN_IDS.length, actions: Object.keys(ACTION_COST_DEFAULTS).length, updated: 0 };
+    for (const row of PACKAGE_DEFAULTS) {
+      await client.packageConfig.upsert({ where: { id: row.id }, create: row, update: row });
+    }
+    for (const row of pricingRows()) {
+      await client.pricingConfig.upsert({ where: { key: row.key }, create: row, update: { value: row.value } });
+    }
+    return { plans: PLAN_IDS.length, actions: Object.keys(ACTION_COST_DEFAULTS).length, packages: PACKAGE_DEFAULTS.length, updated: 0 };
   }
   const plans = await client.planConfig.createMany({ data: PLAN_IDS.map(planRow), skipDuplicates: true });
   const actions = await client.actionCost.createMany({
     data: (Object.keys(ACTION_COST_DEFAULTS) as ActionId[]).map((action) => ({ action, coins: ACTION_COST_DEFAULTS[action] })),
     skipDuplicates: true,
   });
+  const packages = await client.packageConfig.createMany({ data: PACKAGE_DEFAULTS, skipDuplicates: true });
+  await client.pricingConfig.createMany({ data: pricingRows(), skipDuplicates: true });
   let updated = 0;
   for (const [action, old] of Object.entries(SUPERSEDED_ACTION_COSTS) as [ActionId, number[]][]) {
     const result = await client.actionCost.updateMany({
@@ -92,5 +104,5 @@ export async function seedBillingDefaults(client: BillingClient, options: { over
     });
     updated++;
   }
-  return { plans: plans.count, actions: actions.count, updated };
+  return { plans: plans.count, actions: actions.count, packages: packages.count, updated };
 }

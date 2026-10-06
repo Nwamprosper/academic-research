@@ -91,7 +91,7 @@ export const UPLOADS_COPY = {
     FILE_TOO_LARGE: "This file is larger than your plan allows.",
     LIMIT_REACHED: "You have reached this month's uploads for this file type. Upgrade for more, or wait until next month.",
     QUOTA_FULL: "Your storage is full. Delete some files or upgrade for more space.",
-    NEED_UPGRADE: "File uploads are available on Student and Pro.",
+    NEED_UPGRADE: "File uploads are included in every package.",
     EMAIL_UNVERIFIED: "Please verify your email address to upload files.",
   } as Partial<Record<ReasonCode, string>>,
   /** "+" button in the next-step bar and its dialog. */

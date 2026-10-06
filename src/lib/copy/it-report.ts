@@ -18,10 +18,10 @@ export const IT_REPORT_COPY = {
   instructionsPlaceholder: "For example: describe the work in the maintenance unit in more detail.",
   sourcesNotice: "Only the uploaded files and selected papers cited in the report are listed.",
   noSources: "Nothing was cited. Add references if required by your institution.",
-  previewBadge: "Free plan preview",
-  previewNote: "On the Free plan, Chapter One of your IT report is written so you can see the quality.",
+  previewBadge: "Free preview",
+  previewNote: "On Free, Chapter One of your IT report is written so you can see the quality.",
   lockedTitle: "Remaining chapters",
-  lockedBody: "Chapters Two to Five unlock on Student and Pro, where the full report is written in one go.",
+  lockedBody: "Chapters Two to Five unlock with any package, where the full report is written in one go.",
   chapters: {
     rewrite: "Rewrite this chapter",
     rewriteTitle: (title: string) => `Rewrite: ${title}`,

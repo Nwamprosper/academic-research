@@ -1,5 +1,6 @@
 import "server-only";
 import { Resend } from "resend";
+import { BILLING_COPY } from "@/lib/copy/billing";
 import { VERIFY_EMAIL_COPY } from "@/lib/copy/verify-email";
 
 export function emailConfigured() {
@@ -24,6 +25,28 @@ export async function sendVerificationEmail(to: string, verifyUrl: string) {
     to,
     subject: VERIFY_EMAIL_COPY.emailSubject,
     text: VERIFY_EMAIL_COPY.emailBody(verifyUrl),
+  });
+  if (error) throw new Error(`Resend failed: ${error.message}`);
+}
+
+export async function sendCoinExpiryEmail(to: string, coins: number, date: string, appUrl: string) {
+  const resend = new Resend(process.env.RESEND_API_KEY);
+  const { error } = await resend.emails.send({
+    from: process.env.EMAIL_FROM!,
+    to,
+    subject: BILLING_COPY.emails.expirySubject,
+    text: BILLING_COPY.emails.expiryBody(coins, date, appUrl),
+  });
+  if (error) throw new Error(`Resend failed: ${error.message}`);
+}
+
+export async function sendRetentionEmail(to: string, days: number, deletionDate: string, plansUrl: string) {
+  const resend = new Resend(process.env.RESEND_API_KEY);
+  const { error } = await resend.emails.send({
+    from: process.env.EMAIL_FROM!,
+    to,
+    subject: BILLING_COPY.emails.retentionSubject(days),
+    text: BILLING_COPY.emails.retentionBody(days, deletionDate, plansUrl),
   });
   if (error) throw new Error(`Resend failed: ${error.message}`);
 }

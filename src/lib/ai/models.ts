@@ -4,13 +4,13 @@ import type { AIProvider } from "./errors";
 /**
  * Every AI call names a task, never a model id. Change routing here only.
  *
- * Drafting runs on Anthropic Claude only, split by workload:
- * - opus: accuracy-critical, long synthesis across many sources (literature review, background,
- *   discussion, results interpretation, gap analysis). Few calls per user, large outputs, and errors
- *   here are the most costly to the student, so the strongest model is worth its price.
- * - sonnet: structured, high-volume or latency-sensitive work (summaries, extraction, Q&A, edits,
- *   citation checks, reading images, IT reports, presentations, short helpers). Basic summaries and the tiny helpers
- *   also run at low effort with small output caps to keep them fast and cheap.
+ * Writing runs on Anthropic Claude only, split by workload so the coin prices stay affordable:
+ * - opus: short, judgement-heavy synthesis where the strongest model matters most (results
+ *   interpretation, gap analysis, the full document's abstract).
+ * - sonnet: the long writing (literature review, background, discussion, every full-document chapter,
+ *   IT reports, presentations) and structured work (edits, extraction, Q&A, citation checks, images).
+ * - haiku: small helpers (preliminary pages, query rewrites, topic labels, basic summaries, the full
+ *   document's running memory). Haiku takes no effort setting.
  *
  * `embed` is an optional capability: OpenAI embeddings are used only when `OPENAI_API_KEY` is set
  * (see `embeddingsEnabled`). Without it, retrieval uses Postgres full-text search alone.
@@ -47,7 +47,7 @@ export const TASK_KINDS = [
 
 export type TaskKind = (typeof TASK_KINDS)[number];
 export type GenerationTask = Exclude<TaskKind, "embed">;
-export type ModelTier = "opus" | "sonnet" | "openai-embedding";
+export type ModelTier = "opus" | "sonnet" | "haiku" | "openai-embedding";
 export type Effort = "low" | "medium" | "high";
 
 export type TaskRoute = {
@@ -66,12 +66,14 @@ export type TaskRoute = {
 export const DEFAULT_MODELS: Record<ModelTier, string> = {
   opus: "claude-opus-5-5",
   sonnet: "claude-sonnet-5-5",
+  haiku: "claude-haiku-4-5",
   "openai-embedding": "text-embedding-3-small",
 };
 
 export const MODEL_ENV: Record<ModelTier, string> = {
   opus: "ANTHROPIC_MODEL_OPUS",
   sonnet: "ANTHROPIC_MODEL_SONNET",
+  haiku: "ANTHROPIC_MODEL_HAIKU",
   "openai-embedding": "OPENAI_EMBEDDING_MODEL",
 };
 
@@ -99,8 +101,16 @@ const sonnet = (maxTokens: number, contextTokens: number, temperature = 0.2, eff
   contextTokens,
 });
 
+const haiku = (maxTokens: number, contextTokens: number, temperature = 0.2): TaskRoute => ({
+  provider: "anthropic",
+  tier: "haiku",
+  maxTokens,
+  temperature,
+  contextTokens,
+});
+
 export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
-  "paper-summary-basic": sonnet(900, 12_000, 0.2, "low"),
+  "paper-summary-basic": haiku(900, 12_000, 0.2),
   "paper-summary-detailed": sonnet(4_000, 40_000),
   "paper-summary-academic": sonnet(4_000, 40_000),
   "extract-fields": sonnet(3_000, 40_000, 0, "medium"),
@@ -109,9 +119,9 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   qa: sonnet(2_000, 16_000),
   edit: sonnet(6_000, 24_000, 0.3),
   "validate-citations": sonnet(3_000, 24_000, 0),
-  "lit-review": opus(10_000, 80_000),
-  background: opus(6_000, 60_000),
-  discussion: opus(8_000, 60_000),
+  "lit-review": sonnet(10_000, 80_000, 0.3),
+  background: sonnet(6_000, 60_000, 0.3),
+  discussion: sonnet(8_000, 60_000, 0.3),
   "results-interpretation": opus(6_000, 40_000),
   "gap-analysis": opus(5_000, 60_000),
   /** Industrial training report: long, built mostly from the brief and the user's uploads. */
@@ -119,20 +129,20 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   /** Slides (structured JSON) built only from the user's uploaded documents. */
   presentation: sonnet(8_000, 40_000, 0.2),
   /**
-   * Full documents (src/lib/full-document): chapters one and two of every type and every chapter of a
-   * dissertation or thesis on opus; an undergraduate's final chapter and short papers' sections on sonnet.
-   * A chapter longer than one call allows is written in section batches.
+   * Full documents (src/lib/full-document): every chapter on sonnet ("full-chapter" keeps the larger
+   * budgets for Chapters One and Two and for dissertations and theses); the abstract on opus. A chapter
+   * longer than one call allows is written in section batches.
    */
-  "full-prelims": sonnet(2_500, 4_000, 0.3),
-  "full-chapter": opus(16_000, 80_000),
+  "full-prelims": haiku(2_500, 4_000, 0.3),
+  "full-chapter": sonnet(16_000, 80_000, 0.3),
   "full-chapter-sonnet": sonnet(12_000, 60_000, 0.3),
   /** An uploaded chapter restructured to the template (the upload is the input, not retrieved sources). */
   "full-fit-upload": sonnet(16_000, 4_000, 0),
-  "full-abstract": sonnet(1_500, 4_000, 0.2),
-  "full-memory": sonnet(2_000, 2_000, 0, "medium"),
+  "full-abstract": opus(1_500, 4_000),
+  "full-memory": haiku(2_000, 2_000, 0),
   "full-consistency": sonnet(3_000, 4_000, 0, "medium"),
-  "query-rewrite": sonnet(200, 1_000, 0.2, "low"),
-  "topic-label": sonnet(60, 2_000, 0, "low"),
+  "query-rewrite": haiku(200, 1_000, 0.2),
+  "topic-label": haiku(60, 2_000, 0),
   /** Uploaded images: transcription and factual description (vision input). */
   "image-read": sonnet(6_000, 0, 0),
   /** Photos of marked pages: the printed text and the handwritten notes, kept apart (vision input). */

@@ -45,6 +45,8 @@ export type PrintInput = {
   frontContent?: { dedication?: string; acknowledgement?: string; abstract?: string; keywords?: string[] };
   /** Full documents: an appendices page (a placeholder for the student) after the references. */
   appendices?: boolean;
+  /** Export reference (owner's public code and the export's watermark id), printed very small. */
+  trace?: string | null;
 };
 
 /** Plain text as escaped paragraphs (blank lines separate paragraphs). */

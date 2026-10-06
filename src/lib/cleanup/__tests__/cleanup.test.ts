@@ -8,9 +8,24 @@ const mocks = vi.hoisted(() => ({
   },
   deleteBlobs: vi.fn(),
   resumeStuckDocuments: vi.fn(),
+  lapsePlans: vi.fn(),
+  sendRetentionWarnings: vi.fn(),
+  deleteLapsedFiles: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ db: mocks.db }));
+vi.mock("../plan-lapse", () => ({
+  lapsePlans: mocks.lapsePlans,
+  sendRetentionWarnings: mocks.sendRetentionWarnings,
+  deleteLapsedFiles: mocks.deleteLapsedFiles,
+}));
+vi.mock("../billing-tasks", () => ({
+  reconcilePayments: async () => ({ checked: 0 }),
+  expireInactiveCoins: async () => ({ expired: 0 }),
+  closeGroups: async () => ({ groups: 0 }),
+  creditReferrals: async () => ({ credited: 0 }),
+  checkLedger: async () => ({ mismatched: 0 }),
+}));
 vi.mock("@/lib/uploads/blob", () => ({ deleteBlobs: mocks.deleteBlobs }));
 vi.mock("@/lib/full-document/runner", () => ({ resumeStuckDocuments: mocks.resumeStuckDocuments }));
 
@@ -27,6 +42,9 @@ beforeEach(() => {
   mocks.db.export.deleteMany.mockImplementation(async ({ where }) => ({ count: where.id.in.length }));
   mocks.deleteBlobs.mockResolvedValue(true);
   mocks.resumeStuckDocuments.mockResolvedValue({ retried: 0, failed: 0, continued: 0 });
+  mocks.lapsePlans.mockResolvedValue({ lapsed: 0 });
+  mocks.sendRetentionWarnings.mockResolvedValue({ sent: 0, failed: 0, skipped: 0 });
+  mocks.deleteLapsedFiles.mockResolvedValue({ deleted: 0, users: 0 });
 });
 
 describe("cron authorisation", () => {
@@ -52,6 +70,9 @@ describe("cron authorisation", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ ok: true, report: { "expired-exports": { ok: true }, "stuck-full-documents": { ok: true } } });
     expect(mocks.resumeStuckDocuments).toHaveBeenCalledTimes(1);
+    expect(mocks.lapsePlans).toHaveBeenCalledTimes(1);
+    expect(mocks.sendRetentionWarnings).toHaveBeenCalledTimes(1);
+    expect(mocks.deleteLapsedFiles).toHaveBeenCalledTimes(1);
   });
 });
 

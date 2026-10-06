@@ -28,16 +28,21 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
   const [showInstructions, setShowInstructions] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [styleSaved, setStyleSaved] = useState(false);
+  const [upTo, setUpTo] = useState<number | null>(null);
   const [pending, startTransition] = useSafeTransition();
   const [stylePending, startStyle] = useSafeTransition();
   const failed = () => setError(FULL_DOCUMENT_COPY.errors.generic);
+  const part = view.parts.find((p) => p.upTo === upTo) ?? null;
+  const canStart = part ? part.canStart : view.canStart;
+  const blockedMessage = part ? part.blockedMessage : view.blockedMessage;
+  const later = part?.upTo ? new Set(view.steps.map((s) => s.key).filter((key) => !part.keys.includes(key))) : null;
   const shortOfSources = view.sources.have < view.sources.need;
   const startBlockedReason = !view.briefConfirmed
     ? S.basicsMissing
     : shortOfSources
       ? S.sourcesShort(view.sources.need, view.sources.have)
-      : !view.canStart
-        ? view.blockedMessage
+      : !canStart
+        ? blockedMessage
         : null;
   const guideDiffers = view.format.guideStyle && view.format.guideStyle !== view.format.projectStyle && !styleSaved;
   const detailsHref = `/projects/${view.projectId}/documents/new/details`;
@@ -64,6 +69,7 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
         researchQuestions: questions,
         hypotheses,
         instructions,
+        ...(part?.upTo ? { upTo: part.upTo } : {}),
       });
       if (result.ok || result.documentId) {
         clearSetupChoices(view.projectId);
@@ -149,22 +155,53 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
             <p className="mt-0.5">{S.previewNote(view.previewFirst)}</p>
           </div>
         )}
+        {view.parts.length > 0 && (
+          <fieldset className="mt-3">
+            <legend className="text-sm font-semibold text-ink">{S.parts.title}</legend>
+            <p className="mt-0.5 text-xs text-muted">{S.parts.hint}</p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {view.parts.map((p) => {
+                const selected = p.upTo === upTo;
+                return (
+                  <label
+                    key={p.upTo ?? "all"}
+                    className={cx(
+                      "flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2 text-sm transition-colors",
+                      selected ? "border-accent bg-accent-soft" : "border-line hover:bg-sunken",
+                    )}
+                  >
+                    <input type="radio" name="document-part" className="mt-1 accent-accent" checked={selected} onChange={() => setUpTo(p.upTo)} />
+                    <span className="min-w-0">
+                      <span className="block font-medium text-ink">{p.label}</span>
+                      <span className={cx("block text-xs tabular-nums", p.canStart ? "text-muted" : "text-paywall")}>{S.parts.price(p.price)}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
         <ol className="mt-3 space-y-2">
-          {view.steps.map((step) => (
-            <li key={step.key} className="flex items-start gap-2 text-sm">
-              {step.locked ? (
-                <LockIcon className="mt-0.5 size-4 shrink-0 text-faint" />
-              ) : step.upload ? (
-                <UploadIcon className="mt-0.5 size-4 shrink-0 text-accent" />
-              ) : (
-                <CheckIcon className="mt-0.5 size-4 shrink-0 text-faint" />
-              )}
-              <span className={step.locked ? "text-faint" : step.upload ? "font-semibold text-ink" : "text-muted"}>
-                {step.text}
-                {step.locked && <span className="sr-only"> ({S.lockedStep})</span>}
-              </span>
-            </li>
-          ))}
+          {view.steps.map((step) => {
+            const deferred = Boolean(later?.has(step.key));
+            const dim = step.locked || deferred;
+            return (
+              <li key={step.key} className="flex items-start gap-2 text-sm">
+                {dim ? (
+                  <LockIcon className="mt-0.5 size-4 shrink-0 text-faint" />
+                ) : step.upload ? (
+                  <UploadIcon className="mt-0.5 size-4 shrink-0 text-accent" />
+                ) : (
+                  <CheckIcon className="mt-0.5 size-4 shrink-0 text-faint" />
+                )}
+                <span className={dim ? "text-faint" : step.upload ? "font-semibold text-ink" : "text-muted"}>
+                  {step.text}
+                  {step.locked && <span className="sr-only"> ({S.lockedStep})</span>}
+                  {deferred && <span className="sr-only"> ({S.parts.later})</span>}
+                </span>
+              </li>
+            );
+          })}
         </ol>
         {view.uploadTitles.length > 0 && <p className="mt-3 rounded-xl bg-accent-soft px-3 py-2 text-xs leading-relaxed text-accent-ink">{S.uploadNote(view.uploadTitles.join(" and "))}</p>}
         {view.higherDegree && <p className="mt-2 text-xs text-muted">{S.approvalNote}</p>}
@@ -178,13 +215,15 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
           </div>
           <div>
             <h3 className="text-xs font-medium text-faint">{S.costTitle}</h3>
-            <p className="mt-0.5 text-sm text-ink">{view.preview ? S.previewCost(view.price, view.fullPrice) : S.cost(view.price)}</p>
+            <p className="mt-0.5 text-sm text-ink">
+              {view.preview ? S.previewCost(view.price, view.fullPrice) : part?.upTo ? S.parts.partCost(part.price, view.fullPrice) : S.cost(view.price)}
+            </p>
           </div>
         </div>
-        {view.blockedMessage && !view.upgrade && (
+        {blockedMessage && !view.upgrade && (
           <p className="mt-3 flex items-start gap-2 text-xs text-paywall">
             <AlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            {view.blockedMessage}
+            {blockedMessage}
           </p>
         )}
 
@@ -234,7 +273,7 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
               type="button"
               size="lg"
               onClick={start}
-              disabled={pending || Boolean(startBlockedReason) || !view.canStart}
+              disabled={pending || Boolean(startBlockedReason) || !canStart}
               aria-describedby={startBlockedReason ? "start-blocked" : undefined}
             >
               {pending ? <Loader label={S.starting} showLabel /> : view.preview ? S.startPreview : S.start}

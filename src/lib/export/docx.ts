@@ -572,13 +572,16 @@ function runningText(text: string | null | undefined, size: number): Paragraph[]
 }
 
 /** Header and footer of one section: the page number where the template puts it, and the running texts. */
-function headerFooter(layout: DocumentLayout, options: { number: boolean; running: boolean }) {
+function headerFooter(layout: DocumentLayout, options: { number: boolean; running: boolean; trace?: string | null }) {
   const f = layout.formatting;
   const top = f.numbering.page_number_position.startsWith("top");
   const size = Math.min(12, Math.max(9, f.typography.body_size_pt));
   const number = options.number ? [pageNumberParagraph(layout)] : [];
+  const trace = options.trace
+    ? [new Paragraph({ alignment: AlignmentType.RIGHT, spacing: { line: 240, before: 0, after: 0 }, children: [new TextRun({ text: options.trace, size: 12, color: "999999" })] })]
+    : [];
   const header = [...(options.running ? runningText(f.header_footer.header_text, size) : []), ...(top ? number : [])];
-  const footer = [...(options.running ? runningText(f.header_footer.footer_text, size) : []), ...(top ? [] : number)];
+  const footer = [...(options.running ? runningText(f.header_footer.footer_text, size) : []), ...(top ? [] : number), ...trace];
   const empty = () => [new Paragraph({ children: [] })];
   return {
     headers: { default: new Header({ children: header.length ? header : empty() }), first: undefined as Header | undefined },
@@ -652,7 +655,7 @@ export async function buildDocx(input: PrintInput): Promise<Uint8Array> {
       children: front,
     });
   }
-  const hf = headerFooter(layout, { number: true, running: true });
+  const hf = headerFooter(layout, { number: true, running: true, trace: input.trace });
   sections.push({
     properties: { page: { ...page, pageNumbers: continuous && hasFront ? { formatType: NumberFormat.DECIMAL } : { start: 1, formatType: NumberFormat.DECIMAL } } },
     headers: { default: hf.headers.default },
@@ -663,6 +666,7 @@ export async function buildDocx(input: PrintInput): Promise<Uint8Array> {
   const doc = new Document({
     creator: APP_NAME,
     title: `${input.cover.title} \u2013 ${input.cover.documentType}`,
+    ...(input.trace ? { keywords: input.trace } : {}),
     features: { updateFields: true },
     styles: styles(layout),
     numbering: NUMBERING,

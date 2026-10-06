@@ -8,11 +8,9 @@ import { EMPTY_FILTERS, hasFilters, MIN_YEAR, parseFilters, type SearchFilters }
 import { searchAcademicSources, upsertPapers } from "@/lib/academic/search";
 import { AcademicSearchError } from "@/lib/academic/types";
 import { getPlanConfig } from "@/lib/billing/config";
-import { canCreateTopic } from "@/lib/billing/gate";
 import { lockedWorkTypes, workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { PLANS_HREF } from "@/lib/billing/links";
 import { SEARCH_COPY } from "@/lib/copy";
-import { COINS_COPY } from "@/lib/copy/coins";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { db } from "@/lib/db";
 import { guidedProjectFields } from "@/lib/projects/guided";
@@ -111,8 +109,6 @@ async function startGuidedProject(userId: string, plan: string, workType: "it-re
     const limits = await getPlanConfig(plan);
     if (!limits.documentKinds.includes(workType)) return { error: UPGRADE_COPY.reasons.NEED_UPGRADE, upgradeHref: PLANS_HREF };
   }
-  const allowed = await canCreateTopic(userId);
-  if (!allowed.ok) return { error: COINS_COPY.topicLimit(allowed.limit), upgradeHref: PLANS_HREF };
 
   let projectId: string;
   try {
@@ -177,12 +173,6 @@ export async function startResearchAction(_prev: FormState, formData: FormData):
     revalidatePath("/", "layout");
     redirect(`/projects/${existing.id}`);
   }
-
-  if (!existing) {
-    const allowed = await canCreateTopic(user.id);
-    if (!allowed.ok) return { error: COINS_COPY.topicLimit(allowed.limit), upgradeHref: PLANS_HREF };
-  }
-
   const run = { query: existing?.topic ?? topic, filters };
   const fetched = await fetchPapers(run);
   if (fetched.failure) return fetched.failure;

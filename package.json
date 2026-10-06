@@ -15,6 +15,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed-billing": "tsx --env-file-if-exists=.env scripts/seed-billing.ts",
+    "flutterwave:plans": "tsx --env-file-if-exists=.env scripts/flutterwave-plans.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

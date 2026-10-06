@@ -7,8 +7,8 @@ import { resolveLayout } from "@/lib/templates/layout";
 import { getActionCost } from "./config";
 import { GateError } from "./errors";
 import { fullDocumentActionFor, type FullDocumentAction } from "./full-document-pricing";
-import { balances, FULL_DOCUMENT_TERMINAL, getWallet, getWalletSummary, lockWallet, reservations } from "./gate";
-import { applyPoolCharge, evaluateAction } from "./logic";
+import { FULL_DOCUMENT_TERMINAL, gateContext, getWallet, getWalletSummary, lockWallet, writeLedger } from "./gate";
+import { applyCharge, evaluateAction, isPaidPlan } from "./logic";
 import type { ReasonCode, WalletSummary } from "./types";
 
 /**
@@ -39,17 +39,19 @@ const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 };
 export type FullDocumentReason = ReasonCode | "NOT_OFFERED";
 
 /**
- * `price`: what is held now (the preview's share on a plan with document previews); `fullPrice`: the whole
- * document; `preview`: only the preliminary pages and the first chapter will be written.
+ * `price`: what is held now (the preview's share on a plan with document previews, or the chosen chapters'
+ * share on a paid plan); `fullPrice`: the whole document; `preview`: only part of the document will be
+ * written now; `part`: that part is the student's choice (paid plan), not a Free-plan preview.
  */
 export type FullDocumentCheck =
-  | { ok: true; action: FullDocumentAction; price: number; fullPrice: number; preview: boolean; reason: null; wallet: WalletSummary }
+  | { ok: true; action: FullDocumentAction; price: number; fullPrice: number; preview: boolean; part?: boolean; reason: null; wallet: WalletSummary }
   | {
       ok: false;
       action: FullDocumentAction | null;
       price: number;
       fullPrice: number;
       preview: boolean;
+      part?: boolean;
       reason: FullDocumentReason;
       message: string;
       wallet: WalletSummary | null;
@@ -58,11 +60,11 @@ export type FullDocumentCheck =
 /** Preview price from the full price, for the document's template (see `previewPrice` in full-document/plan.ts). */
 export type PreviewPricer = (fullPrice: number) => number;
 
-/** Preview price of a work type from its default template (before the project's own template is resolved). */
-export function defaultPreviewPricer(action: FullDocumentAction, workType: string | null | undefined): PreviewPricer {
+/** Price of a partial run of a work type from its default template (before the project's own template is resolved). */
+export function defaultPreviewPricer(action: FullDocumentAction, workType: string | null | undefined, upTo = 1): PreviewPricer {
   const template = resolveLayout({ kind: "full-document", workType }).template;
   const plan = planSegments(template, { workType, studyType: "quantitative" });
-  return (fullPrice) => previewPrice(action, plan, fullPrice);
+  return (fullPrice) => previewPrice(action, plan, fullPrice, upTo);
 }
 
 /** The document does not exist for this user, or is already finished. */
@@ -82,19 +84,26 @@ async function evaluateFullDocument(
   client: Client,
   userId: string,
   action: FullDocumentAction,
-  options: { excludeFullDocumentId?: string; cost?: number; previewOf?: PreviewPricer; noPreview?: boolean } = {},
+  options: { excludeFullDocumentId?: string; cost?: number; previewOf?: PreviewPricer; partOf?: PreviewPricer; noPreview?: boolean } = {},
 ): Promise<FullDocumentCheck> {
   const loaded = await getWallet(userId, client);
-  const [fullPrice, held] = await Promise.all([options.cost ?? getActionCost(action), reservations(client, userId, { excludeFullDocumentId: options.excludeFullDocumentId })]);
-  const preview = loaded.plan.documentPreview && !options.noPreview;
-  const price = preview && options.previewOf ? options.previewOf(fullPrice) : fullPrice;
+  const [fullPrice, context] = await Promise.all([
+    options.cost ?? getActionCost(action),
+    gateContext(client, userId, action, { excludeFullDocumentId: options.excludeFullDocumentId }),
+  ]);
+  const freePreview = loaded.plan.documentPreview && !options.noPreview;
+  const pricer = freePreview ? options.previewOf : loaded.plan.documentPreview ? undefined : options.partOf;
+  const preview = freePreview || Boolean(pricer);
+  const price = pricer ? pricer(fullPrice) : fullPrice;
   const decision =
     loaded.plan.documentPreview && options.noPreview && loaded.user.emailVerified
       ? ({ ok: false, reason: "NEED_UPGRADE", cost: price } as const)
-      : evaluateAction({ action, cost: price, plan: loaded.plan, wallet: loaded.state, user: loaded.user, ...held, ignoreDailyCap: true });
+      : evaluateAction({ action, cost: price, plan: loaded.plan, wallet: loaded.state, user: loaded.user, ...context });
+  const part = !freePreview && Boolean(pricer);
   const wallet = await getWalletSummary(userId, client);
-  if (decision.ok) return { ok: true, action, price, fullPrice, preview, reason: null, wallet };
-  return { ok: false, action, price, fullPrice, preview, reason: decision.reason, message: reasonMessage(decision.reason, loaded.plan.id), wallet };
+  if (decision.ok) return { ok: true, action, price, fullPrice, preview, part, reason: null, wallet };
+  const message = reasonMessage(decision.reason, { paid: isPaidPlan(loaded.plan), main: context.main });
+  return { ok: false, action, price, fullPrice, preview, part, reason: decision.reason, message, wallet };
 }
 
 /**
@@ -107,7 +116,7 @@ async function evaluateFullDocument(
 export async function canStartFullDocument(
   userId: string,
   workType: string | null | undefined,
-  options: { previewOf?: PreviewPricer } = {},
+  options: { previewOf?: PreviewPricer; partOf?: PreviewPricer } = {},
 ): Promise<FullDocumentCheck> {
   const action = fullDocumentActionFor(workType);
   if (!action) return { ok: false, action: null, price: 0, fullPrice: 0, preview: false, reason: "NOT_OFFERED", message: COINS_COPY.fullDocumentNotOffered, wallet: null };
@@ -117,6 +126,7 @@ export async function canStartFullDocument(
       pricer ??= defaultPreviewPricer(action, workType);
       return pricer(full);
     },
+    partOf: options.partOf,
   });
 }
 
@@ -133,7 +143,7 @@ export async function reserveFullDocument(
   userId: string,
   documentId: string,
   action: FullDocumentAction,
-  options: { previewOf?: PreviewPricer } = {},
+  options: { previewOf?: PreviewPricer; partOf?: PreviewPricer } = {},
 ): Promise<ReserveResult> {
   return db.$transaction(async (tx) => {
     await lockWallet(tx, userId);
@@ -141,7 +151,7 @@ export async function reserveFullDocument(
     if (!doc) throw new FullDocumentBillingError("NOT_FOUND");
     if (FULL_DOCUMENT_TERMINAL.includes(doc.status)) throw new FullDocumentBillingError("FINISHED");
     if (doc.coinsReserved > 0) return { price: doc.coinsReserved, wallet: await getWalletSummary(userId, tx) };
-    const check = await evaluateFullDocument(tx, userId, action, { excludeFullDocumentId: documentId, previewOf: options.previewOf });
+    const check = await evaluateFullDocument(tx, userId, action, { excludeFullDocumentId: documentId, previewOf: options.previewOf, partOf: options.partOf });
     if (!check.ok) throw new GateError(check.reason as ReasonCode, check.message, check.wallet);
     await tx.fullDocument.update({ where: { id: documentId }, data: { coinsReserved: check.price, coinAction: action } });
     return { price: check.price, wallet: check.wallet, preview: check.preview };
@@ -178,26 +188,28 @@ export async function chargeSegment(
     const segment = await tx.documentSegment.findFirst({ where: { id: segmentId, documentId }, select: { id: true, generationId: true } });
     if (!segment) throw new FullDocumentBillingError("NOT_FOUND");
     const note = segmentChargeNote(documentId, segmentId);
-    const already = await tx.coinTransaction.findFirst({ where: { userId, note, coins: { lt: 0 } }, select: { id: true } });
+    const already = await tx.coinLedger.findFirst({ where: { userId, note, coins: { lt: 0 } }, select: { id: true } });
     if (already) return { charged: 0, alreadyCharged: true, wallet: await getWalletSummary(userId, tx) };
 
     const amount = Math.min(Math.max(0, Math.round(coins)), Math.max(0, doc.coinsReserved - doc.coinsCharged));
     if (amount > 0) {
       const loaded = await getWallet(userId, tx);
-      const next = applyPoolCharge(loaded.state, loaded.plan, amount);
+      const next = applyCharge(loaded.state, amount);
       await tx.coinWallet.update({ where: { userId }, data: next });
-      await tx.coinTransaction.create({
-        data: {
-          userId,
+      await writeLedger(
+        tx,
+        userId,
+        {
           action: doc.coinAction,
+          reason: "spend",
           coins: -amount,
-          balanceAfter: balances(next),
           generationId: segment.generationId ?? undefined,
           usageEventId: options.usageEventId,
-          apiCostUsd: options.apiCostUsd != null ? new Prisma.Decimal(options.apiCostUsd.toFixed(6)) : undefined,
+          apiCostUsd: options.apiCostUsd,
           note,
         },
-      });
+        next,
+      );
       await tx.fullDocument.update({ where: { id: documentId }, data: { coinsCharged: { increment: amount } } });
     }
     await tx.documentSegment.update({ where: { id: segment.id }, data: { coins: amount } });

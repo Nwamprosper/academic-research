@@ -20,6 +20,12 @@ const GUIDE_STYLES: Record<string, CitationStyleId> = { apa: "apa", harvard: "ha
 /** `locked`: beyond a Free-plan preview. */
 export type SetupStep = { key: string; text: string; upload: boolean; locked: boolean };
 
+/**
+ * What a paid student may write now: the preliminary pages and the first `upTo` chapters (null: the whole
+ * document), its price, the steps it leaves for later, and whether the coins cover it.
+ */
+export type SetupPart = { upTo: number | null; label: string; price: number; keys: string[]; canStart: boolean; blockedMessage: string | null };
+
 export type SetupView = {
   projectId: string;
   projectTitle: string;
@@ -43,7 +49,11 @@ export type SetupView = {
   upgrade: boolean;
   sources: { have: number; need: number };
   plan: string;
+  /** Paid plans with two or more chapters: write only some chapters now; empty otherwise. */
+  parts: SetupPart[];
 };
+
+const COIN_REASONS = new Set(["OUT_OF_COINS", "RESERVE"]);
 
 /** Everything the setup screen shows; null when the project is missing or its work type has no full document. */
 export async function setupView(userId: string, projectId: string): Promise<SetupView | { redirect: string } | null> {
@@ -91,6 +101,29 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
     return { key: s.key, text: S.steps.chapter(chaptered ? `${name}: ${s.title}` : s.title), upload: false, locked };
   });
   const first = segments.find((s) => s.role === "chapter");
+  const chapters = segments.filter((s) => s.role === "chapter");
+  const parts: SetupPart[] = [];
+  if (!check.preview && check.action && chapters.length >= 2) {
+    const all = segments.map((s) => s.key);
+    parts.push({ upTo: null, label: S.parts.whole, price: check.fullPrice, keys: all, canStart: check.ok, blockedMessage: check.ok ? null : check.message });
+    for (let upTo = chapters.length - 1; upTo >= 1; upTo--) {
+      const price = previewPrice(action, segments, check.fullPrice, upTo);
+      // A shortfall for the whole document may still leave enough for fewer chapters.
+      const partCheck =
+        check.ok || !COIN_REASONS.has(check.reason ?? "")
+          ? check
+          : await canStartFullDocument(userId, project.projectType, { partOf: (full) => previewPrice(action, segments, full, upTo) });
+      const ok = partCheck.ok;
+      parts.push({
+        upTo,
+        label: upTo === 1 ? S.parts.first(FULL_DOCUMENT_COPY.chapterName(1, chapters[0].title, chaptered)) : S.parts.upTo(upTo),
+        price,
+        keys: [...previewKeys(segments, upTo)],
+        canStart: ok,
+        blockedMessage: ok ? null : partCheck.message,
+      });
+    }
+  }
   const guideStyleName = guide?.diff.formatting?.citation?.style?.toLowerCase() ?? "";
   const basicsLabels = S.basicsLabels;
   return {
@@ -123,5 +156,6 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
     upgrade: !check.ok && check.reason === "NEED_UPGRADE",
     sources: { have: project._count.savedPapers + files + (ownWorkOf(project.briefJson) ? 1 : 0), need: sourceMinimum(action, workType) },
     plan: plan.id,
+    parts,
   };
 }

@@ -10,6 +10,8 @@ import { DisplayMenu } from "./display-menu";
 import { HeaderGreeting } from "./header-greeting";
 import { HomeIcon, MenuIcon, PanelLeftIcon, PlusIcon, XIcon } from "./icons";
 import { Logo } from "./logo";
+import { LowCoinReminder } from "./low-coin-reminder";
+import { PlanBanner, type PlanNotice } from "./plan-banner";
 import { ProjectMenuProvider } from "./project-menu";
 import { SidebarProjects, type SidebarProject } from "./sidebar-projects";
 import { ThemeToggle } from "./theme-toggle";
@@ -32,6 +34,8 @@ export function AppShell({
   unverifiedEmail,
   verifyEmailReady = true,
   upgradePlans = [],
+  checkout = false,
+  planNotice = null,
   children,
 }: {
   user: MenuUser;
@@ -44,6 +48,10 @@ export function AppShell({
   verifyEmailReady?: boolean;
   /** Paid plans for the upgrade screen. */
   upgradePlans?: UpgradePlanCard[];
+  /** A payment provider is configured, so upgrade buttons open checkout. */
+  checkout?: boolean;
+  /** Failed renewal or ended plan. */
+  planNotice?: PlanNotice | null;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -68,7 +76,7 @@ export function AppShell({
     );
 
   return (
-    <UpgradeProvider plans={upgradePlans}>
+    <UpgradeProvider plans={upgradePlans} checkout={checkout}>
     <ProjectMenuProvider>
     <div className="flex min-h-dvh">
       {mobileOpen && (
@@ -159,7 +167,9 @@ export function AppShell({
             </div>
           </div>
         </header>
+        {planNotice && <PlanBanner notice={planNotice} />}
         {unverifiedEmail && <VerifyEmailBanner email={unverifiedEmail} canSend={verifyEmailReady} />}
+        {wallet && <LowCoinReminder initial={wallet} />}
         <main className="flex-1">{children}</main>
       </div>
     </div>

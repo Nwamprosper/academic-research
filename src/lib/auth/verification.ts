@@ -16,9 +16,9 @@ export type SendResult =
  * development the link is logged and returned so the page can show it, as for password resets.
  */
 export async function sendVerificationLink(userId: string): Promise<SendResult> {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true, emailVerified: true } });
+  const user = await db.user.findUnique({ where: { id: userId }, select: { email: true, emailVerified: true, reverifyRequiredAt: true } });
   if (!user?.email) return { ok: false, error: "no_email" };
-  if (user.emailVerified) return { ok: false, error: "already_verified" };
+  if (user.emailVerified && !user.reverifyRequiredAt) return { ok: false, error: "already_verified" };
 
   const recent = await db.verificationToken.findFirst({
     where: { userId, createdAt: { gt: new Date(Date.now() - RESEND_INTERVAL_MS) } },
@@ -51,13 +51,16 @@ export async function sendVerificationLink(userId: string): Promise<SendResult> 
   return { ok: true, devUrl: url };
 }
 
-/** Marks the email verified when the token is valid, unused and unexpired. */
+/**
+ * Marks the email verified when the token is valid, unused and unexpired. Also ends the re-verification
+ * required after "Sign out of all devices".
+ */
 export async function verifyEmailToken(token: string): Promise<boolean> {
   const record = await db.verificationToken.findUnique({ where: { tokenHash: hashToken(token) } });
   if (!record || record.usedAt || record.expiresAt < new Date()) return false;
   const now = new Date();
   await db.$transaction([
-    db.user.update({ where: { id: record.userId }, data: { emailVerified: now } }),
+    db.user.update({ where: { id: record.userId }, data: { emailVerified: now, reverifyRequiredAt: null } }),
     db.verificationToken.update({ where: { id: record.id }, data: { usedAt: now } }),
     db.verificationToken.deleteMany({ where: { userId: record.userId, usedAt: null } }),
   ]);

@@ -88,7 +88,7 @@ function contentSlide(d: Draw, deckTitle: string, index: number, total: number) 
  * and grey, strong type and open space) or Studio (a tone per part of the talk, shapes, and a coloured
  * panel where each part begins).
  */
-export async function buildPptx(deck: Deck, meta: { author?: string } = {}): Promise<Buffer> {
+export async function buildPptx(deck: Deck, meta: { author?: string; trace?: string; watermark?: string } = {}): Promise<Buffer> {
   const style = deck.style ?? DEFAULT_SLIDE_STYLE;
   const theme = SLIDE_THEMES[style];
   const places = slidePlaces(deck, theme);
@@ -96,6 +96,8 @@ export async function buildPptx(deck: Deck, meta: { author?: string } = {}): Pro
   pptx.layout = "LAYOUT_WIDE";
   pptx.title = deck.title;
   if (meta.author) pptx.author = meta.author;
+  // Kept in the file properties only, so the slides stay clean.
+  if (meta.trace) pptx.subject = meta.trace;
   pptx.theme = { headFontFace: theme.font, bodyFontFace: theme.font };
 
   const total = deck.slides.length;
@@ -104,6 +106,9 @@ export async function buildPptx(deck: Deck, meta: { author?: string } = {}): Pro
     const d: Draw = { pptx, slide, s, theme, place: places[i], studio: style === "studio" };
     if (s.kind === "title" || s.kind === "closing") coverSlide(d, s.kind === "closing");
     else contentSlide(d, deck.title, i + 1, total);
+    if (meta.watermark) {
+      slide.addText(meta.watermark, { x: MARGIN, y: H - 0.45, w: W - 2 * MARGIN, h: 0.3, fontFace: theme.font, fontSize: 10, color: "8C8C8C", align: "center" });
+    }
     if (s.notes) slide.addNotes(s.notes);
   });
 

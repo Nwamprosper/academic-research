@@ -5,7 +5,7 @@ import { deleteExpiredExports } from "./exports";
 
 /**
  * The daily clean-up job (Vercel Cron → GET /api/cron/cleanup). Each task runs on its own, so one failure
- * never stops the others; 3F adds plan-lapse and file-retention tasks to this list.
+ * never stops the others.
  */
 export type CleanupTask = { name: string; run: (now: Date) => Promise<Record<string, number>> };
 
@@ -19,6 +19,23 @@ export const CLEANUP_TASKS: CleanupTask[] = [
       return resumeStuckDocuments(now);
     },
   },
+  {
+    name: "plan-lapse",
+    run: async (now) => (await import("./plan-lapse")).lapsePlans(now),
+  },
+  {
+    name: "retention-warnings",
+    run: async (now) => (await import("./plan-lapse")).sendRetentionWarnings(now),
+  },
+  {
+    name: "lapsed-file-deletion",
+    run: async (now) => (await import("./plan-lapse")).deleteLapsedFiles(now),
+  },
+  { name: "payment-reconcile", run: async (now) => (await import("./billing-tasks")).reconcilePayments(now) },
+  { name: "coin-expiry", run: async (now) => (await import("./billing-tasks")).expireInactiveCoins(now) },
+  { name: "group-close", run: async (now) => (await import("./billing-tasks")).closeGroups(now) },
+  { name: "referral-credit", run: async (now) => (await import("./billing-tasks")).creditReferrals(now) },
+  { name: "ledger-check", run: async () => (await import("./billing-tasks")).checkLedger() },
 ];
 
 export type CleanupReport = Record<string, { ok: true; result: Record<string, number> } | { ok: false; error: string }>;

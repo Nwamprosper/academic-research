@@ -61,12 +61,11 @@ describe("presentation output", () => {
     expect(pptxFileName("???")).toBe("presentation.pptx");
   });
 
-  it("is routed to Sonnet, costs 25 coins and is included in Student and Pro only", () => {
-    expect(TASK_ROUTES.presentation.tier).toBe("sonnet");
-    expect(ACTION_COST_DEFAULTS.presentation).toBe(25);
-    expect(PLAN_DEFAULTS.student.documentKinds).toContain("presentation");
-    expect(PLAN_DEFAULTS.pro.documentKinds).toContain("presentation");
-    expect(PLAN_DEFAULTS.free.documentKinds).not.toContain("presentation");
+    it("is routed to Sonnet, costs 400 coins and is open to Free for one short deck", () => {
+      expect(TASK_ROUTES.presentation.tier).toBe("sonnet");
+      expect(ACTION_COST_DEFAULTS.presentation).toBe(400);
+      expect(PLAN_DEFAULTS.paid.documentKinds).toContain("presentation");
+      expect(PLAN_DEFAULTS.free.documentKinds).toContain("presentation");
   });
 });
 

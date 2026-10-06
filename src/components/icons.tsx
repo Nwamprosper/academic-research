@@ -86,6 +86,8 @@ export function CoinIcon(props: IconProps) {
 }
 export const MailIcon = (p: IconProps) => <Icon {...p}><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4 7 8 6 8-6" /></Icon>;
 export const LockIcon = (p: IconProps) => <Icon {...p}><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3" /></Icon>;
+export const UsersIcon = (p: IconProps) => <Icon {...p}><circle cx="9" cy="8.5" r="3" /><path d="M3.5 19c.9-2.9 3-4.5 5.5-4.5s4.6 1.6 5.5 4.5M15.5 5.8a3 3 0 0 1 0 5.4M17.5 14.8c1.4.6 2.4 2 3 4.2" /></Icon>;
+export const ShieldIcon = (p: IconProps) => <Icon {...p}><path d="M12 3.5 5 6.5v5c0 4.3 2.9 7.7 7 9 4.1-1.3 7-4.7 7-9v-5Z" /></Icon>;
 export const UploadIcon = (p: IconProps) => <Icon {...p}><path d="M12 15.5V4.5M7.5 9 12 4.5 16.5 9M5 15v3a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18v-3" /></Icon>;
 export const DownloadIcon = (p: IconProps) => <Icon {...p}><path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 15v3a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18v-3" /></Icon>;
 export const SlidersIcon = (p: IconProps) => <Icon {...p}><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></Icon>;

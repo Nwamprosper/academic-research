@@ -13,10 +13,10 @@ import type { ActionPrice, ReasonCode } from "./types";
 export type LockState = "open" | "locked" | "coming-soon";
 
 /** Reasons where a tap opens the upgrade screen rather than only showing a message. */
-const UPGRADE_SCREEN_REASONS = new Set<ReasonCode>(["OUT_OF_COINS", "POOL_EMPTY", "DOC_LOCKED", "NEED_UPGRADE", "EXPORT_LOCKED"]);
+const UPGRADE_SCREEN_REASONS = new Set<ReasonCode>(["OUT_OF_COINS", "RESERVE", "DOC_LOCKED", "NEED_UPGRADE", "EXPORT_LOCKED"]);
 
-export function opensUpgradeScreen(reason: ReasonCode | null | undefined, plan?: string): boolean {
-  return Boolean(reason && UPGRADE_SCREEN_REASONS.has(reason) && suggestsUpgrade(reason, plan));
+export function opensUpgradeScreen(reason: ReasonCode | null | undefined): boolean {
+  return Boolean(reason && UPGRADE_SCREEN_REASONS.has(reason) && suggestsUpgrade(reason));
 }
 
 /** A document option the Free plan has already used (the either-or rule). */
@@ -59,13 +59,13 @@ export function versionHistoryState(plan: { versionHistory: boolean }): LockStat
 
 /**
  * Work types the plan cannot start: the guided IT report or presentation without its document kind, and
- * on Free (no daily cap) the higher degrees, which stay locked there for every kind of work.
+ * the higher degrees without the higher-degree kind.
  */
-export function lockedWorkTypes(plan: { documentKinds: string[]; dailyCap: number | null }): WorkType[] {
+export function lockedWorkTypes(plan: { documentKinds: string[] }): WorkType[] {
   const locked: WorkType[] = [];
   if (!plan.documentKinds.includes("it-report")) locked.push("it-report");
   if (!plan.documentKinds.includes("presentation")) locked.push("presentation");
-  if (plan.dailyCap == null && !plan.documentKinds.includes("full-higher-degree")) locked.push(...HIGHER_DEGREE_WORK_TYPES);
+  if (!plan.documentKinds.includes("full-higher-degree")) locked.push(...HIGHER_DEGREE_WORK_TYPES);
   return locked;
 }
 

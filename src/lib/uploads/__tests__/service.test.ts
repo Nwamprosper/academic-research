@@ -76,6 +76,7 @@ import {
 const E = UPLOADS_COPY.errors;
 const USER = "u1";
 const MB = 1024 * 1024;
+const PAID = PLAN_DEFAULTS.paid;
 const NOW = new Date("2026-10-03T12:00:00Z");
 
 type Account = { plan: string; planStatus: string; emailVerified: Date | null; storageBytesUsed: bigint };
@@ -101,7 +102,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.blob.configured = true;
   mocks.blob.mode = "blob";
-  account = { plan: "student", planStatus: "active", emailVerified: new Date(), storageBytesUsed: BigInt(0) };
+  account = { plan: "paid", planStatus: "active", emailVerified: new Date(), storageBytesUsed: BigInt(0) };
   mocks.db.user.findUniqueOrThrow.mockImplementation(async () => account);
   mocks.db.project.findFirst.mockImplementation(async ({ where }) => (where.id === "p1" && where.userId === USER ? { id: "p1" } : null));
   mocks.db.$transaction.mockImplementation(async (fn: (tx: typeof mocks.db) => unknown) => fn(mocks.db));
@@ -137,17 +138,16 @@ describe("prepareUpload", () => {
   it("maps each plan rule to its reason code", async () => {
     const reason = async (over: Record<string, unknown> = {}) => (await rejection(prepareUpload(USER, body(over), NOW))).reason;
 
-    expect(await reason({ name: "slides.pptx", contentType: "" })).toBe("TYPE_NOT_ALLOWED");
     expect(await reason({ name: "virus.exe", contentType: "" })).toBe("TYPE_NOT_ALLOWED");
-    expect(await reason({ size: 26 * MB })).toBe("FILE_TOO_LARGE");
+    expect(await reason({ size: PAID.maxFileBytes + MB })).toBe("FILE_TOO_LARGE");
 
-    setCounts({ monthly: 15 });
+    setCounts({ monthly: PAID.pdfPerMonth });
     expect(await reason()).toBe("LIMIT_REACHED");
     setCounts();
 
-    account.storageBytesUsed = BigInt(499 * MB);
+    account.storageBytesUsed = PAID.storageQuotaBytes - BigInt(MB);
     expect(await reason()).toBe("QUOTA_FULL");
-    account.storageBytesUsed = BigInt(497 * MB);
+    account.storageBytesUsed = PAID.storageQuotaBytes - BigInt(3 * MB);
     setCounts({ pendingBytes: 2 * MB });
     expect(await reason()).toBe("QUOTA_FULL");
     account.storageBytesUsed = BigInt(0);
@@ -157,7 +157,7 @@ describe("prepareUpload", () => {
     expect(await reason()).toBe("EMAIL_UNVERIFIED");
     account.emailVerified = new Date();
 
-    account.planStatus = "lapsed";
+    account = { ...account, plan: "free", planStatus: "lapsed" };
     expect(await reason()).toBe("NEED_UPGRADE");
     account = { ...account, plan: "free", planStatus: "active" };
     expect(await reason({ name: "photo.png", contentType: "image/png" })).toBe("TYPE_NOT_ALLOWED");
@@ -196,7 +196,7 @@ describe("local development storage", () => {
   it("prepares with every plan check and tells the client to use the local route", async () => {
     const prepared = await prepareUpload(USER, body(), NOW);
     expect(prepared.mode).toBe("local");
-    expect((await rejection(prepareUpload(USER, body({ size: 26 * MB }), NOW))).reason).toBe("FILE_TOO_LARGE");
+    expect((await rejection(prepareUpload(USER, body({ size: PAID.maxFileBytes + MB }), NOW))).reason).toBe("FILE_TOO_LARGE");
     setCounts({ recent: UPLOAD_RATE_LIMIT });
     expect((await rejection(prepareUpload(USER, body(), NOW))).status).toBe(429);
   });
@@ -207,7 +207,7 @@ describe("local development storage", () => {
   });
 
   it("caps the body at the declared size and never above the plan limit for the kind", () => {
-    const student = PLAN_DEFAULTS.student;
+    const student = PLAN_DEFAULTS.paid;
     expect(localUploadLimit(student, "pdf", 2 * MB)).toBe(2 * MB);
     expect(localUploadLimit(student, "pdf", 80 * MB)).toBe(student.maxFileBytes);
     expect(localUploadLimit(student, "image", 40 * MB)).toBe(student.maxImageBytes);
@@ -298,13 +298,12 @@ describe("finaliseUpload", () => {
   it("verifies an Office file, counts its storage and hands it to processing", async () => {
     const docx = await makeDocx(["Hello"]);
     mocks.db.projectFile.findFirst.mockResolvedValue({ ...pending, kind: "docx", bytes: docx.length });
-    account.plan = "pro";
     mocks.blob.blobInfo.mockResolvedValue({ url: "https://blob.example/private/f1", size: docx.length, contentType: "x" });
     mocks.blob.readBlob.mockResolvedValue(docx);
     await expect(finaliseUpload("f1")).resolves.toEqual({ status: "uploaded", process: true });
     const [, bytes, , , quota] = mocks.db.$executeRaw.mock.calls[0];
     expect(bytes).toBe(BigInt(docx.length));
-    expect(quota).toBe(PLAN_DEFAULTS.pro.storageQuotaBytes);
+    expect(quota).toBe(PLAN_DEFAULTS.paid.storageQuotaBytes);
     expect(mocks.db.projectFile.update).toHaveBeenCalledWith({
       where: { id: "f1" },
       data: { bytes: docx.length, pages: null, blobUrl: "https://blob.example/private/f1", error: null },

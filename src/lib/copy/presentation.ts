@@ -23,7 +23,7 @@ export const PRESENTATION_COPY = {
   outputTitle: "Presentation",
   slideCount: (count: number) => `${count} ${count === 1 ? "slide" : "slides"}`,
   download: "Download PowerPoint (.pptx)",
-  downloadLocked: "Downloading is available on Student and Pro.",
+  downloadLocked: "Downloading is included in every package.",
   previous: "Previous slide",
   next: "Next slide",
   slideOf: (index: number, total: number) => `Slide ${index} of ${total}`,

@@ -20,12 +20,15 @@ describe("task routing", () => {
   });
 
   it.each([
-    ["lit-review", "opus"],
-    ["background", "opus"],
-    ["discussion", "opus"],
     ["results-interpretation", "opus"],
     ["gap-analysis", "opus"],
-    ["paper-summary-basic", "sonnet"],
+    ["full-abstract", "opus"],
+    ["lit-review", "sonnet"],
+    ["background", "sonnet"],
+    ["discussion", "sonnet"],
+    ["full-chapter", "sonnet"],
+    ["full-chapter-sonnet", "sonnet"],
+    ["presentation", "sonnet"],
     ["paper-summary-detailed", "sonnet"],
     ["paper-summary-academic", "sonnet"],
     ["extract-fields", "sonnet"],
@@ -35,8 +38,11 @@ describe("task routing", () => {
     ["validate-citations", "sonnet"],
     ["image-read", "sonnet"],
     ["it-report", "sonnet"],
-    ["query-rewrite", "sonnet"],
-    ["topic-label", "sonnet"],
+    ["paper-summary-basic", "haiku"],
+    ["query-rewrite", "haiku"],
+    ["topic-label", "haiku"],
+    ["full-prelims", "haiku"],
+    ["full-memory", "haiku"],
   ] as const)("%s -> %s", (task, tier) => {
     const route = resolveRoute(task);
     expect(route.tier).toBe(tier);
@@ -49,20 +55,25 @@ describe("task routing", () => {
     expect(TASK_ROUTES.embed.tier).toBe("openai-embedding");
   });
 
-  it("keeps the fast Sonnet tasks small and low effort", () => {
-    expect(TASK_ROUTES["paper-summary-basic"]).toMatchObject({ maxTokens: 900, contextTokens: 12_000, effort: "low" });
+  it("keeps the Haiku helpers small and sends them no effort", () => {
+    expect(TASK_ROUTES["paper-summary-basic"]).toMatchObject({ maxTokens: 900, contextTokens: 12_000 });
     expect(TASK_ROUTES["query-rewrite"].maxTokens).toBeLessThanOrEqual(300);
     expect(TASK_ROUTES["topic-label"].maxTokens).toBeLessThanOrEqual(100);
+    for (const task of TASK_KINDS) if (TASK_ROUTES[task].tier === "haiku") expect(TASK_ROUTES[task].effort).toBeUndefined();
     expect(TASK_ROUTES["lit-review"].effort).toBeUndefined();
   });
 
   it("uses defaults, and env overrides at call time", () => {
     vi.stubEnv("ANTHROPIC_MODEL_OPUS", "");
-    expect(resolveRoute("lit-review").model).toBe(DEFAULT_MODELS.opus);
+    expect(resolveRoute("gap-analysis").model).toBe(DEFAULT_MODELS.opus);
     vi.stubEnv("ANTHROPIC_MODEL_OPUS", "  claude-opus-custom ");
-    expect(resolveRoute("lit-review").model).toBe("claude-opus-custom");
+    expect(resolveRoute("gap-analysis").model).toBe("claude-opus-custom");
     vi.stubEnv("ANTHROPIC_MODEL_SONNET", "claude-sonnet-custom");
-    expect(resolveRoute("query-rewrite").model).toBe("claude-sonnet-custom");
+    expect(resolveRoute("lit-review").model).toBe("claude-sonnet-custom");
+    vi.stubEnv("ANTHROPIC_MODEL_HAIKU", "");
+    expect(resolveRoute("query-rewrite").model).toBe(DEFAULT_MODELS.haiku);
+    vi.stubEnv("ANTHROPIC_MODEL_HAIKU", "claude-haiku-custom");
+    expect(resolveRoute("query-rewrite").model).toBe("claude-haiku-custom");
     vi.stubEnv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-large");
     expect(resolveRoute("embed").model).toBe("text-embedding-3-large");
   });
@@ -71,7 +82,7 @@ describe("task routing", () => {
     vi.stubEnv("ANTHROPIC_MODEL_SONNET", `sk-ant-${"x".repeat(90)}`);
     expect(resolveRoute("qa").model).toBe(DEFAULT_MODELS.sonnet);
     vi.stubEnv("ANTHROPIC_MODEL_OPUS", "claude opus");
-    expect(resolveRoute("lit-review").model).toBe(DEFAULT_MODELS.opus);
+    expect(resolveRoute("gap-analysis").model).toBe(DEFAULT_MODELS.opus);
   });
 
   it("enables embeddings only when the OpenAI key is set", () => {

@@ -18,7 +18,7 @@ export type UpgradeRequest = {
 };
 
 /**
- * Student and Pro side by side, from config. A centred dialog from `sm` up and a bottom sheet on narrow
+ * The packages (or the monthly plans abroad) side by side, from config. A centred dialog from `sm` up and a bottom sheet on narrow
  * screens, like the picks sheet. Escape, the backdrop and the close button dismiss it.
  */
 export function UpgradePrompt({
@@ -26,9 +26,11 @@ export function UpgradePrompt({
   plans,
   request,
   onClose,
+  checkout = false,
 }: {
   open: boolean;
   plans: UpgradePlanCard[];
+  checkout?: boolean;
   request: UpgradeRequest | null;
   onClose: () => void;
 }) {
@@ -79,7 +81,7 @@ export function UpgradePrompt({
           </button>
         </div>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        <div className={`mt-5 grid gap-3 ${plans.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
           {plans.map((plan) => (
             <section
               key={plan.id}
@@ -89,23 +91,18 @@ export function UpgradePrompt({
               <h3 id={`${titleId}-${plan.id}`} className="text-base font-bold text-ink">
                 {plan.name}
               </h3>
-              <p className="mt-0.5 text-xs text-muted">{plan.tagline}</p>
+              <p className="mt-0.5 flex-1 text-xs text-muted">{plan.tagline}</p>
               <p className="mt-3">
                 <span className="text-xl font-bold tabular-nums text-ink">{plan.price}</span>{" "}
-                <span className="text-xs text-muted">{UPGRADE_COPY.perMonth}</span>
+                <span className="text-xs text-muted">{plan.monthly ? UPGRADE_COPY.perMonth : UPGRADE_COPY.oneTime}</span>
+              </p>
+              <p className="mt-1 flex items-center gap-1.5 text-[0.8125rem] font-semibold text-ink">
+                <CheckIcon className="size-3.5 shrink-0 text-oa" strokeWidth={2.2} />
+                {plan.coins}
               </p>
               <p className="mt-0.5 text-[0.6875rem] text-faint">{UPGRADE_COPY.vat}</p>
-              {plan.lead && <p className="mt-3 text-xs font-semibold text-ink">{plan.lead}</p>}
-              <ul className={`${plan.lead ? "mt-1.5" : "mt-3"} flex-1 space-y-1.5 text-[0.8125rem]`}>
-                {plan.features.map((feature) => (
-                  <li key={feature} className="flex items-start gap-2 text-ink">
-                    <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-oa" strokeWidth={2.2} />
-                    {feature}
-                  </li>
-                ))}
-              </ul>
               <div className="mt-4">
-                <UpgradeButton />
+                <UpgradeButton plan={plan.id} checkout={checkout} />
               </div>
             </section>
           ))}
@@ -129,7 +126,7 @@ type UpgradeContextValue = { openUpgrade: (request?: UpgradeRequest) => void };
 const UpgradeContext = createContext<UpgradeContextValue | null>(null);
 
 /** Hosts one upgrade screen for the app shell; any component can open it with `useUpgradePrompt`. */
-export function UpgradeProvider({ plans, children }: { plans: UpgradePlanCard[]; children: ReactNode }) {
+export function UpgradeProvider({ plans, checkout = false, children }: { plans: UpgradePlanCard[]; checkout?: boolean; children: ReactNode }) {
   const [request, setRequest] = useState<UpgradeRequest | null>(null);
   const [open, setOpen] = useState(false);
   const openUpgrade = useCallback(
@@ -148,7 +145,7 @@ export function UpgradeProvider({ plans, children }: { plans: UpgradePlanCard[];
   return (
     <UpgradeContext.Provider value={value}>
       {children}
-      {plans.length > 0 && <UpgradePrompt open={open} plans={plans} request={request} onClose={close} />}
+      {plans.length > 0 && <UpgradePrompt open={open} plans={plans} request={request} onClose={close} checkout={checkout} />}
     </UpgradeContext.Provider>
   );
 }

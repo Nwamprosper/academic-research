@@ -1,89 +1,63 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_DEFAULTS, SEMESTER_MONTHS } from "../defaults";
+import { PACKAGE_DEFAULTS, PLAN_DEFAULTS } from "../defaults";
 import type { PlanLimits } from "../logic";
-import { listText, PLAN_ROW_KEYS, planFeatures, planRows, rowsBeyond, semesterSaving } from "../plan-features";
+import { listText, PLAN_ROW_KEYS, planFeatures, planRows, toPackageCard } from "../plan-features";
 
 const plans = Object.values(PLAN_DEFAULTS) as unknown as PlanLimits[];
-const [free, student, pro] = plans;
+const [free, paid] = plans;
 const texts = (rows: ReturnType<typeof planRows>, included: boolean) =>
   rows.flatMap((r) => r.items.filter((i) => i.included === included).map((i) => i.text));
 
 describe("planRows", () => {
-  it("gives every plan the same rows in the same order", () => {
+  it("gives both tiers the same rows in the same order, without topic limits", () => {
     for (const plan of plans) expect(planRows(plan, plans).map((r) => r.key)).toEqual(PLAN_ROW_KEYS);
-    expect(PLAN_ROW_KEYS).toEqual(["coins", "topics", "documents", "uploads", "storage", "export", "extras"]);
+    expect(PLAN_ROW_KEYS).toEqual(["coins", "documents", "uploads", "storage", "export", "extras"]);
   });
 
-  it("describes Free: weekly coins, previews, one small PDF and a marked PDF; higher work locked", () => {
+  it("describes Free: coins once, previews, one 5-slide deck and a marked PDF", () => {
     const rows = planRows(free, plans);
-    const open = texts(rows, true);
-    const locked = texts(rows, false);
-    expect(open).toEqual(
+    expect(texts(rows, true)).toEqual(
       expect.arrayContaining([
-        "60 coins when you join",
-        "15 more every Monday, up to 100",
-        "2 research topics",
+        "150 coins once, when you join",
         "Full projects: preliminary pages and Chapter One",
         "IT (SIWES) reports: preliminary pages and Chapter One",
+        "One PowerPoint presentation of up to 5 slides",
         "1 PDF file a month, up to 5 MB",
         "50 MB of storage",
-        "PDF export with a light Free plan mark",
+        "PDF export with a light Free version mark",
       ]),
     );
-    expect(locked).toEqual(
-      expect.arrayContaining([
-        "PowerPoint presentations",
-        "Masters dissertations and PhD theses",
-        "Word (DOCX) export",
-        "Citation export (BibTeX and RIS)",
-        "Version history (the last 10 versions)",
-      ]),
+    expect(texts(rows, false)).toEqual(
+      expect.arrayContaining(["Masters dissertations and PhD theses", "Word (DOCX) export", "Citation export (BibTeX and RIS)", "Version history (the last 10 versions)"]),
     );
   });
 
-  it("describes Student and Pro from config", () => {
-    const s = texts(planRows(student, plans), true);
-    expect(s).toEqual(
-      expect.arrayContaining([
-        "80 coins a day, up to 500 a month",
-        "5 research topics",
-        "PDF, images and DOCX files, up to 25 MB each",
-        "500 MB of storage",
-        "PDF export",
-        "Word (DOCX) export",
-      ]),
+  it("gives the paid tier everything", () => {
+    const rows = planRows(paid, plans);
+    expect(texts(rows, false)).toEqual([]);
+    expect(texts(rows, true)).toEqual(
+      expect.arrayContaining(["Coins from your packages, plans and top-ups", "Masters dissertations and PhD theses", "PowerPoint presentations", "3 GB of storage", "Word (DOCX) export"]),
     );
-    expect(texts(planRows(student, plans), false)).toEqual(
-      expect.arrayContaining(["Masters dissertations and PhD theses", "Citation export (BibTeX and RIS)"]),
-    );
-    const p = planRows(pro, plans);
-    expect(texts(p, false)).toEqual([]);
-    expect(texts(p, true)).toEqual(expect.arrayContaining(["250 coins a day, up to 2,000 a month", "Unlimited research topics", "3 GB of storage"]));
+    expect(planFeatures(paid, plans)).toContain("Citation export (BibTeX and RIS)");
   });
 
-  it("never mentions priority speed", () => {
-    for (const plan of plans) expect(JSON.stringify(planRows(plan, plans)).toLowerCase()).not.toContain("priority");
-  });
-});
-
-describe("rowsBeyond", () => {
-  it("keeps only what Pro adds to Student, row by row", () => {
-    const beyond = rowsBeyond(planRows(pro, plans), planRows(student, plans));
-    expect(beyond.map((r) => r.key)).toEqual(PLAN_ROW_KEYS);
-    const byKey = Object.fromEntries(beyond.map((r) => [r.key, r.items.map((i) => i.text)]));
-    expect(byKey.documents).toEqual(["Masters dissertations and PhD theses"]);
-    expect(byKey.export).toEqual(["Citation export (BibTeX and RIS)"]);
-    expect(byKey.extras).toEqual(["Version history (the last 10 versions)"]);
-    expect(planFeatures(pro, plans, student)).not.toContain("PDF export");
+  it("never mentions priority speed or topics", () => {
+    for (const plan of plans) {
+      const text = JSON.stringify(planRows(plan, plans)).toLowerCase();
+      expect(text).not.toContain("priority");
+      expect(text).not.toContain("topic");
+    }
   });
 });
 
 describe("helpers", () => {
-  it("joins lists and works out the semester saving", () => {
+  it("joins lists", () => {
     expect(listText(["PDF"])).toBe("PDF");
     expect(listText(["PDF", "images", "DOCX"])).toBe("PDF, images and DOCX");
-    expect(semesterSaving(student, SEMESTER_MONTHS)).toBe(20);
-    expect(semesterSaving(pro, SEMESTER_MONTHS)).toBe(20);
-    expect(semesterSaving(free, SEMESTER_MONTHS)).toBe(0);
+  });
+
+  it("turns a package into a card", () => {
+    const project = PACKAGE_DEFAULTS.find((p) => p.id === "project")!;
+    expect(toPackageCard(project)).toEqual({ id: "project", name: expect.any(String), tagline: expect.any(String), price: "₦15,000", coins: "7,500 coins", monthly: false });
   });
 });

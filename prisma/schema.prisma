@@ -15,12 +15,37 @@ model User {
   name                String
   passwordHash        String?
   image               String?
+  /// Feature tier: "free" | "paid" (any package, activated group seat or running subscription).
   plan                String    @default("free")
   /// Set when the email address is confirmed (verification link or a provider-verified sign-in).
   emailVerified       DateTime?
-  /// "active" | "grace" | "lapsed" | "cancelled"
+  /// "NG" | "INTL": which prices the pricing page opens on (from the country header, user can switch).
+  region              String?
+  /// Nigerian phone number in E.164 form, verified by a one-time code (needed for groups).
+  phone               String?   @unique
+  phoneVerifiedAt     DateTime?
+  /// Short public id printed on exports (never the email).
+  publicCode          String?   @unique
+  /// The user's own referral code.
+  referralCode        String?   @unique
+  /// "user" | "admin" (admins are also listed in ADMIN_EMAILS).
+  role                String    @default("user")
+  /// Raised by "sign out of all devices": tokens carrying an older value are refused.
+  sessionVersion      Int       @default(0)
+  /// After a sign-out of all devices, spending waits until the email is confirmed again.
+  reverifyRequiredAt  DateTime?
+  /// Last coin spend or purchase (coins expire after the inactivity limit).
+  lastActiveAt        DateTime?
+  /// International subscriptions only: "active" | "grace" | "lapsed" | "cancelled". Packages never lapse.
   planStatus          String    @default("active")
+  /// End of the paid subscription period (set by payments; null without a subscription).
   planRenewsAt        DateTime?
+  /// Failed renewal: the plan stays usable until then, then lapses.
+  graceUntil          DateTime?
+  /// When the plan lapsed (view only); uploads are deleted LAPSE_RETENTION_DAYS later.
+  lapsedAt            DateTime?
+  /// Days-before-deletion of the last retention warning sent (30, then 7); cleared on resubscribe.
+  retentionNotice     Int?
   storageBytesUsed    BigInt    @default(0)
   /// Free plan: the one document kind already drafted ("lit-review" | "background").
   freeDocumentType    String?
@@ -42,12 +67,24 @@ model User {
   generations        Generation[]
   usageEvents        UsageEvent[]
   wallet             CoinWallet?
-  coinTransactions   CoinTransaction[]
+  coinLedger         CoinLedger[]
   projectFiles       ProjectFile[]
   exports            Export[]
   fullDocuments      FullDocument[]
   outputVersions     OutputVersion[]
   correctionRounds   CorrectionRound[]
+  subscriptions      Subscription[]
+  payments           Payment[]
+  orders             Order[]
+  entitlements       Entitlement[]
+  groupsCreated      Group[]
+  groupSeats         GroupSeat[]
+  seatAttempts       SeatAttempt[]
+  phoneCodes         PhoneCode[]
+  referralsMade      Referral[]          @relation("referrer")
+  referredBy         Referral?           @relation("referred")
+  walletCredits      WalletCredit[]
+  devices            UserDevice[]
 }
 
 /// Links an OAuth identity (e.g. google) to a user. Sessions stay JWT, so no tokens are stored.
@@ -91,18 +128,15 @@ model VerificationToken {
   @@index([userId, createdAt])
 }
 
-/// Plan limits and prices. Seeded from src/lib/billing/defaults.ts; edit rows to change values.
+/// Feature tiers ("free" | "paid"): what an account may use. Coins are the only other limit.
+/// Seeded from src/lib/billing/defaults.ts; edit rows (or the admin page) to change values.
 model PlanConfig {
-  /// "free" | "student" | "pro"
+  /// "free" | "paid"
   id                String   @id
-  priceKobo         Int
-  currency          String   @default("NGN")
-  dailyCap          Int?
-  monthlyPool       Int?
-  /// Free plan: coins granted once.
+  /// Free tier: coins granted once on signup.
   freeWallet        Int?
-  /// Null = unlimited.
-  topicLimit        Int?
+  /// Free tier: most slides in a presentation (null = no cap).
+  slideCap          Int?
   documentKinds     String[]
   uploadKinds       String[]
   pdfPerMonth       Int      @default(0)
@@ -114,12 +148,6 @@ model PlanConfig {
   storageQuotaBytes BigInt   @default(0)
   canExport         Boolean  @default(false)
   freeDocumentShort Boolean  @default(false)
-  /// Semester pass price (display only until payments); 0 = none.
-  semesterPriceKobo Int      @default(0)
-  /// Free plan: coins added every Monday (WAT) to an active, verified account, up to freeBalanceCap.
-  weeklyTopUp       Int      @default(0)
-  /// Free plan: the weekly top-up never takes the balance above this.
-  freeBalanceCap    Int?
   /// Full documents and IT reports are written as a preview (preliminary pages and the first chapter).
   documentPreview   Boolean  @default(false)
   /// "pdf" | "docx" | "citations"
@@ -138,38 +166,72 @@ model ActionCost {
   updatedAt DateTime @updatedAt
 }
 
-/// Coins per user. Paid plans spend from both the daily cap and the monthly pool; Free spends freeBalance.
+/// What is for sale: Nigerian packages, international monthly plans and top-ups (seeded from defaults,
+/// edited on the admin page). Prices are in minor units (kobo or cents), before VAT.
+model PackageConfig {
+  /// "siwes" | "seminar" | "project" | "intl_student" | "intl_pro" | "topup_ngn_1000" | …
+  id           String   @id
+  /// "package" | "subscription" | "topup"
+  kind         String
+  /// "NGN" | "USD"
+  currency     String
+  priceMinor   Int
+  coins        Int
+  /// Packages: the actions that make up the main deliverable (the finish-line reserve).
+  mainActions  String[] @default([])
+  /// Flutterwave payment plan id for monthly plans (written by scripts/flutterwave-plans.ts).
+  processorPlanId String?
+  active       Boolean  @default(true)
+  sort         Int      @default(0)
+  updatedAt    DateTime @updatedAt
+}
+
+/// Pricing rules as key / JSON value (bundle discount, group seat share, VAT, thresholds, referral rate…).
+model PricingConfig {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/// Coins per user. `balance` never expires while the account is active (packages, top-ups, seats, the free
+/// grant); `monthBalance` is an international plan's monthly pool, reset at renewal and spent first.
+/// Cached from the ledger: every change writes a CoinLedger row in the same transaction.
 model CoinWallet {
-  id                String    @id @default(cuid())
-  userId            String    @unique
-  /// Plan the balances were provisioned for; a plan change re-provisions on the next read.
-  plan              String    @default("free")
-  dailyBalance      Int       @default(0)
-  monthBalance      Int       @default(0)
-  freeBalance       Int       @default(0)
-  spentToday        Int       @default(0)
-  spentMonth        Int       @default(0)
-  spentTotal        Int       @default(0)
-  lastDailyRefillAt DateTime?
-  monthResetAt      DateTime?
-  freeGranted       Boolean   @default(false)
-  /// Free plan: when the last weekly top-up was applied (one per WAT week, Monday to Sunday).
-  lastWeeklyTopUpAt DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  balance       Int       @default(0)
+  monthBalance  Int       @default(0)
+  /// Size of the running international plan's monthly pool (0 without one).
+  monthlyPool   Int       @default(0)
+  monthResetAt  DateTime?
+  spentMonth    Int       @default(0)
+  spentTotal    Int       @default(0)
+  freeGranted   Boolean   @default(false)
+  /// Coins at the start of the current cycle (after the last purchase, top-up or renewal), for reminders.
+  cycleCoins    Int       @default(0)
+  /// Last low-coin reminder shown this cycle (50, then 30); cleared when coins are added.
+  reminderLevel Int?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-model CoinTransaction {
+/// Every coin movement: spend, refund, purchase, top-up, grant, monthly reset, expiry.
+model CoinLedger {
   id            String   @id @default(cuid())
   userId        String
-  /// ActionCost key, or "grant" | "refill" | "reset"
+  /// ActionCost key for spends and refunds, or "grant" | "purchase" | "topup" | "reset" | "expiry" | "seat" | "adjust"
   action        String
-  /// Negative = spend, positive = grant or refill.
+  /// "spend" | "refund" | "purchase" | "topup" | "grant" | "reset" | "expiry" | "adjust"
+  reason        String   @default("spend")
+  /// Negative = spend or expiry, positive = everything else.
   coins         Int
-  /// { daily, month, free } after this transaction
+  /// { balance, month } after this row
   balanceAfter  Json
+  entitlementId String?
+  /// Order, payment or other source of the movement.
+  referenceId   String?
   generationId  String?
   projectFileId String?
   usageEventId  String?
@@ -181,6 +243,7 @@ model CoinTransaction {
 
   @@index([userId, createdAt])
   @@index([generationId])
+  @@index([note])
 }
 
 model Project {
@@ -565,6 +628,8 @@ model Export {
   bytes         Int      @default(0)
   /// "ready" (stored, counted toward storage) | "streamed" (returned directly, never stored)
   status        String   @default("ready")
+  /// Unique id printed on the export with the owner's public code (traceability, not protection).
+  watermarkId   String?  @unique
   expiresAt     DateTime
   createdAt     DateTime @default(now())
 
@@ -602,6 +667,285 @@ model CorrectionRound {
 
   @@index([generationId, createdAt])
   @@index([userId])
+}
+
+/// An international monthly plan (USD, Flutterwave payment plan). Nigerian packages are one-time.
+model Subscription {
+  id                     String    @id @default(cuid())
+  userId                 String
+  /// "intl_student" | "intl_pro"
+  packageId              String
+  /// "flutterwave"
+  processor              String    @default("flutterwave")
+  /// "active" | "attention" (renewal failed, grace) | "cancelled" (runs to period end) | "expired"
+  status                 String    @default("active")
+  processorSubscriptionId String?  @unique
+  processorPlanId        String?
+  customerEmail          String?
+  startsAt               DateTime  @default(now())
+  currentPeriodEnd       DateTime?
+  cancelledAt            DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([userId, status])
+  @@index([customerEmail])
+}
+
+/// A checkout: one or more packages (a bundle), a top-up, a group seat, a group conversion or a monthly
+/// plan. Built and priced on the server only. Kept as a financial record when the user is deleted.
+model Order {
+  id             String    @id @default(cuid())
+  userId         String?
+  /// "package" | "bundle" | "topup" | "group_seat" | "group_convert" | "subscription"
+  kind           String
+  /// `OrderItem[]`: { packageId, priceMinor, coins }
+  items          Json
+  subtotalMinor  Int
+  /// "bundle" | "group" | null
+  discountType   String?
+  discountMinor  Int       @default(0)
+  /// Referral wallet credit applied (kobo).
+  creditMinor    Int       @default(0)
+  vatMinor       Int       @default(0)
+  totalMinor     Int
+  coins          Int
+  /// "NGN" | "USD"
+  currency       String
+  /// "paystack" | "flutterwave" | "credit" (paid entirely with wallet credit)
+  processor      String
+  /// "pending" | "paid" | "failed" | "refunded" | "cancelled"
+  status         String    @default("pending")
+  referralCode   String?
+  groupId        String?
+  groupSeatId    String?
+  termsAcceptedAt DateTime?
+  paidAt         DateTime?
+  fulfilledAt    DateTime?
+  refundedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  payments     Payment[]
+  entitlements Entitlement[]
+  group        Group?        @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+/// One charge attempt with a processor. Kept as a financial record: deleting the user only removes the link.
+model Payment {
+  id               String    @id @default(cuid())
+  userId           String?
+  orderId          String?
+  subscriptionId   String?
+  /// Our reference (tx_ref on Flutterwave).
+  reference        String    @unique
+  /// "paystack" | "flutterwave"
+  processor        String
+  /// The processor's own transaction id (Flutterwave verifies by id).
+  processorTxId    String?
+  /// Total charged, VAT included, in minor units.
+  amountMinor      Int
+  vatMinor         Int       @default(0)
+  currency         String    @default("NGN")
+  /// "order" | "renewal"
+  purpose          String    @default("order")
+  /// "pending" | "success" | "failed" | "abandoned" | "refunded"
+  status           String    @default("pending")
+  channel          String?
+  /// Card or account fingerprint (Paystack authorization signature, Flutterwave card hash) for distinct payers.
+  payerFingerprint String?
+  paidAt           DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  order        Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+/// Webhook events already handled (idempotency), per processor.
+model WebhookEvent {
+  id        String   @id @default(cuid())
+  processor String
+  /// Event name plus reference or id.
+  eventKey  String   @unique
+  event     String
+  createdAt DateTime @default(now())
+}
+
+/// What a user owns: a package, a group seat or a monthly plan, with the coins it granted.
+model Entitlement {
+  id             String   @id @default(cuid())
+  userId         String
+  /// "package" | "group_seat" | "subscription" | "topup"
+  type           String
+  /// PackageConfig id
+  packageId      String
+  coinsGranted   Int
+  orderId        String?
+  groupSeatId    String?  @unique
+  subscriptionId String?
+  /// "active" | "pending" (group seat waiting for 3 members) | "converted" | "refunded" | "expired"
+  status         String   @default("active")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order Order? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+}
+
+/// A group (Nigeria only): 3 to 10 students each buy a seat at the group price within 48 hours.
+model Group {
+  id          String   @id @default(cuid())
+  /// Anonymous code shown in the Group Pool.
+  code        String   @unique
+  creatorId   String?
+  /// "siwes" | "seminar" | "project"
+  packageId   String
+  /// "open" | "full" | "expired"
+  status      String   @default("open")
+  /// Distinct paying members (see `distinctPayers`).
+  paidCount   Int      @default(0)
+  /// Held for manual review (shared devices or networks); seats do not activate while flagged.
+  flagged     Boolean  @default(false)
+  flagReason  String?
+  reviewedAt  DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  creator User?       @relation(fields: [creatorId], references: [id], onDelete: SetNull)
+  seats   GroupSeat[]
+  orders  Order[]
+
+  @@index([status, expiresAt])
+  @@index([creatorId, createdAt])
+}
+
+/// One member's seat in a group. The Seat ID is bound to the verified email at payment.
+model GroupSeat {
+  id          String    @id @default(cuid())
+  groupId     String
+  userId      String
+  /// Personal Seat ID, entered under "Activate my plan".
+  seatId      String    @unique
+  /// "pending" (not paid yet) | "paid" | "activated" | "converted" | "refunded"
+  status      String    @default("pending")
+  orderId     String?   @unique
+  paidAt      DateTime?
+  activatedAt DateTime?
+  phone       String?
+  payerFingerprint String?
+  deviceId    String?
+  ipHash      String?
+  /// Reasons this seat raised a flag ("shared_device", "shared_network", "shared_card").
+  flags       String[]  @default([])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+/// Seat ID entries, for the 5-attempts-then-30-minutes lock.
+model SeatAttempt {
+  id        String   @id @default(cuid())
+  userId    String
+  ok        Boolean
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// A one-time code sent to a phone (Termii token API keeps the code; we keep its pin id).
+model PhoneCode {
+  id        String    @id @default(cuid())
+  userId    String
+  phone     String
+  pinId     String?
+  /// Development without an SMS provider: hash of the code shown on screen.
+  codeHash  String?
+  attempts  Int       @default(0)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// A referred signup and, once they pay for an individual package, the commission owed to the referrer.
+model Referral {
+  id             String    @id @default(cuid())
+  referrerId     String
+  referredId     String    @unique
+  orderId        String?
+  commissionKobo Int       @default(0)
+  /// "signed_up" | "pending" (paid, inside the refund window) | "credited" | "void"
+  status         String    @default("signed_up")
+  voidReason     String?
+  creditableAt   DateTime?
+  creditedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  referrer User @relation("referrer", fields: [referrerId], references: [id], onDelete: Cascade)
+  referred User @relation("referred", fields: [referredId], references: [id], onDelete: Cascade)
+
+  @@index([referrerId, createdAt])
+  @@index([status, creditableAt])
+}
+
+/// Naira wallet credit (referral commissions in, purchases out), in kobo. Balance = sum of rows.
+model WalletCredit {
+  id          String   @id @default(cuid())
+  userId      String
+  amountKobo  Int
+  /// "referral" | "purchase" | "payout" | "adjust"
+  reason      String
+  referenceId String?
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// A signed-in device (browser). At most 2 active per account; "sign out of all devices" revokes them.
+model UserDevice {
+  id         String    @id @default(cuid())
+  userId     String
+  /// Random id kept in the session token.
+  deviceKey  String    @unique
+  /// Long-lived browser cookie id (the same across accounts), for abuse checks.
+  browserId  String?
+  label      String?
+  ipHash     String?
+  lastSeenAt DateTime  @default(now())
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([browserId])
 }
 
 /// An earlier version of an output, kept when the output is rewritten or restored (plans with version

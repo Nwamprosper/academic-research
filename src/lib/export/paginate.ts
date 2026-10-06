@@ -21,6 +21,8 @@ export type PaginateOptions = {
   footerText?: string | null;
   /** Light diagonal text across every page (Free plan exports). */
   watermark?: string | null;
+  /** Export reference ("Ref K7Q2MZP-9F3C1A2B"), printed very small at the foot of every page and kept in the keywords. */
+  trace?: string | null;
 };
 
 const ROMAN: [number, string][] = [
@@ -127,6 +129,17 @@ export async function paginate(front: Uint8Array | null, body: Uint8Array, optio
   if (mark) {
     const markFont = await doc.embedFont(StandardFonts.Helvetica);
     for (const page of doc.getPages()) drawWatermark(page, mark, markFont);
+  }
+
+  const trace = options.trace ? winAnsi(options.trace) : "";
+  if (trace) {
+    const traceSize = 6;
+    for (const page of doc.getPages()) {
+      const { width } = page.getSize();
+      const x = width - options.marginsCm.right * PT_PER_CM - font.widthOfTextAtSize(trace, traceSize);
+      page.drawText(trace, { x, y: traceSize * 1.5, size: traceSize, font, color: rgb(0.6, 0.6, 0.6) });
+    }
+    doc.setKeywords([trace]);
   }
 
   const nums = continuous ? [0, { S: "D" }] : [0, { S: "r" }, frontCount, { S: "D" }];

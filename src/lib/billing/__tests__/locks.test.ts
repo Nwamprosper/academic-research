@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_DEFAULTS } from "../defaults";
+import { PACKAGE_DEFAULTS, PLAN_DEFAULTS } from "../defaults";
 import {
   exportFormatState,
   exportState,
@@ -16,8 +16,9 @@ import { upgradePlanCards } from "../plan-features";
 import type { ActionPrice, ReasonCode } from "../types";
 
 const price = (reason: ReasonCode | null): ActionPrice => ({ coins: 10, blocked: reason ? { reason, message: "m" } : null });
+const { free, paid } = PLAN_DEFAULTS;
 
-describe("lock helpers for the Free plan", () => {
+describe("lock helpers", () => {
   it("shows the used free document as locked", () => {
     expect(isDocumentUsed(price("DOC_LOCKED"))).toBe(true);
     expect(isPlanLocked(price("DOC_LOCKED"))).toBe(true);
@@ -26,46 +27,40 @@ describe("lock helpers for the Free plan", () => {
     expect(isDocumentUsed(price(null))).toBe(false);
   });
 
-  it("locks the IT report on Free and shows it as coming soon on paid plans", () => {
+  it("locks the IT report only when the tier lacks it", () => {
     expect(itReportState(price("NEED_UPGRADE"))).toBe("locked");
     expect(itReportState(undefined)).toBe("locked");
     expect(itReportState(price(null))).toBe("open");
-    expect(itReportState(price("DAILY_LIMIT"))).toBe("open");
+    expect(itReportState(price("BUSY"))).toBe("open");
   });
 
-  it("locks export and uploads by plan", () => {
-    expect(exportState(PLAN_DEFAULTS.free)).toBe("open");
-    expect(exportState(PLAN_DEFAULTS.student)).toBe("open");
-    expect(exportState(PLAN_DEFAULTS.pro, "active")).toBe("open");
-    expect(exportState(PLAN_DEFAULTS.student, "lapsed")).toBe("locked");
+  it("locks export formats, version history and uploads by tier", () => {
+    expect(exportState(free)).toBe("open");
+    expect(exportState(paid, "active")).toBe("open");
     expect(exportState({ canExport: false })).toBe("locked");
-    expect(exportFormatState(PLAN_DEFAULTS.free, "pdf")).toBe("open");
-    expect(exportFormatState(PLAN_DEFAULTS.free, "docx")).toBe("locked");
-    expect(exportFormatState(PLAN_DEFAULTS.student, "docx")).toBe("open");
-    expect(exportFormatState(PLAN_DEFAULTS.student, "citations")).toBe("locked");
-    expect(exportFormatState(PLAN_DEFAULTS.pro, "citations")).toBe("open");
-    expect(exportFormatState(PLAN_DEFAULTS.pro, "docx", "lapsed")).toBe("locked");
-    expect(versionHistoryState(PLAN_DEFAULTS.student)).toBe("locked");
-    expect(versionHistoryState(PLAN_DEFAULTS.pro)).toBe("open");
-    expect(uploadState(PLAN_DEFAULTS.free)).toBe("open");
+    expect(exportFormatState(free, "pdf")).toBe("open");
+    expect(exportFormatState(free, "docx")).toBe("locked");
+    expect(exportFormatState(paid, "docx")).toBe("open");
+    expect(exportFormatState(paid, "citations")).toBe("open");
+    expect(exportFormatState(paid, "docx", "lapsed")).toBe("locked");
+    expect(versionHistoryState(free)).toBe("locked");
+    expect(versionHistoryState(paid)).toBe("open");
+    expect(uploadState(free)).toBe("open");
     expect(uploadState({ uploadKinds: [] })).toBe("locked");
-    expect(uploadState(PLAN_DEFAULTS.pro)).toBe("open");
   });
 
-  it("locks presentations and higher degrees on Free, higher degrees stay selectable on Student", () => {
-    expect(lockedWorkTypes(PLAN_DEFAULTS.free)).toEqual(["presentation", "masters-dissertation", "phd-thesis"]);
-    expect(lockedWorkTypes(PLAN_DEFAULTS.student)).toEqual([]);
-    expect(lockedWorkTypes(PLAN_DEFAULTS.pro)).toEqual([]);
-    expect(lockedWorkTypes({ documentKinds: ["lit-review"], dailyCap: null })).toEqual(["it-report", "presentation", "masters-dissertation", "phd-thesis"]);
+  it("locks higher degrees on Free; any package unlocks every work type", () => {
+    expect(lockedWorkTypes(free)).toEqual(["masters-dissertation", "phd-thesis"]);
+    expect(lockedWorkTypes(paid)).toEqual([]);
+    expect(lockedWorkTypes({ documentKinds: ["lit-review"] })).toEqual(["it-report", "presentation", "masters-dissertation", "phd-thesis"]);
   });
 
-  it("opens the upgrade screen for empty coins and locked features, not for daily limits or email", () => {
-    for (const reason of ["OUT_OF_COINS", "POOL_EMPTY", "DOC_LOCKED", "NEED_UPGRADE", "EXPORT_LOCKED"] as const) {
-      expect(opensUpgradeScreen(reason, "free")).toBe(true);
+  it("opens the upgrade screen for empty coins, the reserve and locked features, not for busy or email", () => {
+    for (const reason of ["OUT_OF_COINS", "RESERVE", "DOC_LOCKED", "NEED_UPGRADE", "EXPORT_LOCKED"] as const) {
+      expect(opensUpgradeScreen(reason)).toBe(true);
     }
-    expect(opensUpgradeScreen("POOL_EMPTY", "pro")).toBe(false);
-    expect(opensUpgradeScreen("DAILY_LIMIT", "student")).toBe(false);
-    expect(opensUpgradeScreen("EMAIL_UNVERIFIED", "free")).toBe(false);
+    expect(opensUpgradeScreen("BUSY")).toBe(false);
+    expect(opensUpgradeScreen("EMAIL_UNVERIFIED")).toBe(false);
     expect(opensUpgradeScreen(null)).toBe(false);
   });
 
@@ -79,13 +74,14 @@ describe("lock helpers for the Free plan", () => {
     expect(freeDocumentPromptDue({ ...base, coinAction: "qa" })).toBe(false);
   });
 
-  it("builds Student and Pro cards side by side from config, with NGN prices", () => {
-    const cards = upgradePlanCards(Object.values(PLAN_DEFAULTS));
-    expect(cards.map((c) => c.id)).toEqual(["student", "pro"]);
-    expect(cards[0].price).toBe("NGN 7,500");
-    expect(cards[0].features).toContain("PDF export");
-    expect(cards[1].lead).toBe("Everything in Student, plus:");
-    expect(cards[1].features).not.toContain("PDF export");
-    expect(cards[1].features).toContain("Citation export (BibTeX and RIS)");
+  it("builds package cards for Nigeria and monthly plans abroad", () => {
+    const catalogue = PACKAGE_DEFAULTS.map((p) => ({ ...p, processorPlanId: null, active: true }));
+    const ng = upgradePlanCards(catalogue, "NG");
+    expect(ng.map((c) => c.id)).toEqual(["siwes", "seminar", "project"]);
+    expect(ng[0]).toMatchObject({ price: "₦7,000", coins: "3,500 coins", monthly: false });
+    const intl = upgradePlanCards(catalogue, "INTL");
+    expect(intl.map((c) => c.id)).toEqual(["intl_student", "intl_pro"]);
+    expect(intl[0]).toMatchObject({ price: "$10", monthly: true });
+    expect(upgradePlanCards(catalogue.map((p) => ({ ...p, active: p.id !== "seminar" })), "NG").map((c) => c.id)).toEqual(["siwes", "project"]);
   });
 });

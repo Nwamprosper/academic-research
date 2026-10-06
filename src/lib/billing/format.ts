@@ -6,6 +6,14 @@ export function formatNaira(kobo: number): string {
   return `NGN ${naira.toLocaleString("en-GB", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 
+/** "₦7,000" from kobo or "$10" from cents. */
+export function formatMoney(minor: number, currency: string): string {
+  const major = minor / 100;
+  const digits = { minimumFractionDigits: Number.isInteger(major) ? 0 : 2, maximumFractionDigits: 2 };
+  if (currency === "USD") return `$${major.toLocaleString("en-US", digits)}`;
+  return `₦${major.toLocaleString("en-GB", digits)}`;
+}
+
 /** "Sun 4 Oct, 00:00 WAT" */
 export function formatRefillTime(iso: string): string {
   const text = new Intl.DateTimeFormat("en-GB", {

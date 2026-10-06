@@ -190,7 +190,7 @@ export function useProjectUploads(projectId: string, plan: string, filesConfig: 
     });
     if (!result.ok) {
       patch(key, { phase: "error", error: result.message });
-      if (result.reason && opensUpgradeScreen(result.reason, plan)) openUpgrade({ reason: result.reason });
+      if (result.reason && opensUpgradeScreen(result.reason)) openUpgrade({ reason: result.reason });
       if (result.fileId) await refresh();
       return;
     }

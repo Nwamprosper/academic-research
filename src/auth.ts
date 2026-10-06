@@ -3,8 +3,12 @@ import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { headers } from "next/headers";
 import { db } from "@/lib/db";
 import { isProviderConfigured, linkOAuthAccount, userIdForAccount } from "@/lib/oauth";
+import { DEVICE_CHECK_MS, deviceLabel, registerDevice, sessionStillValid } from "@/lib/security/devices";
+import { browserId } from "@/lib/security/browser";
+import { saltedHash } from "@/lib/security/hash";
 
 const credentialsSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -77,11 +81,36 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       // The JWT itself is re-issued with the long maxAge, so short sessions are enforced here.
       if (typeof token.expiresAt === "number" && Date.now() / 1000 > token.expiresAt) return null;
+      if (!token.sub) return token;
+      if (account || user) {
+        const h = await headers().catch(() => null);
+        const ip = h?.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+        const device = await registerDevice(token.sub, {
+          label: deviceLabel(h?.get("user-agent") ?? null),
+          ipHash: ip ? saltedHash(`ip:${ip}`) : null,
+          browserId: await browserId(),
+        });
+        token.deviceKey = device.deviceKey;
+        token.sessionVersion = device.sessionVersion;
+        token.checkedAt = Date.now();
+        return token;
+      }
+      // Signed out on another device, or "sign out of all devices": checked every few minutes.
+      if (typeof token.checkedAt !== "number" || Date.now() - token.checkedAt > DEVICE_CHECK_MS) {
+        const valid = await sessionStillValid(
+          token.sub,
+          typeof token.deviceKey === "string" ? token.deviceKey : undefined,
+          typeof token.sessionVersion === "number" ? token.sessionVersion : 0,
+        );
+        if (!valid) return null;
+        token.checkedAt = Date.now();
+      }
       return token;
     },
     session({ session, token }) {
       if (token.sub) session.user.id = token.sub;
       if (typeof token.method === "string") session.authMethod = token.method;
+      if (typeof token.deviceKey === "string") session.deviceKey = token.deviceKey;
       return session;
     },
   },

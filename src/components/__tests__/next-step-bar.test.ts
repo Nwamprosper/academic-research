@@ -25,7 +25,7 @@ describe("next-step bar options", () => {
     expect(bar).toMatch(/offer\.upgrade/);
     expect(FULL_DOCUMENT_COPY.option("project")).toBe("Write full project");
     expect(FULL_DOCUMENT_COPY.option("thesis")).toBe("Write full thesis");
-    expect(FULL_DOCUMENT_COPY.optionUpgrade).toBe("Available on Pro");
+    expect(FULL_DOCUMENT_COPY.optionUpgrade).toBe("Included in every package");
     expect(FULL_DOCUMENT_COPY.optionPrice(1200)).toBe("1,200 coins");
   });
 

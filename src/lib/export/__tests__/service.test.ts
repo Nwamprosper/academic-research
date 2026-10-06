@@ -29,6 +29,11 @@ vi.mock("@/lib/billing/config", async () => {
 });
 vi.mock("@/lib/uploads/blob", () => ({ blobConfigured: () => mocks.blobConfigured.value, writeBlob: mocks.writeBlob }));
 vi.mock("../assets", () => ({ printAssets: async () => ({ fontCss: "", sansCss: "", mathCss: "" }) }));
+vi.mock("../trace", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../trace")>()),
+  ensurePublicCode: async () => "K7Q2MZP",
+  newWatermarkId: () => "WM12345678",
+}));
 vi.mock("../pdf", async () => {
   class BrowserUnavailableError extends Error {}
   return { BrowserUnavailableError, renderPdf: mocks.renderPdf };
@@ -70,7 +75,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.blobConfigured.value = false;
   mocks.db.generation.findFirst.mockResolvedValue(output());
-  mocks.db.user.findUnique.mockResolvedValue({ plan: "student" });
+  mocks.db.user.findUnique.mockResolvedValue({ plan: "paid" });
   mocks.db.export.count.mockResolvedValue(0);
   mocks.db.export.create.mockResolvedValue({ id: "e1" });
   mocks.db.paper.findMany.mockResolvedValue([{ id: "p1", authors: [{ name: "Jane Smith" }], year: 2021, title: "T", venue: null, doi: null, landingUrl: null }]);
@@ -254,13 +259,19 @@ describe("createExport output", () => {
   it("marks Free plan PDFs with the watermark and leaves paid plans unmarked", async () => {
     await createExport("u1", args(), NOW);
     expect(mocks.renderPdf.mock.calls[0][2].paginate.watermark).toBeUndefined();
-    mocks.db.user.findUnique.mockResolvedValue({ plan: "pro" });
+    mocks.db.user.findUnique.mockResolvedValue({ plan: "paid" });
     await createExport("u1", args(), NOW);
     expect(mocks.renderPdf.mock.calls[1][2].paginate.watermark).toBeUndefined();
     mocks.db.user.findUnique.mockResolvedValue({ plan: "free" });
     await createExport("u1", args(), NOW);
     expect(mocks.renderPdf.mock.calls[2][2].paginate.watermark).toBe(EXPORT_COPY.watermark);
-    expect(EXPORT_COPY.watermark).toBe("Prepared with Academic Research — Free plan");
+    expect(EXPORT_COPY.watermark).toBe("Prepared with Academic Research — Free version");
+  });
+
+  it("prints the owner's public code and the file's watermark id, and records the id", async () => {
+    await createExport("u1", args(), NOW);
+    expect(mocks.renderPdf.mock.calls[0][2].paginate.trace).toBe("Ref K7Q2MZP-WM12345678");
+    expect(mocks.db.export.create.mock.calls[0][0].data).toMatchObject({ watermarkId: "WM12345678" });
   });
 
   it("falls back to a direct download when storing fails", async () => {

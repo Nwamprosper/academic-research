@@ -13,6 +13,7 @@ export type TokenCounts = {
 const INPUT_INCLUDES_CACHE: Record<PricedTier, boolean> = {
   opus: false,
   sonnet: false,
+  haiku: false,
   "openai-embedding": true,
 };
 

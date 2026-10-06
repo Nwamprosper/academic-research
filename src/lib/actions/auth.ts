@@ -15,6 +15,7 @@ import { emailConfigured, sendPasswordResetEmail } from "@/lib/email";
 import { formatName } from "@/lib/format-name";
 import { isProviderConfigured } from "@/lib/oauth";
 import { isOAuthProviderId } from "@/lib/oauth-providers";
+import { attachReferralFromCookie } from "@/lib/referrals/cookie";
 import { createResetToken, hashToken } from "@/lib/tokens";
 import type { FormState } from "./state";
 
@@ -65,6 +66,7 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
       passwordHash: await bcrypt.hash(parsed.data.password, 12),
     },
   });
+  await attachReferralFromCookie(user.id).catch((error) => console.error(JSON.stringify({ event: "referral.attach_failed", error: error instanceof Error ? error.name : "UnknownError" })));
   // Sign-in continues even if the email fails; the app-shell banner offers "Resend link".
   await sendVerificationLink(user.id).catch((error) => console.error(error));
 

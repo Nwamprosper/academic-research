@@ -1,14 +1,13 @@
 import { planName } from "@/lib/copy/plans";
 import { cx } from "./ui";
 
-/** Tones per plan: Free neutral, Student accent, Pro gold (the coin colours). */
+/** Tones per tier: Free neutral, paid gold (the coin colours). */
 const TONE: Record<string, string> = {
   free: "bg-sunken text-muted ring-line",
-  student: "bg-accent-soft text-accent-ink ring-accent/25",
-  pro: "bg-coin-tint text-coin-ink ring-coin-gold-deep/40",
+  paid: "bg-coin-tint text-coin-ink ring-coin-gold-deep/40",
 };
 
-/** Small plan label ("Free", "Student", "Pro"), used by the account menu and the account page. */
+/** Small tier label ("Free", "Paid"), used by the account menu and the account page. */
 export function PlanBadge({ plan, className }: { plan: string; className?: string }) {
   return (
     <span

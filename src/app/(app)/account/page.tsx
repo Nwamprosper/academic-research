@@ -1,16 +1,22 @@
 import Link from "next/link";
+import { auth } from "@/auth";
+import { DeviceList } from "@/components/device-list";
 import { StorageBar } from "@/components/storage-bar";
 import { PlanBadge } from "@/components/plan-badge";
 import { SignOutButton } from "@/components/sign-out-button";
 import { buttonClass, Card } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
-import { devResetCoinsAction, devSetPlanAction } from "@/lib/actions/billing-dev";
-import { PLAN_IDS } from "@/lib/billing/defaults";
-import { PLANS_HREF } from "@/lib/billing/links";
+import { devAddCoinsAction, devGrantPackageAction, devResetCoinsAction } from "@/lib/actions/billing-dev";
+import { isAdminEmail } from "@/lib/admin/access";
+import { ADMIN_COPY } from "@/lib/copy/admin";
+import { getPackages, getPricing } from "@/lib/billing/config";
+import { BILLING_HREF, PRICING_HREF, WALLET_HREF } from "@/lib/billing/links";
+import { packageName } from "@/lib/copy/billing";
 import { COINS_COPY } from "@/lib/copy/coins";
-import { PLANS_COPY, planName } from "@/lib/copy/plans";
+import { PLANS_COPY } from "@/lib/copy/plans";
 import { db } from "@/lib/db";
 import { formatName } from "@/lib/format-name";
+import { listDevices } from "@/lib/security/devices";
 import { requireUser } from "@/lib/session";
 import { storageSummary } from "@/lib/uploads/service";
 
@@ -18,17 +24,23 @@ export const metadata = { title: "Account" };
 
 const PROVIDER_LABELS: Record<string, string> = { google: "Google" };
 
+const linkClass = "text-xs font-semibold text-accent-ink hover:underline";
+
 export default async function AccountPage() {
   const user = await requireUser();
-  const [projects, savedPapers, searches, accounts, hasPassword, storage] = await Promise.all([
+  const devTools = process.env.NODE_ENV !== "production";
+  const [projects, savedPapers, searches, accounts, hasPassword, storage, devices, pricing, session, packages] = await Promise.all([
     db.project.count({ where: { userId: user.id } }),
     db.savedPaper.count({ where: { project: { userId: user.id } } }),
     db.search.count({ where: { userId: user.id } }),
     db.account.findMany({ where: { userId: user.id }, select: { provider: true } }),
     db.user.count({ where: { id: user.id, passwordHash: { not: null } } }),
     storageSummary(user.id),
+    listDevices(user.id),
+    getPricing(),
+    auth(),
+    devTools ? getPackages() : [],
   ]);
-  const devTools = process.env.NODE_ENV !== "production";
 
   const methods = [
     ...(hasPassword ? ["Email and password"] : []),
@@ -43,13 +55,26 @@ export default async function AccountPage() {
       "Plan",
       <span key="plan" className="flex flex-wrap items-center gap-3">
         <PlanBadge plan={user.plan} />
-        <Link href={PLANS_HREF} className="text-xs font-semibold text-accent-ink hover:underline">
+        <Link href={PRICING_HREF} className={linkClass}>
           {COINS_COPY.viewPlans}
+        </Link>
+        <Link href={BILLING_HREF} className={linkClass}>
+          {PLANS_COPY.billingLink}
+        </Link>
+        <Link href={WALLET_HREF} className={linkClass}>
+          {PLANS_COPY.walletLink}
         </Link>
       </span>,
     ],
     ["Member since", user.createdAt.toLocaleDateString("en-GB", { dateStyle: "long" })],
   ];
+
+  const deviceRows = devices.map((d) => ({
+    id: d.id,
+    label: d.label ?? "Unknown browser",
+    lastSeen: d.lastSeenAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
+    current: d.deviceKey === session?.deviceKey,
+  }));
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6 sm:px-6">
@@ -85,6 +110,8 @@ export default async function AccountPage() {
         ))}
       </div>
 
+      {deviceRows.length > 0 && <DeviceList devices={deviceRows} maxDevices={pricing.maxDevices} />}
+
       {devTools && (
         <section className="mt-8 rounded-2xl border border-dashed border-paywall/40 bg-paywall-bg p-5" aria-labelledby="dev-tools">
           <h2 id="dev-tools" className="text-sm font-semibold text-paywall">
@@ -92,23 +119,30 @@ export default async function AccountPage() {
           </h2>
           <p className="mt-1 text-xs text-muted">{PLANS_COPY.devNote}</p>
           <div className="mt-4 flex flex-wrap items-end gap-3">
-            <form action={devSetPlanAction} className="flex items-end gap-2">
+            <form action={devGrantPackageAction} className="flex items-end gap-2">
               <label className="text-xs font-semibold text-ink">
                 {PLANS_COPY.devPlan}
-                <select
-                  name="plan"
-                  defaultValue={user.plan}
-                  className="mt-1 block h-8 rounded-lg border border-line bg-surface px-2 text-sm text-ink"
-                >
-                  {PLAN_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {planName(id)}
-                    </option>
-                  ))}
+                <select name="package" className="mt-1 block h-8 rounded-lg border border-line bg-surface px-2 text-sm text-ink">
+                  {packages
+                    .filter((p) => p.kind !== "topup")
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {packageName(p.id)}
+                      </option>
+                    ))}
                 </select>
               </label>
-              <SubmitButton variant="secondary" size="sm" pendingText={PLANS_COPY.devSwitch}>
-                {PLANS_COPY.devSwitch}
+              <SubmitButton variant="secondary" size="sm" pendingText={PLANS_COPY.devGrant}>
+                {PLANS_COPY.devGrant}
+              </SubmitButton>
+            </form>
+            <form action={devAddCoinsAction} className="flex items-end gap-2">
+              <label className="text-xs font-semibold text-ink">
+                {PLANS_COPY.devCoins}
+                <input name="coins" type="number" min={1} max={100000} defaultValue={500} className="mt-1 block h-8 w-24 rounded-lg border border-line bg-surface px-2 text-sm text-ink" />
+              </label>
+              <SubmitButton variant="secondary" size="sm" pendingText={PLANS_COPY.devAdd}>
+                {PLANS_COPY.devAdd}
               </SubmitButton>
             </form>
             <form action={devResetCoinsAction}>
@@ -120,8 +154,13 @@ export default async function AccountPage() {
         </section>
       )}
 
-      <div className="mt-8">
+      <div className="mt-8 flex flex-wrap items-center gap-3">
         <SignOutButton className={buttonClass("secondary")} />
+        {user.emailVerified && isAdminEmail(user.email) && (
+          <Link href="/admin" className={buttonClass("ghost")}>
+            {ADMIN_COPY.title}
+          </Link>
+        )}
       </div>
     </div>
   );

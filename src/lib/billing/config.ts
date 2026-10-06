@@ -1,13 +1,33 @@
 import "server-only";
-import type { PlanConfig } from "@/generated/prisma/client";
+import type { PackageConfig, PlanConfig } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { ACTION_COST_DEFAULTS, PLAN_DEFAULTS, PLAN_IDS, type ActionId, type PlanId } from "./defaults";
+import {
+  ACTION_COST_DEFAULTS,
+  PACKAGE_DEFAULTS,
+  PLAN_DEFAULTS,
+  PLAN_IDS,
+  PRICING_DEFAULTS,
+  type ActionId,
+  type Currency,
+  type PackageDefaults,
+  type PackageKind,
+  type PlanId,
+  type PricingRules,
+} from "./defaults";
 import type { PlanLimits } from "./logic";
 import { seedBillingDefaults } from "./seed";
 
 const CACHE_MS = 60_000;
 
-type Snapshot = { plans: Map<string, PlanLimits>; costs: Map<string, number>; loadedAt: number };
+export type PackageInfo = PackageDefaults & { processorPlanId: string | null; active: boolean };
+
+type Snapshot = {
+  plans: Map<string, PlanLimits>;
+  costs: Map<string, number>;
+  packages: Map<string, PackageInfo>;
+  pricing: PricingRules;
+  loadedAt: number;
+};
 
 let snapshot: Snapshot | null = null;
 let loading: Promise<Snapshot> | null = null;
@@ -15,14 +35,8 @@ let loading: Promise<Snapshot> | null = null;
 function toLimits(row: PlanConfig): PlanLimits {
   return {
     id: row.id,
-    priceKobo: row.priceKobo,
-    semesterPriceKobo: row.semesterPriceKobo,
-    dailyCap: row.dailyCap,
-    monthlyPool: row.monthlyPool,
     freeWallet: row.freeWallet,
-    weeklyTopUp: row.weeklyTopUp,
-    freeBalanceCap: row.freeBalanceCap,
-    topicLimit: row.topicLimit,
+    slideCap: row.slideCap,
     documentKinds: row.documentKinds,
     documentPreview: row.documentPreview,
     uploadKinds: row.uploadKinds,
@@ -41,24 +55,50 @@ function toLimits(row: PlanConfig): PlanLimits {
   };
 }
 
+function toPackage(row: PackageConfig): PackageInfo {
+  return {
+    id: row.id,
+    kind: row.kind as PackageKind,
+    currency: row.currency as Currency,
+    priceMinor: row.priceMinor,
+    coins: row.coins,
+    mainActions: row.mainActions as ActionId[],
+    sort: row.sort,
+    processorPlanId: row.processorPlanId,
+    active: row.active,
+  };
+}
+
 function defaultsSnapshot(): Snapshot {
   return {
     plans: new Map(PLAN_IDS.map((id) => [id, { ...PLAN_DEFAULTS[id] } as PlanLimits])),
     costs: new Map(Object.entries(ACTION_COST_DEFAULTS)),
+    packages: new Map(PACKAGE_DEFAULTS.map((p) => [p.id, { ...p, processorPlanId: null, active: true }])),
+    pricing: { ...PRICING_DEFAULTS },
     loadedAt: Date.now(),
   };
 }
 
 async function load(): Promise<Snapshot> {
   try {
-    let [plans, costs] = await Promise.all([db.planConfig.findMany(), db.actionCost.findMany()]);
-    if (plans.length < PLAN_IDS.length || costs.length < Object.keys(ACTION_COST_DEFAULTS).length) {
+    const read = () => Promise.all([db.planConfig.findMany(), db.actionCost.findMany(), db.packageConfig.findMany(), db.pricingConfig.findMany()]);
+    let [plans, costs, packages, pricing] = await read();
+    if (
+      plans.length < PLAN_IDS.length ||
+      costs.length < Object.keys(ACTION_COST_DEFAULTS).length ||
+      packages.length < PACKAGE_DEFAULTS.length ||
+      pricing.length < Object.keys(PRICING_DEFAULTS).length
+    ) {
       await seedBillingDefaults(db);
-      [plans, costs] = await Promise.all([db.planConfig.findMany(), db.actionCost.findMany()]);
+      [plans, costs, packages, pricing] = await read();
     }
     const result = defaultsSnapshot();
     for (const row of plans) result.plans.set(row.id, toLimits(row));
     for (const row of costs) result.costs.set(row.action, row.coins);
+    for (const row of packages) result.packages.set(row.id, toPackage(row));
+    for (const row of pricing) {
+      if (row.key in PRICING_DEFAULTS) (result.pricing as Record<string, unknown>)[row.key] = row.value;
+    }
     return result;
   } catch (error) {
     console.error(JSON.stringify({ event: "billing.config_failed", error: error instanceof Error ? error.name : "UnknownError" }));
@@ -66,7 +106,7 @@ async function load(): Promise<Snapshot> {
   }
 }
 
-/** Plan and cost rows, cached briefly in-process; missing rows are seeded from the defaults. */
+/** Tier, package, pricing and cost rows, cached briefly in-process; missing rows are seeded from the defaults. */
 async function current(): Promise<Snapshot> {
   if (snapshot && Date.now() - snapshot.loadedAt < CACHE_MS) return snapshot;
   loading ??= load().finally(() => {
@@ -76,7 +116,7 @@ async function current(): Promise<Snapshot> {
   return snapshot;
 }
 
-/** All action costs (configured values over the defaults), e.g. for the plans page coin explainer. */
+/** All action costs (configured values over the defaults), e.g. for the pricing page coin explainer. */
 export async function getActionCosts(): Promise<Record<ActionId, number>> {
   const { costs } = await current();
   return Object.fromEntries(
@@ -84,7 +124,7 @@ export async function getActionCosts(): Promise<Record<ActionId, number>> {
   ) as Record<ActionId, number>;
 }
 
-/** Unknown plan names fall back to Free. */
+/** Unknown tier names fall back to Free. */
 export async function getPlanConfig(plan: string): Promise<PlanLimits> {
   const { plans } = await current();
   return plans.get(plan) ?? plans.get("free") ?? ({ ...PLAN_DEFAULTS.free } as PlanLimits);
@@ -98,6 +138,23 @@ export async function getAllPlans(): Promise<PlanLimits[]> {
 export async function getActionCost(action: ActionId): Promise<number> {
   const { costs } = await current();
   return costs.get(action) ?? ACTION_COST_DEFAULTS[action] ?? 0;
+}
+
+/** Everything for sale, in display order (inactive rows included only with `all`). */
+export async function getPackages(options: { kind?: PackageKind; currency?: Currency; all?: boolean } = {}): Promise<PackageInfo[]> {
+  const { packages } = await current();
+  return [...packages.values()]
+    .filter((p) => (options.all || p.active) && (!options.kind || p.kind === options.kind) && (!options.currency || p.currency === options.currency))
+    .sort((a, b) => a.sort - b.sort);
+}
+
+export async function getPackage(id: string): Promise<PackageInfo | null> {
+  const { packages } = await current();
+  return packages.get(id) ?? null;
+}
+
+export async function getPricing(): Promise<PricingRules> {
+  return (await current()).pricing;
 }
 
 export function isPlanId(value: unknown): value is PlanId {

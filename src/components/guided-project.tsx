@@ -149,8 +149,8 @@ export function GuidedProject({
   const processingFiles = uploads.files.filter((f) => f.status === "uploaded" || f.status === "processing").length + uploads.uploads.length;
 
   function explain(reason: ReasonCode, text: string) {
-    setMessage({ text, upgrade: suggestsUpgrade(reason, pricing.plan) });
-    if (opensUpgradeScreen(reason, pricing.plan)) openUpgrade({ reason });
+    setMessage({ text, upgrade: suggestsUpgrade(reason) });
+    if (opensUpgradeScreen(reason)) openUpgrade({ reason });
   }
 
   function start() {

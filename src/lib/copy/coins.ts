@@ -1,40 +1,52 @@
-import type { ReasonCode } from "@/lib/billing/types";
+import type { MainDeliverable, ReasonCode } from "@/lib/billing/types";
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
+const n = (value: number) => value.toLocaleString("en-GB");
 
-/** Coin meter, cost previews and permission messages. Neutral wording: "coins", never usage of a service. */
+/** Coin bag, reminders and permission messages. Neutral wording: "coins", never usage of a service. */
 export const COINS_COPY = {
   meterLabel: "Coins",
   meterOpen: "Show coin details",
-  pillLeft: (n: number) => `${n.toLocaleString("en-GB")} ${n === 1 ? "coin" : "coins"} left`,
-  pillToday: (n: number) => `${n.toLocaleString("en-GB")} today`,
-  pillLabel: "Coins left. See plans",
-  today: "Today",
-  thisMonth: "This month",
+  pillLeft: (count: number) => `${n(count)} ${count === 1 ? "coin" : "coins"} left`,
+  pillLabel: "Coins left. See prices",
   coins: "Coins",
   remaining: "Remaining",
   spent: "Spent",
-  spentToday: "Spent today",
-  spentMonth: "Spent this month",
   spentTotal: "Spent",
-  nextRefill: "Next daily refill",
+  thisMonth: "This month",
   monthReset: "Month renews",
-  freeNote: (weekly: number, cap: number) =>
-    weekly > 0
-      ? `${plural(weekly, "coin is", "coins are")} added every Monday while you are active, up to ${cap.toLocaleString("en-GB")}.`
-      : "Free coins are granted once and do not refill.",
-  nextTopUp: "Next weekly coins",
+  balance: "Coins",
+  ofCycle: (percent: number) => `${percent}% left`,
+  monthPool: (remaining: number, pool: number) => `${n(remaining)} of ${n(pool)} this month`,
+  kept: (count: number) => `${n(count)} kept from packages and top-ups`,
+  freeNote: "Free coins are granted once and do not refill.",
   recent: "Recent activity",
   noActivity: "No coins spent yet.",
-  viewPlans: "View plans",
-  upgrade: "Upgrade",
-  of: (remaining: number, total: number) => `${remaining.toLocaleString("en-GB")} / ${total.toLocaleString("en-GB")}`,
-  coinsCount: (n: number) => plural(n, "coin", "coins"),
-  signed: (n: number) => (n > 0 ? `+${n.toLocaleString("en-GB")}` : n.toLocaleString("en-GB")),
+  viewPlans: "View prices",
+  howCoinsWork: "How coins work",
+  topUp: "Top up",
+  upgrade: "Buy a package",
+  of: (remaining: number, total: number) => `${n(remaining)} / ${n(total)}`,
+  coinsCount: (count: number) => plural(count, "coin", "coins"),
+  signed: (count: number) => (count > 0 ? `+${n(count)}` : n(count)),
   /** Under a next-step option the plan or coins do not allow; selecting it explains why. */
   reasonShort: "Not available: select for details",
-  spentAnnouncement: (n: number) => `${plural(n, "coin", "coins")} used`,
-  /** Labels for CoinTransaction.action. */
+  spentAnnouncement: (count: number) => `${plural(count, "coin", "coins")} used`,
+  /** Low-coin reminder (not blocking), once per cycle at 50 % and 30 %. */
+  reminder: {
+    title: (percent: number) => `${percent}% of your coins left`,
+    body50: "You have used half of your coins. It is a good time to write your main document now.",
+    body30: "Your coins are running low. Write your main document first so you can finish it.",
+    needed: (label: string, coins: number) => `${label} needs about ${plural(coins, "coin", "coins")}.`,
+    left: (count: number) => `${plural(count, "coin", "coins")} left`,
+    dismiss: "OK",
+  },
+  /** No coins left: writing stops, everything else keeps working. */
+  empty: {
+    title: "You have no coins left",
+    body: "Writing is paused. You can still search, read and export your work.",
+  },
+  /** Labels for CoinLedger.action. */
   actionLabels: {
     brief: "Project brief",
     search: "Search",
@@ -45,7 +57,7 @@ export const COINS_COPY = {
     "lit-review": "Literature review",
     "lit-review-short": "Literature review (short)",
     background: "Background of the study",
-    "it-report": "IT report",
+    "it-report": "SIWES / IT report",
     "it-report-preview": "IT report (Chapter One)",
     presentation: "Presentation",
     rewrite: "Section rewrite",
@@ -59,46 +71,47 @@ export const COINS_COPY = {
     "export-citations": "Citation export",
     "full-project": "Full project",
     "full-proposal": "Full research proposal",
-    "full-paper": "Full paper",
+    "full-paper": "Seminar or full paper",
     "full-document": "Full document",
     "full-dissertation": "Full dissertation",
     "full-thesis": "Full thesis",
     grant: "Free coins",
-    refill: "Daily refill",
+    purchase: "Package coins",
+    topup: "Top-up",
     reset: "Monthly coins",
-    "top-up": "Weekly coins",
+    expiry: "Coins expired",
+    seat: "Group seat coins",
+    adjust: "Adjustment",
   } as Record<string, string>,
   reasons: {
-    NEED_UPGRADE: "This feature is not included in your plan. Upgrade to continue.",
-    DAILY_LIMIT: "You have used today's coins. They refill at midnight.",
-    POOL_EMPTY: "You have reached this month's coins. Upgrade to Pro or wait for renewal.",
-    OUT_OF_COINS: "You have used your free coins. Upgrade to continue writing.",
-    LIMIT_REACHED: "You have reached the limit included in your plan. Upgrade for more.",
-    DOC_LOCKED:
-      "The Free plan includes one document: a literature review or a background of the study. Upgrade to write more.",
-    EXPORT_LOCKED: "Upgrade to unlock export.",
-    FILE_TOO_LARGE: "This file is larger than your plan allows.",
-    QUOTA_FULL: "Your storage is full. Delete some files or upgrade for more space.",
-    TYPE_NOT_ALLOWED: "This file type is not included in your plan.",
+    NEED_UPGRADE: "This feature needs a paid package. Buy one to continue.",
+    OUT_OF_COINS: "You do not have enough coins for this. Top up or buy a package to continue.",
+    BUSY: "Another piece of work is being written. Please wait for it to finish.",
+    RESERVE: "This would leave too few coins to write your main document. Write it first, or top up.",
+    LIMIT_REACHED: "You have reached the limit included in your account. A paid package includes more.",
+    DOC_LOCKED: "The free version includes one document: a literature review or a background of the study. Buy a package to write more.",
+    EXPORT_LOCKED: "This export format needs a paid package.",
+    FILE_TOO_LARGE: "This file is larger than your account allows.",
+    QUOTA_FULL: "Your storage is full. Delete some files to make space.",
+    TYPE_NOT_ALLOWED: "This file type needs a paid package.",
     EMAIL_UNVERIFIED: "Please verify your email address to start writing.",
   } satisfies Record<ReasonCode, string>,
-  /** Pro has no higher plan to move to. */
-  poolEmptyPro: "You have reached this month's coins. They renew with your plan.",
-  topicLimit: (limit: number) =>
-    `Your plan includes ${plural(limit, "research topic", "research topics")}. Upgrade to add more, or continue in one of your existing topics.`,
-  upgradeLink: "See plans and upgrade",
+  /** Free tier out of coins: a package is the next step (top-ups need a package first). */
+  outOfCoinsFree: "You have used your free coins. Buy a package to continue writing.",
+  upgradeLink: "See prices",
   /** Full documents: the work type has its own guided flow or action instead. */
   fullDocumentNotOffered: "A full document is not available for this type of work.",
 };
 
-export function reasonMessage(reason: ReasonCode, plan?: string): string {
-  if (reason === "POOL_EMPTY" && plan === "pro") return COINS_COPY.poolEmptyPro;
+export function reasonMessage(reason: ReasonCode, context: { paid?: boolean; main?: MainDeliverable | null } = {}): string {
+  if (reason === "OUT_OF_COINS" && context.paid === false) return COINS_COPY.outOfCoinsFree;
+  if (reason === "RESERVE" && context.main) {
+    return `${COINS_COPY.reasons.RESERVE} ${COINS_COPY.reminder.needed(context.main.label, context.main.coins)}`;
+  }
   return COINS_COPY.reasons[reason];
 }
 
-/** Reasons where the plans page is the useful next step. */
-export function suggestsUpgrade(reason: ReasonCode, plan?: string): boolean {
-  if (reason === "EMAIL_UNVERIFIED" || reason === "DAILY_LIMIT") return false;
-  if (reason === "POOL_EMPTY") return plan !== "pro";
-  return true;
+/** Reasons where the prices page is the useful next step. */
+export function suggestsUpgrade(reason: ReasonCode): boolean {
+  return reason !== "EMAIL_UNVERIFIED" && reason !== "BUSY";
 }

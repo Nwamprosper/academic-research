@@ -21,6 +21,7 @@ import { buildPrintDocument, type PrintInput } from "./html";
 import { BrowserUnavailableError, renderPdf, type RenderTimings } from "./pdf";
 import { coverFor, exportFileName, loadReferencePapers } from "./queries";
 import { buildPrintReferences, citationStyleOf, isCitationStyle } from "./references";
+import { ensurePublicCode, newWatermarkId, traceText } from "./trace";
 
 const E = EXPORT_COPY.errors;
 
@@ -61,7 +62,7 @@ export function exportPath(userId: string, projectId: string, generationId: stri
  * 7 days (or returns it directly when no Blob store is configured). The reference style defaults to the
  * project's. Checks: ownership, finished output, plan (format not in the plan: NEED_UPGRADE; lapsed:
  * NEED_UPGRADE; unverified email: EMAIL_UNVERIFIED) and the per-minute rate limit. Free PDFs carry the
- * light Free plan watermark.
+ * light Free version watermark; every file carries a small reference (public code and watermark id).
  */
 export async function createExport(
   userId: string,
@@ -92,7 +93,8 @@ export async function createExport(
   const gate = await canExport(userId, format === "docx" ? "export-docx" : "export-pdf");
   if (!gate.ok) throw new ExportError(gate.message, 402, gate.reason);
 
-  const plan = await planOf(userId);
+  const [plan, publicCode] = await Promise.all([planOf(userId), ensurePublicCode(userId)]);
+  const watermarkId = newWatermarkId();
 
   const recent = await db.export.count({ where: { userId, createdAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) } } });
   if (recent >= EXPORT_RATE_LIMIT) throw new ExportError(E.tooMany, 429);
@@ -128,6 +130,7 @@ export async function createExport(
     style,
     layout,
     ...(full ? { frontContent: full.frontContent, appendices: full.appendices } : {}),
+    trace: traceText(publicCode, watermarkId),
   };
 
   let file: Uint8Array;
@@ -150,7 +153,7 @@ export async function createExport(
   if (format === "pdf") await savePageMap({ id: output.id, content: output.content, references: output.references }, file, frontPages);
 
   const expiresAt = new Date(now.getTime() + EXPORT_TTL_MS);
-  const base = { userId, projectId: input.projectId, generationId: output.id, format, citationStyle: style, bytes: file.byteLength, expiresAt };
+  const base = { userId, projectId: input.projectId, generationId: output.id, format, citationStyle: style, bytes: file.byteLength, expiresAt, watermarkId };
   let result: ExportResult | null = null;
 
   if (blobConfigured()) {
@@ -208,7 +211,8 @@ async function printPdf(
   const html = doc.html;
   const htmlMs = Math.round(performance.now() - htmlStarted);
   const timings: Partial<RenderTimings> = {};
-  const print = watermark ? { ...doc.print, paginate: { ...doc.print.paginate, watermark: EXPORT_COPY.watermark } } : doc.print;
+  const paginate = { ...doc.print.paginate, trace: input.trace ?? null, ...(watermark ? { watermark: EXPORT_COPY.watermark } : {}) };
+  const print = { ...doc.print, paginate };
   const pdf = await renderPdf(html, timings, print);
   console.info(
     JSON.stringify({

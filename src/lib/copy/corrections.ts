@@ -38,7 +38,7 @@ export const CORRECTIONS_COPY = {
       notes: "Handwritten notes",
       noNotes: "No handwritten notes found.",
       unreadable: "This photo could not be read. Try a sharper photo in good light.",
-      locked: "Reading photos is available on Student and Pro.",
+      locked: "Reading photos is included in every package.",
       tooMany: (n: number) => `Up to ${n} photos at a time.`,
       tooBig: "This photo is too large.",
       notImage: "Choose a JPEG, PNG or WebP photo.",

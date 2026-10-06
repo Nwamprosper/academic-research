@@ -44,7 +44,7 @@ export async function startUploadAction(projectId: string): Promise<LockedFeatur
   if (!project) return { ok: false, reason: "NEED_UPGRADE", message: OUTPUT_COPY.errors.projectNotFound };
   const plan = await getPlanConfig(user.plan);
   if (user.planStatus === "lapsed" || plan.uploadKinds.length === 0) {
-    return { ok: false, reason: "NEED_UPGRADE", message: reasonMessage("NEED_UPGRADE", plan.id) };
+    return { ok: false, reason: "NEED_UPGRADE", message: reasonMessage("NEED_UPGRADE") };
   }
   return { ok: false, comingSoon: true, message: UPGRADE_COPY.uploadComingSoon };
 }

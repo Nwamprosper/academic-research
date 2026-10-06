@@ -1,5 +1,11 @@
 export const DASHBOARD_COPY = {
   regionLabel: "Research dashboard",
+  packages: {
+    label: "Your packages",
+    none: "Free version",
+    see: "See packages",
+    billing: "Billing",
+  },
   unavailable: "This information is not available right now. Please try again later.",
 
   trending: {

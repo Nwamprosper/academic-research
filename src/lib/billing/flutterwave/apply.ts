@@ -1,0 +1,104 @@
+import "server-only";
+import { db } from "@/lib/db";
+import { renewSubscription, settlePayment, type SettleResult } from "../fulfil";
+import { graceEnd } from "../payment-state";
+import { cardFingerprint, listSubscriptions, toMinor, verifyTransaction, type FlutterwaveTransaction } from "./client";
+
+function log(event: string, detail: Record<string, unknown> = {}) {
+  console.info(JSON.stringify({ event: `flutterwave.${event}`, ...detail }));
+}
+
+function normalise(status: string): "success" | "failed" | "abandoned" | "pending" {
+  const s = status.toLowerCase();
+  if (s === "successful" || s === "success") return "success";
+  if (s === "cancelled") return "abandoned";
+  if (s === "failed") return "failed";
+  return "pending";
+}
+
+/**
+ * A verified Flutterwave transaction. Our checkouts are matched by tx_ref; anything else with a payment
+ * plan is a monthly renewal, matched by the customer's email and the plan.
+ */
+export async function applyFlutterwaveTransaction(tx: FlutterwaveTransaction): Promise<SettleResult> {
+  const ours = await db.payment.findUnique({ where: { reference: tx.tx_ref }, select: { id: true, order: { select: { kind: true, userId: true } } } });
+  if (ours) {
+    const result = await settlePayment({
+      reference: tx.tx_ref,
+      processor: "flutterwave",
+      status: normalise(tx.status),
+      amountMinor: toMinor(tx.amount),
+      currency: tx.currency,
+      processorTxId: String(tx.id),
+      channel: tx.payment_type ?? null,
+      payerFingerprint: cardFingerprint(tx),
+      paidAt: tx.created_at ? new Date(tx.created_at) : new Date(),
+    });
+    if (result.status === "applied" && ours.order?.kind === "subscription" && ours.order.userId) await linkSubscription(ours.order.userId);
+    return result;
+  }
+  return applyRenewal(tx);
+}
+
+/** Stores Flutterwave's subscription id on the plan started at checkout (needed to cancel it). */
+async function linkSubscription(userId: string) {
+  const subscription = await db.subscription.findFirst({ where: { userId, status: "active", processorSubscriptionId: null }, orderBy: { startsAt: "desc" } });
+  if (!subscription?.customerEmail) return;
+  try {
+    const plan = await db.packageConfig.findUnique({ where: { id: subscription.packageId }, select: { processorPlanId: true } });
+    const found = (await listSubscriptions(subscription.customerEmail)).find((s) => String(s.plan) === plan?.processorPlanId && s.status === "active");
+    if (found) await db.subscription.update({ where: { id: subscription.id }, data: { processorSubscriptionId: String(found.id), processorPlanId: String(found.plan) } });
+  } catch (error) {
+    log("link_failed", { error: error instanceof Error ? error.message : "UnknownError" });
+  }
+}
+
+async function applyRenewal(tx: FlutterwaveTransaction): Promise<SettleResult> {
+  const email = tx.customer?.email?.toLowerCase();
+  const planId = tx.payment_plan ?? tx.plan;
+  if (!email || planId == null) return { status: "ignored" };
+  const subscription = await db.subscription.findFirst({
+    where: { customerEmail: { equals: email, mode: "insensitive" }, processor: "flutterwave", status: { in: ["active", "attention", "cancelled"] } },
+    orderBy: { startsAt: "desc" },
+  });
+  if (!subscription) {
+    log("renewal_unmatched", { tx: tx.id });
+    return { status: "ignored" };
+  }
+  const status = normalise(tx.status);
+  if (status === "failed") {
+    await db.subscription.update({ where: { id: subscription.id }, data: { status: "attention" } });
+    await db.user.updateMany({ where: { id: subscription.userId, planStatus: "active" }, data: { planStatus: "grace", graceUntil: graceEnd(new Date()) } });
+    return { status: "failed" };
+  }
+  if (status !== "success") return { status: "pending" };
+  const amountMinor = toMinor(tx.amount);
+  const applied = await renewSubscription(subscription.id, {
+    reference: `flw_${tx.id}`,
+    amountMinor,
+    vatMinor: 0,
+    currency: tx.currency,
+    processorTxId: String(tx.id),
+    paidAt: tx.created_at ? new Date(tx.created_at) : new Date(),
+  });
+  return { status: applied ? "applied" : "already", kind: "subscription" };
+}
+
+/** One webhook event, re-verified with Flutterwave by transaction id (the payload is never trusted). */
+export async function applyFlutterwaveEvent(event: string, data: { id?: number; tx_ref?: string; status?: string; customer?: { email?: string } }): Promise<void> {
+  const key = `flutterwave:${event}:${data.id ?? data.tx_ref ?? ""}`.slice(0, 200);
+  if (await db.webhookEvent.findUnique({ where: { eventKey: key } })) return;
+  if (event === "charge.completed" && data.id != null) {
+    await applyFlutterwaveTransaction(await verifyTransaction(data.id));
+  } else if (event === "subscription.cancelled" && data.customer?.email) {
+    await db.subscription.updateMany({
+      where: { customerEmail: { equals: data.customer.email, mode: "insensitive" }, processor: "flutterwave", status: { in: ["active", "attention"] } },
+      data: { status: "cancelled", cancelledAt: new Date() },
+    });
+  }
+  try {
+    await db.webhookEvent.create({ data: { processor: "flutterwave", eventKey: key, event } });
+  } catch (error) {
+    if ((error as { code?: string }).code !== "P2002") throw error;
+  }
+}
