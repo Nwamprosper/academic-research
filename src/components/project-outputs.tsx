@@ -7,14 +7,25 @@ import { cx } from "./ui";
 export type OutputItem = {
   id: string;
   title: string;
-  /** e.g. "Detailed · Today, 09:14" */
-  meta: string;
+  /** e.g. "Detailed"; shown before the status. */
+  meta?: string;
+  /** e.g. "Today, 09:14" */
+  when: string;
   status: string;
   /** Defaults to the output page; a full document links to its progress page. */
   href?: string;
-  /** Overrides the output status label (full documents have their own statuses). */
+  /** Overrides the status line (full documents waiting on the student or stopped). */
   statusLabel?: string;
 };
+
+function statusLine(output: OutputItem): string {
+  if (output.statusLabel) return output.statusLabel;
+  const saved = OUTPUT_COPY.saved(output.when);
+  if (output.status === "complete") return saved;
+  if (output.status === "flagged") return `${saved} · ${OUTPUT_COPY.status.flagged}`;
+  if (output.status === "failed") return `${OUTPUT_COPY.status.failed} · ${output.when}`;
+  return OUTPUT_COPY.listInProgress;
+}
 
 const STATUS_DOT: Record<string, string> = {
   complete: "bg-oa",
@@ -62,7 +73,7 @@ export function OutputList({ projectId, outputs }: { projectId: string; outputs:
                   aria-hidden="true"
                 />
                 <span className="truncate">
-                  {output.meta} · {output.statusLabel ?? OUTPUT_COPY.status[output.status] ?? output.status}
+                  {[output.meta, statusLine(output)].filter(Boolean).join(" · ")}
                 </span>
               </span>
             </span>

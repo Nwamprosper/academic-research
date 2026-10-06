@@ -34,18 +34,21 @@ export async function fullDocumentOffer(userId: string, project: { id: string; p
 }
 
 const DOT_STATUS: Record<string, string> = { complete: "complete", preview: "complete", failed: "failed", cancelled: "failed" };
+/** Statuses that keep their own words in the outputs list; finished and running documents read "Saved …" / "In progress". */
+const OWN_LABEL = new Set<string>(["awaiting_upload", "awaiting_approval", "preview", "failed", "cancelled"]);
 
 /** The project's full documents as entries of the outputs list. */
 export async function fullDocumentOutputs(userId: string, projectId: string) {
   const docs = await listProjectDocuments(userId, projectId);
   return docs.map((d) => {
     const when = `${relativeDay(d.createdAt)}, ${d.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+    const label = P.statuses[d.status as DocumentStatus] ?? d.status;
     return {
       id: d.id,
       title: FULL_DOCUMENT_COPY.listTitle(documentNounFor(d.coinAction as FullDocumentAction)),
-      meta: when,
+      when,
       status: DOT_STATUS[d.status] ?? "streaming",
-      statusLabel: P.statuses[d.status as DocumentStatus] ?? d.status,
+      ...(OWN_LABEL.has(d.status) ? { statusLabel: `${label} · ${when}` } : {}),
       href: documentHref(projectId, d.id),
     };
   });

@@ -135,6 +135,8 @@ export const OUTPUT_COPY = {
   listEmpty: "Literature reviews, summaries and answers you create will appear here.",
   open: "Open",
   resume: "Resume",
+  saved: (when: string) => `Saved · ${when.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase())}`,
+  listInProgress: "In progress",
   rewriteChapter: "Rewrite a chapter",
   papersUsed: (count: number) => `Based on ${count} selected ${count === 1 ? "paper" : "papers"}`,
   yourInstructions: "Your instructions:",

@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => {
     imageReadingAvailable: vi.fn(),
     indexProjectFile: vi.fn(),
     analyseFormatGuide: vi.fn(),
+    chapterUploadReady: vi.fn(),
   };
 });
 
@@ -54,6 +55,7 @@ vi.mock("../blob", () => ({
 vi.mock("../image", () => ({ IMAGE_TASK: "image-read", readImage: mocks.readImage, imageReadingAvailable: mocks.imageReadingAvailable }));
 vi.mock("../index-file", () => ({ indexProjectFile: mocks.indexProjectFile }));
 vi.mock("@/lib/templates/format-guide-ai", () => ({ analyseFormatGuide: mocks.analyseFormatGuide }));
+vi.mock("@/lib/full-document/runner", () => ({ chapterUploadReady: mocks.chapterUploadReady }));
 
 import {
   authoriseUploadToken,
@@ -338,6 +340,7 @@ describe("processProjectFile", () => {
     expect(ready.data).toMatchObject({ status: "ready", derivedText: "Interview notes from three schools in Ibadan.", coinsCharged: 1 });
     expect(mocks.chargeAction).toHaveBeenCalledWith(USER, "process-file", expect.objectContaining({ projectFileId: "f1", coins: 1 }));
     expect(mocks.indexProjectFile).toHaveBeenCalledWith("f1");
+    expect(mocks.chapterUploadReady).toHaveBeenCalledWith("f1");
     expect(mocks.analyseFormatGuide).not.toHaveBeenCalled();
   });
 

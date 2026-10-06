@@ -32,19 +32,45 @@ export function HomeSkeleton() {
   );
 }
 
-function PaperRowSkeleton() {
+function PaperCardSkeleton() {
   return (
-    <div className="flex gap-4 py-6">
+    <div className="flex gap-3 rounded-2xl border-2 border-line bg-surface p-4 sm:gap-4">
+      <Skeleton className="size-5 shrink-0 rounded-md" />
       <div className="min-w-0 flex-1">
         <Skeleton className="h-4 w-11/12" />
         <Skeleton className="mt-2 h-4 w-2/3" />
         <Skeleton className="mt-3 h-3 w-1/2" />
-        <Skeleton className="mt-3 h-3 w-1/3" />
-        <Skeleton className="mt-4 h-3 w-full" />
-        <Skeleton className="mt-2 h-3 w-full" />
-        <Skeleton className="mt-2 h-3 w-4/5" />
+        <div className="mt-3 flex gap-2">
+          <Skeleton className="h-5 w-20 rounded-full" />
+          <Skeleton className="h-5 w-16 rounded-full" />
+        </div>
       </div>
-      <Skeleton className="size-9 shrink-0 rounded-full" />
+    </div>
+  );
+}
+
+/** The Selected and Documents cards of the project page's side column. */
+function SideCardSkeleton({ rows, meter = false }: { rows: number; meter?: boolean }) {
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-3 w-12" />
+      </div>
+      {meter && (
+        <>
+          <Skeleton className="mt-3 h-2 rounded-full" />
+          <Skeleton className="mt-2 h-3 w-4/5" />
+        </>
+      )}
+      <div className="mt-3 hidden space-y-1 @4xl:block">
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="rounded-xl px-3 py-2.5 ring-1 ring-line">
+            <Skeleton className="h-3 w-11/12" />
+            <Skeleton className="mt-2 h-2.5 w-1/2" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -52,35 +78,42 @@ function PaperRowSkeleton() {
 export function ProjectSkeleton() {
   return (
     <PageLoader label={PAGE.project} className="mx-auto w-full max-w-6xl px-4 pb-10 pt-4 sm:px-6 lg:px-10">
-      <div className="flex items-start justify-between gap-6">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 max-w-3xl flex-1">
           <Skeleton className="h-8 w-2/3 max-w-xl sm:h-9" />
           <LoadingLine label={PAGE.project} className="mt-3" />
         </div>
-        <div className="flex gap-1">
-          <Skeleton className="h-9 w-20" />
+        <div className="flex gap-2">
+          <Skeleton className="h-9 w-20 rounded-full" />
           <Skeleton className="size-9" />
         </div>
       </div>
       <div className="@container mt-6">
-        <div className="grid gap-10 @4xl:grid-cols-[minmax(0,1fr)_18rem]">
-          <div className="divide-y divide-line border-t border-line">
-            {[0, 1, 2, 3].map((i) => (
-              <PaperRowSkeleton key={i} />
-            ))}
-          </div>
-          <div className="hidden @4xl:block">
-            <Skeleton className="h-4 w-32" />
-            <div className="mt-3 space-y-1 rounded-2xl bg-sunken/60 p-2">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="rounded-xl bg-surface px-3 py-2.5 ring-1 ring-line">
-                  <Skeleton className="h-3 w-11/12" />
-                  <Skeleton className="mt-2 h-2.5 w-1/2" />
-                </div>
+        <div className="mb-6 flex items-center gap-2">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="flex items-center gap-2">
+              {i > 0 && <span className="h-px w-5 bg-line-strong sm:w-8" />}
+              <Skeleton className="size-6 rounded-full" />
+              <Skeleton className="h-3.5 w-16 sm:w-20" />
+            </div>
+          ))}
+        </div>
+        <div className="grid gap-8 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="min-w-0">
+            <div className="mb-3 flex items-center gap-2 py-2">
+              <Skeleton className="h-9 w-24 rounded-full" />
+              <Skeleton className="h-9 w-36 rounded-full" />
+              <Skeleton className="ml-auto h-8 w-28 rounded-full" />
+            </div>
+            <div className="space-y-3">
+              {[0, 1, 2, 3].map((i) => (
+                <PaperCardSkeleton key={i} />
               ))}
             </div>
-            <Skeleton className="mt-6 h-4 w-24" />
-            <Skeleton className="mt-3 h-24 rounded-2xl" />
+          </div>
+          <div className="space-y-5">
+            <SideCardSkeleton rows={3} meter />
+            <SideCardSkeleton rows={2} />
           </div>
         </div>
       </div>

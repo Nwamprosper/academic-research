@@ -117,7 +117,8 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     return {
       id: g.id,
       title: kind === "qa" && g.question ? g.question : OUTPUT_COPY.titles[kind],
-      meta: [g.format ? OUTPUT_COPY.formatLabel[g.format] : null, when].filter(Boolean).join(" · "),
+      meta: g.format ? OUTPUT_COPY.formatLabel[g.format] : undefined,
+      when,
       status: g.status,
     };
   });

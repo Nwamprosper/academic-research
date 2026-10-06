@@ -363,10 +363,13 @@ function UploadRow({ upload, onDismiss }: { upload: LocalUpload; onDismiss: () =
         {upload.phase === "error" ? <AlertIcon className="size-4 text-danger" /> : <Loader silent className="text-xs" />}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-ink">{upload.name}</p>
-        <p className="text-xs text-muted" aria-live="polite">
-          {formatBytes(upload.bytes)} · {label}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="min-w-0 truncate text-sm font-medium text-ink">{upload.name}</p>
+          <span aria-live="polite">
+            <Badge tone={upload.phase === "error" ? "paywall" : upload.phase === "preparing" ? "neutral" : "accent"}>{label}</Badge>
+          </span>
+        </div>
+        <p className="mt-0.5 text-xs text-muted">{formatBytes(upload.bytes)}</p>
         {upload.phase === "uploading" && (
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-sunken" aria-hidden>
             <div className="h-full rounded-full bg-accent transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${upload.percent}%` }} />
