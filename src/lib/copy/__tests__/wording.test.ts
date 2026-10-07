@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NEXT_STEP_COPY, OUTPUT_COPY } from "@/lib/copy";
+import { CHAT_COPY } from "../chat";
 import { COINS_COPY } from "../coins";
 import { EXPORT_COPY } from "../export";
 import { IT_REPORT_COPY } from "../it-report";
@@ -60,6 +61,20 @@ describe("user-facing wording", () => {
 
   it("scanner finds the word where it is allowed (model prompts are not user-facing)", () => {
     expect(userFacingText("src/lib/ai/prompts/tasks.ts").some((text) => /\bdraft/i.test(text))).toBe(true);
+  });
+
+  it("allows the words only in the Terms, the Privacy Policy and the chat footer", () => {
+    // The legal texts live outside the scanned copy files on purpose.
+    expect(COPY_FILES.some((f) => f.replace(/\\/g, "/").includes("lib/legal/"))).toBe(false);
+    const legal = readFileSync("src/lib/legal/drafts.ts", "utf8");
+    expect(legal).toMatch(/artificial intelligence/i);
+    expect(legal).toMatch(/\bdraft/i);
+    expect(CHAT_COPY.footer).toBe("Automated help. It can make mistakes.");
+    const chatText = userFacingText("src/lib/copy/chat.ts").join(" ");
+    expect(chatText).not.toMatch(/\b(AI|artificial intelligence|language model|LLM|GPT|Claude|Anthropic|OpenAI)\b/);
+    for (const file of ["src/components/chat/chat-widget.tsx", "src/components/chat/chat-parts.tsx", "src/components/acceptance-gate.tsx", "src/components/legal-page.tsx"]) {
+      expect(userFacingText(file).filter((t) => /\bdraft/i.test(t)), file).toEqual([]);
+    }
   });
 
   it("uses the one disclosure line", () => {

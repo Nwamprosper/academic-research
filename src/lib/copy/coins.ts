@@ -95,6 +95,7 @@ export const COINS_COPY = {
     QUOTA_FULL: "Your storage is full. Delete some files to make space.",
     TYPE_NOT_ALLOWED: "This file type needs a paid package.",
     EMAIL_UNVERIFIED: "Please verify your email address to start writing.",
+    PAUSED: "Writing is paused for a short while. Your coins are safe; please try again later.",
   } satisfies Record<ReasonCode, string>,
   /** Free tier out of coins: a package is the next step (top-ups need a package first). */
   outOfCoinsFree: "You have used your free coins. Buy a package to continue writing.",
@@ -113,5 +114,5 @@ export function reasonMessage(reason: ReasonCode, context: { paid?: boolean; mai
 
 /** Reasons where the prices page is the useful next step. */
 export function suggestsUpgrade(reason: ReasonCode): boolean {
-  return reason !== "EMAIL_UNVERIFIED" && reason !== "BUSY";
+  return reason !== "EMAIL_UNVERIFIED" && reason !== "BUSY" && reason !== "PAUSED";
 }

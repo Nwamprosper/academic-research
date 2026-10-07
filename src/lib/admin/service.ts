@@ -1,8 +1,11 @@
 import "server-only";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { clearBillingConfigCache } from "@/lib/billing/config";
+import { writeConfigValue, type ConfigKind } from "@/lib/billing/config-changes";
 import { ACTION_COST_DEFAULTS, PRICING_DEFAULTS, type PricingRules } from "@/lib/billing/defaults";
 import { db } from "@/lib/db";
+import { clearFlagCache, FLAG_DEFAULTS, FLAG_KEYS, type FlagKey } from "@/lib/flags";
+import { recordAudit } from "./audit";
 
 /** Groups held for review (shared devices, networks or cards), oldest first, with their seats' flags. */
 export async function flaggedGroups() {
@@ -29,12 +32,14 @@ export async function flaggedGroups() {
  * Approve: the flag is cleared and seats can activate. Reject: the group ends as expired, so paid members
  * can pay the difference or ask for a refund within the refund window.
  */
-export async function reviewGroup(groupId: string, approve: boolean, adminId: string) {
+export async function reviewGroup(groupId: string, approve: boolean, admin: Admin, reason?: string) {
   const data: Prisma.GroupUpdateInput = approve
     ? { flagged: false, reviewedAt: new Date() }
     : { flagged: false, reviewedAt: new Date(), status: "expired", expiresAt: new Date() };
   const updated = await db.group.updateMany({ where: { id: groupId, flagged: true }, data });
-  console.info(JSON.stringify({ event: "admin.group_review", groupId, approve, adminId, updated: updated.count }));
+  if (updated.count) {
+    await recordAudit(admin, { action: approve ? "group.approve" : "group.reject", targetType: "group", targetId: groupId, before: { flagged: true }, after: data, reason });
+  }
   return updated.count > 0;
 }
 
@@ -62,7 +67,55 @@ export async function ledgerFor(query: string) {
   };
 }
 
-export type ConfigEditResult = { ok: true } | { ok: false; error: "UNKNOWN" | "INVALID" };
+export type ConfigEditResult = { ok: true; scheduled: boolean } | { ok: false; error: "UNKNOWN" | "INVALID" | "PAST" };
+
+type Admin = { id: string; email: string | null };
+export const API_CAP_ACTIONS = ["pause_free", "cheaper_model", "pause_all"] as const;
+export type EditOptions = { effectiveAt?: Date | null; reason?: string };
+
+/**
+ * Saves one config change as a version. Immediate changes are written now; a future `effectiveAt` leaves
+ * the change scheduled until the config loader applies it. Past orders and ledger rows never change.
+ */
+async function saveChange(admin: Admin, kind: ConfigKind, key: string, before: Record<string, unknown>, after: Record<string, unknown>, opts: EditOptions): Promise<ConfigEditResult> {
+  const now = new Date();
+  const effectiveAt = opts.effectiveAt ?? now;
+  if (effectiveAt.getTime() < now.getTime() - 60_000) return { ok: false, error: "PAST" };
+  const scheduled = effectiveAt.getTime() > now.getTime() + 30_000;
+  await db.$transaction(async (tx) => {
+    await tx.configChange.create({
+      data: {
+        kind,
+        key,
+        before: before as Prisma.InputJsonValue,
+        after: after as Prisma.InputJsonValue,
+        effectiveAt,
+        status: scheduled ? "scheduled" : "applied",
+        appliedAt: scheduled ? null : now,
+        adminId: admin.id,
+      },
+    });
+    if (!scheduled) await writeConfigValue(tx, kind, key, after);
+    await recordAudit(admin, { action: scheduled ? `config.${kind}.schedule` : `config.${kind}`, targetType: kind, targetId: key, before, after: { ...after, effectiveAt: effectiveAt.toISOString() }, reason: opts.reason }, tx);
+  });
+  if (!scheduled) {
+    clearBillingConfigCache();
+    clearFlagCache();
+  }
+  return { ok: true, scheduled };
+}
+
+export async function cancelConfigChange(admin: Admin, id: string): Promise<boolean> {
+  const change = await db.configChange.findUnique({ where: { id } });
+  if (!change || change.status !== "scheduled") return false;
+  const moved = await db.configChange.updateMany({ where: { id, status: "scheduled" }, data: { status: "cancelled" } });
+  if (moved.count) await recordAudit(admin, { action: `config.${change.kind}.cancel`, targetType: change.kind, targetId: change.key, before: change.after });
+  return moved.count > 0;
+}
+
+export async function configHistory(take = 50) {
+  return db.configChange.findMany({ orderBy: { createdAt: "desc" }, take });
+}
 
 function sameShape(key: keyof PricingRules, value: unknown): boolean {
   const base = PRICING_DEFAULTS[key];
@@ -73,33 +126,34 @@ function sameShape(key: keyof PricingRules, value: unknown): boolean {
 }
 
 /** One pricing rule, checked against the default's type (numbers stay non-negative numbers). */
-export async function setPricingRule(key: string, value: unknown, adminId: string): Promise<ConfigEditResult> {
+export async function setPricingRule(key: string, value: unknown, admin: Admin, opts: EditOptions = {}): Promise<ConfigEditResult> {
   if (!(key in PRICING_DEFAULTS)) return { ok: false, error: "UNKNOWN" };
   if (!sameShape(key as keyof PricingRules, value)) return { ok: false, error: "INVALID" };
-  const json = (value ?? null) as Prisma.InputJsonValue;
-  await db.pricingConfig.upsert({ where: { key }, create: { key, value: json }, update: { value: json } });
-  clearBillingConfigCache();
-  console.info(JSON.stringify({ event: "admin.pricing_rule", key, adminId }));
-  return { ok: true };
+  if (key === "apiCapAction" && !(API_CAP_ACTIONS as readonly unknown[]).includes(value)) return { ok: false, error: "INVALID" };
+  const row = await db.pricingConfig.findUnique({ where: { key } });
+  return saveChange(admin, "pricing", key, { value: row?.value ?? null }, { value: value ?? null }, opts);
 }
 
 /** A package's price, coins and availability. */
-export async function setPackage(id: string, input: { priceMinor: number; coins: number; active: boolean }, adminId: string): Promise<ConfigEditResult> {
+export async function setPackage(id: string, input: { priceMinor: number; coins: number; active: boolean }, admin: Admin, opts: EditOptions = {}): Promise<ConfigEditResult> {
   const { priceMinor, coins, active } = input;
   if (![priceMinor, coins].every((n) => Number.isInteger(n) && n >= 0)) return { ok: false, error: "INVALID" };
-  const updated = await db.packageConfig.updateMany({ where: { id }, data: { priceMinor, coins, active } });
-  if (!updated.count) return { ok: false, error: "UNKNOWN" };
-  clearBillingConfigCache();
-  console.info(JSON.stringify({ event: "admin.package", id, adminId }));
-  return { ok: true };
+  const row = await db.packageConfig.findUnique({ where: { id } });
+  if (!row) return { ok: false, error: "UNKNOWN" };
+  return saveChange(admin, "package", id, { priceMinor: row.priceMinor, coins: row.coins, active: row.active }, { priceMinor, coins, active }, opts);
 }
 
 /** The coin cost of one action. */
-export async function setActionCost(action: string, coins: number, adminId: string): Promise<ConfigEditResult> {
+export async function setActionCost(action: string, coins: number, admin: Admin, opts: EditOptions = {}): Promise<ConfigEditResult> {
   if (!(action in ACTION_COST_DEFAULTS)) return { ok: false, error: "UNKNOWN" };
   if (!Number.isInteger(coins) || coins < 0) return { ok: false, error: "INVALID" };
-  await db.actionCost.upsert({ where: { action }, create: { action, coins }, update: { coins } });
-  clearBillingConfigCache();
-  console.info(JSON.stringify({ event: "admin.action_cost", action, adminId }));
-  return { ok: true };
+  const row = await db.actionCost.findUnique({ where: { action } });
+  return saveChange(admin, "cost", action, { coins: row?.coins ?? null }, { coins }, opts);
+}
+
+/** A feature switch, applied at once. */
+export async function setFlag(key: string, enabled: boolean, admin: Admin): Promise<ConfigEditResult> {
+  if (!(FLAG_KEYS as string[]).includes(key)) return { ok: false, error: "UNKNOWN" };
+  const row = await db.featureFlag.findUnique({ where: { key } });
+  return saveChange(admin, "flag", key, { enabled: row?.enabled ?? FLAG_DEFAULTS[key as FlagKey] }, { enabled }, {});
 }

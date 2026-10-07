@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { PLANS_HREF } from "@/lib/billing/links";
 import { WALLET_EVENT, type WalletSummary } from "@/lib/billing/types";
 import { ACCOUNT_MENU_COPY } from "@/lib/copy/plans";
-import { CoinIcon, LogOutIcon, UserIcon } from "./icons";
+import { HELP_COPY } from "@/lib/copy/help";
+import { CoinIcon, HelpCircleIcon, LogOutIcon, UserIcon } from "./icons";
 import { PlanBadge } from "./plan-badge";
 import { SignOutButton } from "./sign-out-button";
 import { buttonClass } from "./ui";
@@ -78,6 +79,10 @@ export function UserMenu({ user }: { user: MenuUser }) {
           <Link href={PLANS_HREF} role="menuitem" className={item} onClick={() => setOpen(false)}>
             <CoinIcon className="size-4" />
             {ACCOUNT_MENU_COPY.plans}
+          </Link>
+          <Link href="/help" role="menuitem" className={item} onClick={() => setOpen(false)}>
+            <HelpCircleIcon className="size-4 text-muted" />
+            {HELP_COPY.navHelp}
           </Link>
           <SignOutButton role="menuitem" className={`${item} disabled:opacity-80`} icon={<LogOutIcon className="size-4 text-muted" />} />
         </div>

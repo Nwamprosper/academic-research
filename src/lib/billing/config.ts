@@ -14,6 +14,7 @@ import {
   type PlanId,
   type PricingRules,
 } from "./defaults";
+import { applyDueConfigChanges } from "./config-changes";
 import type { PlanLimits } from "./logic";
 import { seedBillingDefaults } from "./seed";
 
@@ -81,6 +82,7 @@ function defaultsSnapshot(): Snapshot {
 
 async function load(): Promise<Snapshot> {
   try {
+    await applyDueConfigChanges().catch((error) => console.error(JSON.stringify({ event: "billing.config_changes_failed", error: error instanceof Error ? error.name : "UnknownError" })));
     const read = () => Promise.all([db.planConfig.findMany(), db.actionCost.findMany(), db.packageConfig.findMany(), db.pricingConfig.findMany()]);
     let [plans, costs, packages, pricing] = await read();
     if (

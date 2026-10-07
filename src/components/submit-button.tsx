@@ -12,16 +12,18 @@ export function SubmitButton({
   variant = "primary",
   size = "md",
   className,
+  disabled = false,
 }: {
   children: ReactNode;
   pendingText?: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
   className?: string;
+  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant={variant} size={size} disabled={pending} aria-busy={pending} className={className}>
+    <Button type="submit" variant={variant} size={size} disabled={pending || disabled} aria-busy={pending} className={className}>
       {pending ? <Loader label={pendingText ?? LOADING_COPY.working} showLabel /> : children}
     </Button>
   );

@@ -36,6 +36,7 @@ export const CLEANUP_TASKS: CleanupTask[] = [
   { name: "group-close", run: async (now) => (await import("./billing-tasks")).closeGroups(now) },
   { name: "referral-credit", run: async (now) => (await import("./billing-tasks")).creditReferrals(now) },
   { name: "ledger-check", run: async () => (await import("./billing-tasks")).checkLedger() },
+  { name: "chat-retention", run: async (now) => (await import("@/lib/chat/retention")).anonymiseOldChats(now) },
 ];
 
 export type CleanupReport = Record<string, { ok: true; result: Record<string, number> } | { ok: false; error: string }>;

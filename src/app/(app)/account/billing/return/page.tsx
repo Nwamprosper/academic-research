@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Celebration } from "@/components/celebration";
+import { ChatNudge } from "@/components/chat/chat-nudge";
 import { buttonClass, Card } from "@/components/ui";
 import type { SettleResult } from "@/lib/billing/fulfil";
 import { applyFlutterwaveTransaction } from "@/lib/billing/flutterwave/apply";
@@ -71,6 +72,7 @@ export default async function BillingReturnPage({ searchParams }: { searchParams
   return (
     <div className="mx-auto w-full max-w-lg px-4 pb-16 pt-10 sm:px-6">
       {outcome === "pending" && <AutoRefresh />}
+      {outcome === "failed" && <ChatNudge kind="checkout" />}
       <Card className="px-6 py-6">
         <h1 className="text-xl font-bold tracking-tight">{R.title}</h1>
         <p role="status" className="mt-3 text-sm leading-relaxed text-ink">

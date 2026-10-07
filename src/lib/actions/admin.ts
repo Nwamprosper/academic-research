@@ -1,43 +1,21 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/admin/access";
-import { reviewGroup, setActionCost, setPackage, setPricingRule } from "@/lib/admin/service";
-import { refundOrder } from "@/lib/billing/refunds";
+import { back, returnTo, text } from "@/lib/admin/form";
+import { cancelConfigChange, reviewGroup, setActionCost, setFlag, setPackage, setPricingRule, type ConfigEditResult, type EditOptions } from "@/lib/admin/service";
 import { ADMIN_COPY } from "@/lib/copy/admin";
 
 const M = ADMIN_COPY.messages;
 const E = ADMIN_COPY.errors;
 
-function back(path: string, message: string, error = false): never {
-  const sep = path.includes("?") ? "&" : "?";
-  redirect(`${path}${sep}${error ? "error" : "msg"}=${encodeURIComponent(message)}`);
-}
-
-function text(form: FormData, name: string): string {
-  const value = form.get(name);
-  return typeof value === "string" ? value.trim() : "";
-}
-
 export async function reviewGroupAction(form: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireAdmin({ permission: "groups" });
+  const path = returnTo(form, "/admin/groups");
   const approve = text(form, "decision") === "approve";
-  const done = await reviewGroup(text(form, "groupId"), approve, admin.id);
+  const done = await reviewGroup(text(form, "groupId"), approve, admin, text(form, "reason", 300) || undefined);
   revalidatePath("/admin/groups");
-  back("/admin/groups", done ? (approve ? M.approved : M.rejected) : M.reviewMissing, !done);
-}
-
-export async function refundOrderAction(form: FormData) {
-  const admin = await requireAdmin();
-  const q = text(form, "q");
-  const path = `/admin/ledger?q=${encodeURIComponent(q)}`;
-  const note = text(form, "note").slice(0, 80);
-  if (!note) back(path, E.NOTE, true);
-  const result = await refundOrder(text(form, "orderId"), `admin:${admin.id}:${note}`);
-  revalidatePath("/admin/ledger");
-  if (!result.ok) back(path, E[result.error] ?? E.NOT_FOUND, true);
-  back(path, M.refunded(result.coinsRemoved));
+  back(path, done ? (approve ? M.approved : M.rejected) : M.reviewMissing, !done);
 }
 
 /** "1, 2" → [1, 2]; "true"/"false" → booleans; "" → null; numbers otherwise. */
@@ -46,30 +24,53 @@ function parseRuleValue(raw: string): unknown {
   if (value === "") return null;
   if (value === "true" || value === "false") return value === "true";
   if (value.includes(",")) return value.split(",").map((v) => Number(v.trim()));
-  return Number(value);
+  const n = Number(value);
+  return Number.isNaN(n) ? value : n;
+}
+
+/** `effectiveAt` from a datetime-local field, read as Lagos time (WAT, UTC+1). */
+function editOptions(form: FormData): EditOptions {
+  const raw = text(form, "effectiveAt");
+  const effectiveAt = raw ? new Date(`${raw}:00+01:00`) : null;
+  return { effectiveAt: effectiveAt && !Number.isNaN(effectiveAt.getTime()) ? effectiveAt : null, reason: text(form, "reason", 300) || undefined };
+}
+
+function done(path: string, result: ConfigEditResult): never {
+  revalidatePath("/admin/config");
+  revalidatePath("/admin/settings");
+  if (!result.ok) back(path, E[result.error], true);
+  back(path, result.scheduled ? M.scheduled : M.saved);
 }
 
 export async function setPricingRuleAction(form: FormData) {
-  const admin = await requireAdmin();
-  const result = await setPricingRule(text(form, "key"), parseRuleValue(text(form, "value")), admin.id);
-  revalidatePath("/admin/config");
-  back("/admin/config", result.ok ? M.saved : E[result.error], !result.ok);
+  const admin = await requireAdmin({ permission: "settings" });
+  done(returnTo(form, "/admin/config"), await setPricingRule(text(form, "key"), parseRuleValue(text(form, "value")), admin, editOptions(form)));
 }
 
 export async function setPackageAction(form: FormData) {
-  const admin = await requireAdmin();
+  const admin = await requireAdmin({ permission: "settings" });
   const result = await setPackage(
     text(form, "id"),
     { priceMinor: Number(text(form, "priceMinor")), coins: Number(text(form, "coins")), active: form.get("active") === "on" },
-    admin.id,
+    admin,
+    editOptions(form),
   );
-  revalidatePath("/admin/config");
-  back("/admin/config", result.ok ? M.saved : E[result.error], !result.ok);
+  done(returnTo(form, "/admin/config"), result);
 }
 
 export async function setActionCostAction(form: FormData) {
-  const admin = await requireAdmin();
-  const result = await setActionCost(text(form, "action"), Number(text(form, "coins")), admin.id);
+  const admin = await requireAdmin({ permission: "settings" });
+  done(returnTo(form, "/admin/config"), await setActionCost(text(form, "action"), Number(text(form, "coins")), admin, editOptions(form)));
+}
+
+export async function setFlagAction(form: FormData) {
+  const admin = await requireAdmin({ permission: "settings" });
+  done(returnTo(form, "/admin/settings"), await setFlag(text(form, "key"), text(form, "enabled") === "true", admin));
+}
+
+export async function cancelConfigChangeAction(form: FormData) {
+  const admin = await requireAdmin({ permission: "settings" });
+  const ok = await cancelConfigChange(admin, text(form, "id"));
   revalidatePath("/admin/config");
-  back("/admin/config", result.ok ? M.saved : E[result.error], !result.ok);
+  back(returnTo(form, "/admin/config"), ok ? M.cancelled : E.UNKNOWN, !ok);
 }

@@ -139,7 +139,7 @@ export function CoinMeter({ initial }: { initial: WalletSummary }) {
               {summary.canTopUp ? COINS_COPY.topUp : COINS_COPY.upgrade}
             </Link>
             <Link
-              href={`${PRICING_HREF}#how-coins`}
+              href="/help/guides/how-coins-work"
               onClick={() => setOpen(false)}
               className="flex h-8 items-center justify-center rounded-lg border border-line text-xs font-semibold text-ink transition-colors hover:bg-sunken"
             >

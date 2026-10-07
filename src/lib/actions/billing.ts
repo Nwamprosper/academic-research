@@ -7,6 +7,7 @@ import { priceCheckout, startCheckout, type CheckoutRequest, type Processor } fr
 import type { Quote } from "@/lib/billing/quote";
 import { BILLING_COPY } from "@/lib/copy/billing";
 import { db } from "@/lib/db";
+import { recordConsent } from "@/lib/legal/consent";
 import { requireUser } from "@/lib/session";
 
 const E = BILLING_COPY.errors;
@@ -39,6 +40,7 @@ export async function startCheckoutAction(input: CheckoutRequest & { processor: 
   const processor: Processor = input.processor === "flutterwave" ? "flutterwave" : "paystack";
   const result = await startCheckout(user.id, { ...cleanRequest(input), processor, termsAccepted: input.termsAccepted === true });
   if (!result.ok) return { ok: false, message: E[result.error] ?? E.FAILED };
+  await recordConsent(user.id, "checkout").catch((error) => console.error(JSON.stringify({ event: "consent.record_failed", error: error instanceof Error ? error.name : "UnknownError" })));
   if ("paidWithCredit" in result) {
     revalidatePath("/", "layout");
     return { ok: true, orderId: result.orderId };

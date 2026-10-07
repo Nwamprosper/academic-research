@@ -20,6 +20,7 @@ import {
 } from "@/lib/corrections/types";
 import type { StoredReference } from "@/lib/generation/types";
 import { DownloadMenu } from "./export-button";
+import { HelpHint } from "./help/help-hint";
 import { CameraIcon, CheckIcon, ChevronDownIcon, PlusIcon, XIcon } from "./icons";
 import { OutputDocument } from "./output-document";
 import { Button, buttonClass, cx, Input, Spinner, Textarea } from "./ui";
@@ -216,7 +217,10 @@ export function CorrectionsScreen({
   return (
     <div className="mt-5 space-y-4">
       <header className="rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6">
-        <h1 className="text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">{C.screen.title}</h1>
+        <h1 className="flex items-center gap-2 text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+          {C.screen.title}
+          <HelpHint slug="make-corrections" />
+        </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">{C.screen.intro}</p>
       </header>
 

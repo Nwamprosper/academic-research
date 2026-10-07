@@ -2,7 +2,9 @@ import "server-only";
 import { Prisma, type CoinWallet } from "@/generated/prisma/client";
 import { COINS_COPY, reasonMessage } from "@/lib/copy/coins";
 import { db } from "@/lib/db";
+import { isEnabled } from "@/lib/flags";
 import { getActionCost, getPackage, getPlanConfig, getPricing } from "./config";
+import { capBlocks, spendState } from "./spend-cap";
 import { DOCUMENT_ACTIONS, FREE_ONE_DOCUMENT_KINDS, type ActionId } from "./defaults";
 import { GateError } from "./errors";
 import {
@@ -114,10 +116,10 @@ export type LoadedWallet = { state: WalletState; plan: PlanLimits; user: Billing
  */
 export async function getWallet(userId: string, client: Client = db): Promise<LoadedWallet> {
   const user = await loadUser(client, userId);
-  const [plan, free] = await Promise.all([getPlanConfig(user.plan), getPlanConfig("free")]);
+  const [plan, free, freeTier] = await Promise.all([getPlanConfig(user.plan), getPlanConfig("free"), isEnabled("freeTier")]);
   for (let attempt = 0; attempt < 3; attempt++) {
     const row = await ensureWalletRow(client, userId);
-    const refreshed = refreshWallet(toState(row), free.freeWallet ?? 0);
+    const refreshed = refreshWallet(toState(row), freeTier ? (free.freeWallet ?? 0) : 0);
     if (!refreshed.changed) return { state: refreshed.wallet, plan, user };
     const updated = await client.coinWallet.updateMany({ where: { userId, updatedAt: row.updatedAt }, data: refreshed.wallet });
     if (updated.count === 1) {
@@ -274,6 +276,9 @@ export async function canPerform(userId: string, action: ActionId, opts: { coins
   const [cost, context] = await Promise.all([opts.coins ?? getActionCost(action), gateContext(client, userId, action)]);
   const decision = evaluateAction({ action, cost, plan: loaded.plan, wallet: loaded.state, user: loaded.user, ...context });
   const wallet = await summaryOf(client, loaded, context.main);
+  if (decision.ok && cost > 0 && capBlocks(await spendState(), isPaidPlan(loaded.plan))) {
+    return { ok: false, reason: "PAUSED", message: reasonMessage("PAUSED"), cost, wallet };
+  }
   if (decision.ok) return { ok: true, cost, wallet };
   return { ok: false, reason: decision.reason, message: reasonMessage(decision.reason, { paid: isPaidPlan(loaded.plan), main: context.main }), cost, wallet };
 }

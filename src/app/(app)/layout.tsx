@@ -1,6 +1,13 @@
 import { cookies } from "next/headers";
+import { Suspense } from "react";
 import { auth } from "@/auth";
 import { AppShell } from "@/components/app-shell";
+import { AcceptanceGate } from "@/components/acceptance-gate";
+import { ChatWidget } from "@/components/chat/chat-widget";
+import { isEnabled } from "@/lib/flags";
+import { fillFacts, loadHelpFacts } from "@/lib/help/facts";
+import { userAcceptance } from "@/lib/legal/consent";
+import { getActiveBanner } from "@/lib/banner";
 import type { PlanNotice } from "@/components/plan-banner";
 import { getPackages } from "@/lib/billing/config";
 import { flutterwaveConfigured } from "@/lib/billing/flutterwave/client";
@@ -29,7 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (userId) touchLastSeen(userId).catch((error) => console.error("Visit not recorded:", (error as Error).message));
   // Projects are filtered by the session's user id, so they can load alongside the user lookup.
   const select = { id: true, title: true, pinnedAt: true, hiddenAt: true, updatedAt: true } as const;
-  const [user, projects, hiddenProjects, cookieStore, wallet, packages] = await Promise.all([
+  const [user, projects, hiddenProjects, cookieStore, wallet, packages, banner, chatOn] = await Promise.all([
     getCurrentUser(),
     userId
       ? db.project.findMany({
@@ -45,8 +52,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     cookies(),
     userId ? getWalletSummary(userId).catch(() => null) : null,
     userId ? getPackages() : [],
+    getActiveBanner(),
+    isEnabled("chatAssistant"),
   ]);
   const region = user?.region === "INTL" ? "INTL" : "NG";
+  const acceptance = user ? await userAcceptance(user.id).catch(() => null) : null;
+  const facts = acceptance?.pending.length ? await loadHelpFacts().catch(() => ({})) : {};
 
   return (
     <AppShell
@@ -59,6 +70,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       upgradePlans={user ? upgradePlanCards(packages, region) : []}
       checkout={paystackConfigured() || flutterwaveConfigured()}
       planNotice={user ? planNoticeFor(user) : null}
+      banner={banner}
+      overlay={
+        <>
+          {acceptance?.pending.length ? (
+            <AcceptanceGate
+              reaccept={acceptance.reaccept}
+              pending={acceptance.pending.map((d) => ({ type: d.type === "privacy" ? "privacy" : "terms", version: d.version, summary: fillFacts(d.summary, facts) }))}
+            />
+          ) : null}
+          {chatOn && (
+            <Suspense fallback={null}>
+              <ChatWidget userName={user ? formatName(user.name) || null : null} />
+            </Suspense>
+          )}
+        </>
+      }
     >
       {children}
     </AppShell>

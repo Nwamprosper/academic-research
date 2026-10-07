@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requestSeatRefund } from "@/lib/billing/refunds";
 import { BILLING_COPY } from "@/lib/copy/billing";
+import { isEnabled } from "@/lib/flags";
 import { activateSeat, createGroup, joinGroup } from "@/lib/groups/service";
 import { sendPhoneCode, verifyPhoneCode } from "@/lib/phone/service";
 import { requestContext } from "@/lib/security/request";
@@ -15,6 +16,7 @@ export type GroupActionResult = { ok: true; code?: string; seatRowId?: string; c
 
 export async function createGroupAction(packageId: string): Promise<GroupActionResult> {
   const user = await requireUser();
+  if (!(await isEnabled("groupPool"))) return { ok: false, message: G.errors.PAUSED };
   const result = await createGroup(user.id, String(packageId), await requestContext());
   if (!result.ok) return { ok: false, message: G.errors[result.error] };
   revalidatePath("/groups");
@@ -23,6 +25,7 @@ export async function createGroupAction(packageId: string): Promise<GroupActionR
 
 export async function joinGroupAction(code: string): Promise<GroupActionResult> {
   const user = await requireUser();
+  if (!(await isEnabled("groupPool"))) return { ok: false, message: G.errors.PAUSED };
   const result = await joinGroup(user.id, String(code), await requestContext());
   if (!result.ok) return { ok: false, message: G.errors[result.error] };
   return { ok: true, code: String(code).toUpperCase(), seatRowId: result.seatRowId };

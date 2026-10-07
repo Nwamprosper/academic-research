@@ -12,6 +12,7 @@ export const REASON_CODES = [
   "QUOTA_FULL",
   "TYPE_NOT_ALLOWED",
   "EMAIL_UNVERIFIED",
+  "PAUSED",
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

@@ -19,8 +19,10 @@ import {
 } from "@/lib/actions/auth";
 import { initialFormState } from "@/lib/actions/state";
 import { AUTH_COPY } from "@/lib/copy";
+import { LEGAL_COPY } from "@/lib/copy/legal";
 import { OAUTH_PROVIDERS, type OAuthProviderId } from "@/lib/oauth-providers";
 import { CheckIcon, EyeIcon, EyeOffIcon, GoogleIcon } from "./icons";
+import { LegalSheetLink } from "./legal-sheet-link";
 import { Loader } from "./loader";
 import { SubmitButton } from "./submit-button";
 import { cx, FormMessage, Input, Label } from "./ui";
@@ -77,6 +79,7 @@ export function SocialButtons({
 
 export function RegisterForm() {
   const [state, action] = useActionState(registerAction, initialFormState);
+  const [consent, setConsent] = useState(false);
   return (
     <form action={action} className="space-y-3.5">
       <FormMessage error={state.error} />
@@ -115,8 +118,32 @@ export function RegisterForm() {
           className={authField}
         />
       </div>
+      <div className="rounded-xl border border-line bg-sunken px-3.5 py-3">
+        <p className="text-xs font-bold text-ink">{LEGAL_COPY.summaryTitle}</p>
+        <p className="mt-1 text-xs leading-relaxed text-muted">{LEGAL_COPY.signup.summary}</p>
+      </div>
+      <label className="flex items-start gap-2.5 text-sm text-ink">
+        <input
+          type="checkbox"
+          name="consent"
+          checked={consent}
+          onChange={(e) => setConsent(e.target.checked)}
+          required
+          className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]"
+        />
+        <span>
+          {LEGAL_COPY.signup.consentBefore}
+          <LegalSheetLink type="terms">{LEGAL_COPY.signup.terms}</LegalSheetLink>
+          {LEGAL_COPY.signup.and}
+          <LegalSheetLink type="privacy">{LEGAL_COPY.signup.privacy}</LegalSheetLink>
+        </span>
+      </label>
+      <label className="flex items-start gap-2.5 text-sm text-muted">
+        <input type="checkbox" name="marketing" className="mt-0.5 size-4 shrink-0 accent-[var(--color-accent)]" />
+        <span>{LEGAL_COPY.signup.marketing}</span>
+      </label>
       <div className="pt-1.5">
-        <SubmitButton variant="inverse" size="xl" className="w-full" pendingText={AUTH_COPY.creatingAccount}>
+        <SubmitButton variant="inverse" size="xl" className="w-full" pendingText={AUTH_COPY.creatingAccount} disabled={!consent}>
           {AUTH_COPY.createAccountLink}
         </SubmitButton>
       </div>

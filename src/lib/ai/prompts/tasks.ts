@@ -1,3 +1,4 @@
+import { CHAT_SYSTEM } from "@/lib/chat/prompt";
 import { FULL_DOCUMENT_PROMPTS } from "@/lib/full-document/prompts";
 import { FORMAT_GUIDE_SYSTEM } from "@/lib/templates/format-prompt";
 import type { GenerationTask } from "../models";
@@ -149,4 +150,5 @@ export const TASK_PROMPTS: Record<GenerationTask, string> = {
   "topic-label": TOPIC_LABEL,
   "image-read": IMAGE_READ,
   "correction-read": CORRECTION_READ,
+  "chat-support": CHAT_SYSTEM,
 };

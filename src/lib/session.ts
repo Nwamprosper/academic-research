@@ -26,9 +26,10 @@ export const getCurrentUser = cache(async () => {
       createdAt: true,
       region: true,
       passwordHash: true,
+      suspendedAt: true,
     },
   });
-  if (!row) return null;
+  if (!row || row.suspendedAt) return null;
   const { passwordHash, ...user } = row;
   // The password was removed (e.g. a Google sign-in proved the address belongs to someone else).
   if (session.authMethod === "credentials" && !passwordHash) return null;

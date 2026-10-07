@@ -6,7 +6,11 @@ import { PlanBadge } from "@/components/plan-badge";
 import { SignOutButton } from "@/components/sign-out-button";
 import { buttonClass, Card } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 import { devAddCoinsAction, devGrantPackageAction, devResetCoinsAction } from "@/lib/actions/billing-dev";
+import { marketingAction, requestDeletionAction } from "@/lib/actions/legal";
+import { LEGAL_COPY } from "@/lib/copy/legal";
+import { marketingOptedIn } from "@/lib/legal/consent";
 import { isAdminEmail } from "@/lib/admin/access";
 import { ADMIN_COPY } from "@/lib/copy/admin";
 import { getPackages, getPricing } from "@/lib/billing/config";
@@ -25,10 +29,17 @@ export const metadata = { title: "Account" };
 const PROVIDER_LABELS: Record<string, string> = { google: "Google" };
 
 const linkClass = "text-xs font-semibold text-accent-ink hover:underline";
+const LA = LEGAL_COPY.account;
 
-export default async function AccountPage() {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ privacy?: string; deletion?: string }> }) {
   const user = await requireUser();
   const devTools = process.env.NODE_ENV !== "production";
+  const [{ privacy: privacyFlash, deletion: deletionFlash }, marketing, consents] = await Promise.all([
+    searchParams,
+    marketingOptedIn(user.id),
+    db.consentRecord.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 20, select: { documentType: true, version: true, createdAt: true } }),
+  ]);
+  const latestConsents = [...new Map(consents.map((c) => [`${c.documentType}:${c.version}`, c])).values()].slice(0, 4);
   const [projects, savedPapers, searches, accounts, hasPassword, storage, devices, pricing, session, packages] = await Promise.all([
     db.project.count({ where: { userId: user.id } }),
     db.savedPaper.count({ where: { project: { userId: user.id } } }),
@@ -111,6 +122,51 @@ export default async function AccountPage() {
       </div>
 
       {deviceRows.length > 0 && <DeviceList devices={deviceRows} maxDevices={pricing.maxDevices} />}
+
+      <section id="privacy" className="mt-8 scroll-mt-20" aria-labelledby="privacy-title">
+        <h2 id="privacy-title" className="text-base font-bold text-ink">
+          {LA.title}
+        </h2>
+        <Card className="mt-3 divide-y divide-line p-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm">
+            <p className="text-ink">{marketing ? LA.marketingOn : LA.marketingOff}</p>
+            <form action={marketingAction}>
+              <input type="hidden" name="optIn" value={marketing ? "0" : "1"} />
+              <SubmitButton variant="secondary" size="sm">
+                {marketing ? LA.withdraw : LA.optIn}
+              </SubmitButton>
+            </form>
+          </div>
+          {privacyFlash && <p className="px-5 py-2.5 text-xs text-muted" role="status">{privacyFlash === "out" ? LA.withdrawn : LA.optedIn}</p>}
+          {latestConsents.length > 0 && (
+            <div className="px-5 py-4 text-sm">
+              <p className="text-xs font-semibold text-faint">{LA.documents}</p>
+              <ul className="mt-1.5 space-y-1 text-muted">
+                {latestConsents.map((c) => (
+                  <li key={`${c.documentType}:${c.version}`}>
+                    <Link href={`/${c.documentType}`} className="hover:underline">
+                      {LA.accepted(LEGAL_COPY.titles[c.documentType] ?? c.documentType, c.version, c.createdAt.toLocaleDateString("en-GB", { dateStyle: "long" }))}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="px-5 py-4 text-sm">
+            <p className="font-semibold text-ink">{LA.deletionTitle}</p>
+            <p className="mt-1 text-muted">{LA.deletionBody}</p>
+            {deletionFlash ? (
+              <p className="mt-3 text-sm text-accent-ink" role="status">
+                {deletionFlash === "open" ? LA.deletionOpen : LA.deletionSent}
+              </p>
+            ) : (
+              <form action={requestDeletionAction} className="mt-3">
+                <ConfirmSubmit confirm={LA.deletionConfirm}>{LA.deletionButton}</ConfirmSubmit>
+              </form>
+            )}
+          </div>
+        </Card>
+      </section>
 
       {devTools && (
         <section className="mt-8 rounded-2xl border border-dashed border-paywall/40 bg-paywall-bg p-5" aria-labelledby="dev-tools">

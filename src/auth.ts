@@ -42,7 +42,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!parsed.success) return null;
 
         const user = await db.user.findUnique({ where: { email: parsed.data.email } });
-        if (!user?.passwordHash) return null;
+        if (!user?.passwordHash || user.suspendedAt) return null;
 
         const ok = await bcrypt.compare(parsed.data.password, user.passwordHash);
         if (!ok) return null;
@@ -63,7 +63,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         name: user.name ?? null,
         image: user.image ?? null,
       });
-      return result.ok ? true : `/login?error=${result.error}`;
+      if (!result.ok) return `/login?error=${result.error}`;
+      const suspended = await db.user.findUnique({ where: { id: result.userId }, select: { suspendedAt: true } });
+      return suspended?.suspendedAt ? "/login?error=Suspended" : true;
     },
     async jwt({ token, user, account }) {
       // How this session began; a password session ends if the account's password is later removed.

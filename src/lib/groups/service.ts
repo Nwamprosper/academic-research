@@ -4,6 +4,7 @@ import { getPackage, getPricing } from "@/lib/billing/config";
 import { creditCoins, lockWallet } from "@/lib/billing/gate";
 import { db } from "@/lib/db";
 import type { RequestContext } from "@/lib/security/request";
+import { groupRisk } from "./risk";
 import {
   acceptsSeats,
   canActivate,
@@ -139,7 +140,7 @@ export async function refreshGroup(client: Client, groupId: string) {
   const group = await client.group.findUniqueOrThrow({ where: { id: groupId } });
   const seats = await client.groupSeat.findMany({
     where: { groupId, status: { in: ["paid", "activated"] } },
-    select: { id: true, phone: true, payerFingerprint: true, deviceId: true, ipHash: true, user: { select: { email: true } } },
+    select: { id: true, phone: true, payerFingerprint: true, deviceId: true, ipHash: true, paidAt: true, user: { select: { email: true, createdAt: true } } },
   });
   const payerSeats = seats.map((s) => ({ id: s.id, email: s.user.email, phone: s.phone, payerFingerprint: s.payerFingerprint, deviceId: s.deviceId, ipHash: s.ipHash }));
   const paidCount = distinctPayers(payerSeats);
@@ -148,20 +149,32 @@ export async function refreshGroup(client: Client, groupId: string) {
     const seatFlagsList = flags.get(seat.id) ?? [];
     await client.groupSeat.update({ where: { id: seat.id }, data: { flags: seatFlagsList } });
   }
-  const reasons = [...new Set([...flags.values()].flat())];
   const pricing = await getPricing();
+  const risk = groupRisk(
+    seats.map((s) => ({ id: s.id, deviceId: s.deviceId, ipHash: s.ipHash, payerFingerprint: s.payerFingerprint, paidAt: s.paidAt ?? new Date(), userCreatedAt: s.user.createdAt })),
+    pricing,
+  );
+  const reasons = risk.hold ? risk.reasons : [];
   const phase = groupPhase({ paidCount, expiresAt: group.expiresAt, status: group.status }, pricing, new Date());
   const status = phase === "full" ? "full" : phase === "closed" ? "closed" : phase === "expired" ? "expired" : "open";
-  // A reviewed group stays cleared unless a new kind of flag appears.
+  // Held automatically only at high risk; a reviewed group stays cleared unless a new kind of signal appears.
   const known = group.flagReason ? group.flagReason.split(",") : [];
   const fresh = reasons.filter((r) => !known.includes(r));
-  const flagged = group.reviewedAt ? fresh.length > 0 : reasons.length > 0;
+  const flagged = group.reviewedAt ? risk.hold && fresh.length > 0 : risk.hold;
+  // A manual hold stays until reviewed.
+  const manual = group.flagged && group.flagReason === "manual" && !group.reviewedAt;
   await client.group.update({
     where: { id: groupId },
-    data: { paidCount, status, flagged, flagReason: reasons.length ? reasons.join(",") : null, ...(flagged && group.reviewedAt && fresh.length ? { reviewedAt: null } : {}) },
+    data: {
+      paidCount,
+      status,
+      flagged: flagged || manual,
+      flagReason: manual ? "manual" : reasons.length ? reasons.join(",") : null,
+      ...(flagged && group.reviewedAt && fresh.length ? { reviewedAt: null } : {}),
+    },
   });
-  if (flagged && !group.flagged) log("flagged", { groupId, reasons });
-  return { paidCount, status, flagged };
+  if (flagged && !group.flagged) log("flagged", { groupId, reasons, score: risk.score });
+  return { paidCount, status, flagged: flagged || manual };
 }
 
 export type SeatActivation = { ok: true; coins: number } | { ok: false; error: GroupError; until?: string };

@@ -40,6 +40,13 @@ export async function sendCoinExpiryEmail(to: string, coins: number, date: strin
   if (error) throw new Error(`Resend failed: ${error.message}`);
 }
 
+/** Plain-text email for support replies, renewal reminders and owner alerts. */
+export async function sendPlainEmail(to: string, subject: string, text: string) {
+  const resend = new Resend(process.env.RESEND_API_KEY);
+  const { error } = await resend.emails.send({ from: process.env.EMAIL_FROM!, to, subject, text });
+  if (error) throw new Error(`Resend failed: ${error.message}`);
+}
+
 export async function sendRetentionEmail(to: string, days: number, deletionDate: string, plansUrl: string) {
   const resend = new Resend(process.env.RESEND_API_KEY);
   const { error } = await resend.emails.send({

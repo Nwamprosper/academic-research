@@ -22,6 +22,7 @@ import {
 } from "@/lib/brief/schema";
 import { BRIEF_COPY as C } from "@/lib/copy/brief";
 import { ERROR_COPY } from "@/lib/copy/loading";
+import { HelpHint } from "./help/help-hint";
 import { AlertIcon, CheckIcon, ChevronDownIcon, FileTextIcon } from "./icons";
 import { Loader } from "./loader";
 import { buttonClass, cx, Input, Label, Textarea } from "./ui";
@@ -295,7 +296,10 @@ export function ProjectBrief({
           <div id={`${bodyId}-fields`} className="animate-fade-up mt-4 border-t border-line pt-4">
             {reviewing && (
               <div className="mb-4">
-                <h3 className="text-base font-bold tracking-tight text-ink">{C.confirmTitle}</h3>
+                <h3 className="flex items-center gap-2 text-base font-bold tracking-tight text-ink">
+                  {C.confirmTitle}
+                  <HelpHint slug="project-brief" />
+                </h3>
                 <p className="mt-1 text-xs leading-relaxed text-muted">{C.confirmIntro}</p>
               </div>
             )}

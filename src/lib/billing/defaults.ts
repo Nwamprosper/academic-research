@@ -307,6 +307,35 @@ export type PricingRules = {
   seatLockMinutes: number;
   /** Signed-in devices allowed at once. */
   maxDevices: number;
+  /** Control Room: hosting cost per month (naira), spread per day in margin figures. */
+  hostingMonthlyNgn: number;
+  /** Gross margin below this percentage shows a warning and raises an alert. */
+  marginTargetPct: number;
+  /** Processor fees used in margin estimates. */
+  feePaystackPct: number;
+  feePaystackFlatKobo: number;
+  feePaystackCapKobo: number;
+  feeFlutterwaveLocalPct: number;
+  feeFlutterwaveIntlPct: number;
+  /** API spend caps in USD (null = off); alert at 80%, `apiCapAction` at 100%. */
+  apiDailyCapUsd: number | null;
+  apiMonthlyCapUsd: number | null;
+  /** "pause_free" | "cheaper_model" | "pause_all" */
+  apiCapAction: string;
+  /** Goodwill coins one admin action may grant without a second confirmation. */
+  goodwillLimitCoins: number;
+  /** Groups: seats sharing one device that hold a group automatically; risk score thresholds. */
+  groupSharedDeviceHold: number;
+  groupRiskMedium: number;
+  groupRiskHigh: number;
+  /** Support chat: assistant messages per day for an account and for a signed-out visitor. */
+  chatDailyUser: number;
+  chatDailyVisitor: number;
+  /** Months chat transcripts are kept before they are anonymised. */
+  chatRetentionMonths: number;
+  /** First-response targets in hours (payments, everything else). */
+  supportSlaPaymentHours: number;
+  supportSlaOtherHours: number;
 };
 
 export const PRICING_DEFAULTS: PricingRules = {
@@ -328,6 +357,25 @@ export const PRICING_DEFAULTS: PricingRules = {
   seatMaxAttempts: 5,
   seatLockMinutes: 30,
   maxDevices: 2,
+  hostingMonthlyNgn: 40_000,
+  marginTargetPct: 50,
+  feePaystackPct: 1.5,
+  feePaystackFlatKobo: 10_000,
+  feePaystackCapKobo: 200_000,
+  feeFlutterwaveLocalPct: 1.4,
+  feeFlutterwaveIntlPct: 3.8,
+  apiDailyCapUsd: null,
+  apiMonthlyCapUsd: null,
+  apiCapAction: "pause_free",
+  goodwillLimitCoins: 500,
+  groupSharedDeviceHold: 3,
+  groupRiskMedium: 3,
+  groupRiskHigh: 6,
+  chatDailyUser: 40,
+  chatDailyVisitor: 10,
+  chatRetentionMonths: 12,
+  supportSlaPaymentHours: 4,
+  supportSlaOtherHours: 24,
 };
 
 /** Daily windows (statistics, monthly upload counts) use this time zone (WAT, UTC+1, no daylight saving). */

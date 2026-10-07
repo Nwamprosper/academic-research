@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@/generated/prisma/client";
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import {
   ACTION_COST_DEFAULTS,
   ADDED_DOCUMENT_KINDS,
@@ -44,7 +44,7 @@ export function supersededPlanUpdates(id: PlanId, row: Partial<Record<keyof Plan
   return out as Partial<PlanDefaults>;
 }
 
-const pricingRows = () => Object.entries(PRICING_DEFAULTS).map(([key, value]) => ({ key, value: value as never }));
+const pricingRows = () => Object.entries(PRICING_DEFAULTS).map(([key, value]) => ({ key, value: (value === null ? Prisma.JsonNull : value) as never }));
 
 /**
  * Writes default tier, package, pricing and cost rows. By default only missing rows are inserted, rows still

@@ -42,6 +42,7 @@ export const TASK_KINDS = [
   "topic-label",
   "image-read",
   "correction-read",
+  "chat-support",
   "embed",
 ] as const;
 
@@ -147,6 +148,8 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   "image-read": sonnet(6_000, 0, 0),
   /** Photos of marked pages: the printed text and the handwritten notes, kept apart (vision input). */
   "correction-read": sonnet(3_000, 0, 0),
+  /** The free help-centre chat. Short answers from the knowledge snapshot only. */
+  "chat-support": haiku(700, 6_000, 0.3),
   embed: { provider: "openai", tier: "openai-embedding", maxTokens: 0, temperature: 0, contextTokens: 0 },
 };
 
@@ -165,10 +168,18 @@ export function modelForTier(tier: ModelTier): string {
   return override && MODEL_ID_RE.test(override) ? override : DEFAULT_MODELS[tier];
 }
 
+/** Set by the spend cap ("cheaper_model"): opus tasks run on sonnet until the cap window ends. */
+let cheaperModels = false;
+
+export function setCheaperModels(on: boolean) {
+  cheaperModels = on;
+}
+
 /** Route + model id for a task, with env overrides applied at call time. */
 export function resolveRoute(task: TaskKind): ResolvedRoute {
-  const route = TASK_ROUTES[task];
-  if (!route) throw new Error(`Unknown AI task: ${String(task)}`);
+  const base = TASK_ROUTES[task];
+  if (!base) throw new Error(`Unknown AI task: ${String(task)}`);
+  const route = cheaperModels && base.tier === "opus" ? { ...base, tier: "sonnet" as const } : base;
   return { ...route, task, model: modelForTier(route.tier) };
 }
 

@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { getPackages, getPricing } from "@/lib/billing/config";
+import { isEnabled } from "@/lib/flags";
 import { acceptsSeats, groupPhase } from "@/lib/groups/rules";
 import { normaliseReferralCode, walletCreditBalance } from "@/lib/referrals/service";
 import { createPayment, flutterwaveConfigured } from "./flutterwave/client";
@@ -31,6 +32,8 @@ export type CheckoutError =
   | "SEAT"
   | "PROCESSOR"
   | "UNAVAILABLE"
+  | "PAUSED"
+  | "SUSPENDED"
   | "FAILED";
 
 export type PricedCheckout = { ok: true; quote: Quote; creditAvailable: number; processors: Processor[]; groupSeatId?: string; groupId?: string } | { ok: false; error: CheckoutError };
@@ -80,6 +83,7 @@ export async function priceCheckout(userId: string, request: CheckoutRequest): P
   const result = quoteOrder(request.packageIds ?? [], catalogue, pricing, credit);
   if (!result.ok) return { ok: false, error: "INVALID" };
   const quote = result.quote;
+  if (quote.kind === "topup" && !(await isEnabled("topups"))) return { ok: false, error: "PAUSED" };
   if (quote.kind === "topup" && !(await hasPaidEntitlement(userId))) return { ok: false, error: "TOPUP_NEEDS_PACKAGE" };
   if (quote.kind === "subscription") {
     const live = await db.subscription.findFirst({ where: { userId, status: { in: ["active", "attention"] } }, select: { id: true } });
@@ -99,7 +103,8 @@ export type CheckoutOutcome = { ok: true; url: string } | { ok: true; paidWithCr
  */
 export async function startCheckout(userId: string, request: CheckoutRequest & { processor: Processor; termsAccepted: boolean }): Promise<CheckoutOutcome> {
   if (!request.termsAccepted) return { ok: false, error: "TERMS" };
-  const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, name: true } });
+  const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, name: true, suspendedAt: true } });
+  if (user.suspendedAt) return { ok: false, error: "SUSPENDED" };
   if (!user.email) return { ok: false, error: "NO_EMAIL" };
   const priced = await priceCheckout(userId, request);
   if (!priced.ok) return priced;

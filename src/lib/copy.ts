@@ -336,6 +336,7 @@ export const AUTH_COPY = {
   rememberOff: "Sign out when the browser is closed.",
   oauthErrors: {
     OAuthAccountNotLinked: "An account with this email address already exists. Sign in with your email and password instead.",
+    Suspended: "This account is suspended. Please contact support.",
     AccessDenied: "Sign-in was cancelled or not permitted.",
     Configuration: "This sign-in option is not configured correctly. Please use your email address.",
   } as Record<string, string>,

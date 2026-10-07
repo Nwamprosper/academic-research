@@ -56,9 +56,15 @@ model User {
   /// End of the previous visit: the old lastSeenAt, moved only when a new visit starts, so
   /// "new since your last visit" stays stable during a visit. Null until the second visit.
   lastVisitAt         DateTime?
+  /// Suspended by an admin: sign-in, spending and checkout are refused until restored.
+  suspendedAt         DateTime?
+  suspendReason       String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
+  supportTickets     SupportTicket[]
+  chatConversations  ChatConversation[]
+  adminTotp          AdminTotp?
   accounts           Account[]
   projects           Project[]
   searches           Search[]
@@ -989,7 +995,8 @@ model GenerationCitation {
 
 model UsageEvent {
   id              String   @id @default(cuid())
-  userId          String
+  /// Null for the support chat with a signed-out visitor.
+  userId          String?
   task            String
   provider        String
   model           String
@@ -998,9 +1005,304 @@ model UsageEvent {
   cacheReadTokens Int      @default(0)
   costUsd         Decimal? @db.Decimal(10, 6)
   generationId    String?
+  latencyMs       Int?
+  /// "ok" | "error"
+  status          String   @default("ok")
   createdAt       DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+/// Every admin action, config change and money action. Append-only: rows are never updated or deleted.
+model AdminAudit {
+  id         String   @id @default(cuid())
+  adminId    String
+  adminEmail String?
+  action     String
+  targetType String?
+  targetId   String?
+  before     Json?
+  after      Json?
+  reason     String?
+  ipHash     String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([adminId, createdAt])
+  @@index([targetType, targetId])
+}
+
+/// Versioned config edits. A change with a future `effectiveAt` stays "scheduled" until the config loader
+/// applies it; past ledger rows and balances are never touched.
+model ConfigChange {
+  id          String    @id @default(cuid())
+  /// "package" | "pricing" | "cost" | "flag"
+  kind        String
+  key         String
+  before      Json?
+  after       Json
+  effectiveAt DateTime  @default(now())
+  /// "scheduled" | "applied" | "cancelled"
+  status      String    @default("applied")
+  adminId     String
+  appliedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([status, effectiveAt])
+  @@index([kind, key, createdAt])
+}
+
+/// Features switched on or off from the admin area without a redeploy.
+model FeatureFlag {
+  key       String   @id
+  enabled   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+/// Control Room alerts (margin, spend caps, risky groups, payment mismatches…). One open row per dedupe key.
+model AdminAlert {
+  id           String    @id @default(cuid())
+  type         String
+  /// "info" | "warning" | "critical"
+  severity     String    @default("warning")
+  /// "open" | "snoozed" | "resolved"
+  status       String    @default("open")
+  title        String
+  dedupeKey    String?
+  data         Json?
+  snoozedUntil DateTime?
+  resolvedAt   DateTime?
+  resolvedBy   String?
+  emailedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([dedupeKey, status])
+}
+
+/// A support request from the Help Centre form, the chat handover or a data request.
+model SupportTicket {
+  id              String    @id @default(cuid())
+  userId          String?
+  contactEmail    String?
+  /// "payments" | "coins" | "groups" | "writing" | "corrections" | "account" | "data_request" | "other"
+  category        String
+  subject         String
+  orderReference  String?
+  /// "new" | "in_progress" | "waiting" | "resolved"
+  status          String    @default("new")
+  /// "normal" | "high"
+  priority        String    @default("normal")
+  assigneeId      String?
+  /// Private storage paths of screenshots (images only, at most 3).
+  attachments     String[]  @default([])
+  conversationId  String?   @unique
+  firstResponseAt DateTime?
+  resolvedAt      DateTime?
+  lastActivityAt  DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user         User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  conversation ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  messages     SupportMessage[]
+
+  @@index([status, lastActivityAt])
+  @@index([userId, createdAt])
+}
+
+model SupportMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  authorId  String?
+  fromAdmin Boolean  @default(false)
+  /// Internal notes are never shown to the user.
+  internal  Boolean  @default(false)
+  body      String
+  createdAt DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
+
+model CannedReply {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  sort      Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Known-issues banner shown to every user while active; past banners are the incident history on /status.
+model SiteBanner {
+  id        String    @id @default(cuid())
+  message   String
+  /// "info" | "warning" | "critical"
+  tone      String    @default("info")
+  active    Boolean   @default(true)
+  startsAt  DateTime  @default(now())
+  endsAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([active, startsAt])
+}
+
+/// Authenticator-app two-factor sign-in for admins. The secret is encrypted; recovery codes are hashed.
+model AdminTotp {
+  userId         String    @id
+  secret         String
+  recoveryHashes String[]  @default([])
+  enabledAt      DateTime?
+  failedCount    Int       @default(0)
+  lockedUntil    DateTime?
+  lastUsedStep   Int?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Terms and Privacy versions. Exactly one "active" row per type.
+model LegalDocument {
+  id          String    @id @default(cuid())
+  /// "terms" | "privacy"
+  type        String
+  version     String
+  effectiveAt DateTime
+  summary     String
+  body        String
+  changeLog   String    @default("")
+  /// Material changes ask every user to accept again.
+  material    Boolean   @default(true)
+  /// "draft" | "active" | "retired"
+  status      String    @default("draft")
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([type, version])
+  @@index([type, status])
+}
+
+/// Proof of acceptance of a legal document version. Append-only and kept after account deletion
+/// (no foreign key to User on purpose).
+model ConsentRecord {
+  id           String   @id @default(cuid())
+  userId       String
+  documentId   String
+  /// "terms" | "privacy"
+  documentType String
+  version      String
+  /// "email_signup" | "google" | "reaccept" | "checkout"
+  method       String
+  ip           String?
+  ipHash       String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  @@index([userId, documentType, createdAt])
+  @@index([documentId])
+}
+
+/// Optional marketing consent, never bundled with the Terms. The latest row is the current state.
+model MarketingConsent {
+  id          String    @id @default(cuid())
+  userId      String
+  /// "opted_in" | "withdrawn"
+  status      String
+  source      String
+  withdrawnAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// Help Centre articles (seeded from src/lib/help/articles.ts, edited in the admin area).
+model HelpArticle {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  category        String
+  title           String
+  /// One-sentence answer shown at the top.
+  answer          String
+  body            String
+  related         String[] @default([])
+  version         Int      @default(1)
+  published       Boolean  @default(true)
+  helpfulCount    Int      @default(0)
+  notHelpfulCount Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([category])
+}
+
+model FaqItem {
+  id        String   @id @default(cuid())
+  question  String
+  answer    String
+  sort      Int      @default(0)
+  /// "published" | "hidden"
+  status    String   @default("published")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, sort])
+}
+
+/// A chat with the support assistant (signed in or a visitor cookie).
+model ChatConversation {
+  id             String    @id @default(cuid())
+  userId         String?
+  visitorId      String?
+  /// "bot" | "ticket" (passed to a person) | "closed"
+  status         String    @default("bot")
+  handoverReason String?
+  satisfaction   Int?
+  /// The assistant could not answer at least once (unanswered-questions list).
+  unanswered     Boolean   @default(false)
+  lastMessageAt  DateTime  @default(now())
+  createdAt      DateTime  @default(now())
+
+  user     User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages ChatMessage[]
+  ticket   SupportTicket?
+
+  @@index([userId, createdAt])
+  @@index([visitorId, createdAt])
+  @@index([status, lastMessageAt])
+}
+
+model ChatMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  /// "user" | "assistant" | "agent"
+  sender         String
+  /// Stored masked (card numbers, codes and passwords removed).
+  text           String
+  toolCalls      Json?
+  snapshotId     String?
+  helpful        Boolean?
+  noAnswer       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([createdAt])
+}
+
+/// The exact prices, rules and policies given to the assistant, so any answer can be audited.
+model KnowledgeSnapshot {
+  id        String   @id @default(cuid())
+  hash      String   @unique
+  data      Json
+  createdAt DateTime @default(now())
 }

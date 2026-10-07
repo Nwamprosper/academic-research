@@ -96,6 +96,8 @@ export const BILLING_COPY = {
 
   errors: {
     TERMS: "Please accept the Terms of Service to continue.",
+    PAUSED: "Top-ups are paused for a short while. Please try again later.",
+    SUSPENDED: "This account is suspended. Please contact support.",
     NO_EMAIL: "Add an email address to your account before paying, so we can send your receipts.",
     INVALID: "This order is not available. Please choose again.",
     TOPUP_NEEDS_PACKAGE: "Top-ups are for accounts with a package or plan. Buy a package first.",
@@ -194,6 +196,7 @@ export const BILLING_COPY = {
     refunded: "Your refund has been requested. It usually arrives within a few working days.",
     flagged: "This group is being reviewed. Seats activate once the review is complete.",
     errors: {
+      PAUSED: "The Group Pool is paused for a short while. Please try again later.",
       PHONE_REQUIRED: "Verify your phone number to create or join a group.",
       NOT_FOUND: "This group could not be found.",
       CLOSED: "This group is no longer taking members.",

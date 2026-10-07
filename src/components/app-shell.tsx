@@ -8,7 +8,11 @@ import type { WalletSummary } from "@/lib/billing/types";
 import { CoinMeter } from "./coin-meter";
 import { DisplayMenu } from "./display-menu";
 import { HeaderGreeting } from "./header-greeting";
-import { HomeIcon, MenuIcon, PanelLeftIcon, PlusIcon, XIcon } from "./icons";
+import type { ActiveBanner } from "@/lib/banner";
+import { HELP_COPY } from "@/lib/copy/help";
+import { HelpCircleIcon, HomeIcon, MenuIcon, PanelLeftIcon, PlusIcon, XIcon } from "./icons";
+import { SiteBanner } from "./site-banner";
+import { SiteFooter } from "./site-footer";
 import { Logo } from "./logo";
 import { LowCoinReminder } from "./low-coin-reminder";
 import { PlanBanner, type PlanNotice } from "./plan-banner";
@@ -36,8 +40,14 @@ export function AppShell({
   upgradePlans = [],
   checkout = false,
   planNotice = null,
+  banner = null,
+  overlay = null,
   children,
 }: {
+  /** Known-issues banner from the admin area. */
+  banner?: ActiveBanner | null;
+  /** Rendered above everything (the chat launcher and the acceptance gate). */
+  overlay?: ReactNode;
   user: MenuUser;
   projects: SidebarProject[];
   initialCollapsed: boolean;
@@ -115,6 +125,10 @@ export function AppShell({
             <PlusIcon className="size-4" strokeWidth={2.2} />
             New project
           </Link>
+          <Link href="/help" className={navItem(pathname.startsWith("/help"))} aria-current={pathname.startsWith("/help") ? "page" : undefined}>
+            <HelpCircleIcon className="size-4" />
+            {HELP_COPY.navHelp}
+          </Link>
           {/* Phones: the top bar keeps only the coin pill, so display and theme live here. */}
           <div className="mt-3 flex items-center gap-2 px-1 sm:hidden">
             <DisplayMenu align="left" />
@@ -167,12 +181,15 @@ export function AppShell({
             </div>
           </div>
         </header>
+        {banner && <SiteBanner banner={banner} />}
         {planNotice && <PlanBanner notice={planNotice} />}
         {unverifiedEmail && <VerifyEmailBanner email={unverifiedEmail} canSend={verifyEmailReady} />}
         {wallet && <LowCoinReminder initial={wallet} />}
         <main className="flex-1">{children}</main>
+        <SiteFooter />
       </div>
     </div>
+    {overlay}
     </ProjectMenuProvider>
     </UpgradeProvider>
   );

@@ -9,7 +9,9 @@ import { signIn, signOut } from "@/auth";
 import { isDisposableEmail } from "@/lib/auth/disposable-domains";
 import { sendVerificationLink } from "@/lib/auth/verification";
 import { AUTH_COPY } from "@/lib/copy";
+import { LEGAL_COPY } from "@/lib/copy/legal";
 import { VERIFY_EMAIL_COPY } from "@/lib/copy/verify-email";
+import { recordConsent, setMarketing } from "@/lib/legal/consent";
 import { db } from "@/lib/db";
 import { emailConfigured, sendPasswordResetEmail } from "@/lib/email";
 import { formatName } from "@/lib/format-name";
@@ -51,6 +53,7 @@ export async function socialSignInAction(_prev: FormState, formData: FormData): 
 }
 
 export async function registerAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (formData.get("consent") !== "on") return { error: LEGAL_COPY.signup.required };
   const parsed = registerSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
@@ -66,6 +69,8 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
       passwordHash: await bcrypt.hash(parsed.data.password, 12),
     },
   });
+  await recordConsent(user.id, "email_signup").catch((error) => console.error(JSON.stringify({ event: "consent.record_failed", error: error instanceof Error ? error.name : "UnknownError" })));
+  if (formData.get("marketing") === "on") await setMarketing(user.id, true, "signup").catch(() => {});
   await attachReferralFromCookie(user.id).catch((error) => console.error(JSON.stringify({ event: "referral.attach_failed", error: error instanceof Error ? error.name : "UnknownError" })));
   // Sign-in continues even if the email fails; the app-shell banner offers "Resend link".
   await sendVerificationLink(user.id).catch((error) => console.error(error));

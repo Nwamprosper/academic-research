@@ -6,6 +6,7 @@ import { workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { ERROR_COPY } from "@/lib/copy/loading";
 import { WORK_TYPE_COPY } from "@/lib/copy/work-types";
 import { isGuidedWorkType, isMaterialsFirst, RESEARCH_WORK_TYPES, type WorkType } from "@/lib/work-types";
+import { HelpHint } from "./help/help-hint";
 import { ChevronDownIcon } from "./icons";
 import { Loader } from "./loader";
 import { cx } from "./ui";
@@ -79,6 +80,7 @@ export function WorkTypeSelect({ projectId, value, lockedTypes = [] }: { project
           {pending ? <Loader silent className="text-xs" /> : <ChevronDownIcon className="size-4" />}
         </span>
       </div>
+      <HelpHint slug="choose-writing-type" />
       {error && (
         <p id="project-work-type-error" role="alert" className="absolute right-0 top-full z-10 mt-1 w-56 rounded-lg bg-danger-bg px-2.5 py-1.5 text-xs text-danger">
           {error}

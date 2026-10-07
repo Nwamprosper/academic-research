@@ -4,7 +4,13 @@ Research workspace for students and researchers. Discovery comes first: users se
 
 Living brief for implementation. **Live (Oct 5, 2026)** at `https://academic-research-six.vercel.app`; see "Where we stopped (Oct 5, 2026)". **Status (Oct 3, 2026):** Phase 1 complete. Phase 2 complete in code and pushed (`c605078` on `main`), pending API keys and live testing. **Phase 3 is in progress** (plans and coins, project brief, uploads, IT report, PDF export, Paystack), replanned from the v3 business-model spec; results analysis and the discussion of findings move to Phase 4. **3A (plans, coins, gate, coin meter, email verification), 3B (project brief, per-request instructions, free-trial locks and upgrade screen, OAuth linking fix), 3C (private file uploads feeding drafting), 3D (IT report with chapter rewrites) and 3E (PDF export) are built**, followed by a round of refinements (coins only in the header meter, project page restructure, plan badge, no "draft" wording, APA 7 default, speed; see "Refinements after 3E"), then work types with guided IT report and PowerPoint presentation flows (see "Work types, guided flows and presentations"), then the signed-in home dashboard (see "Home dashboard"). Drafting runs on **Claude only** (Opus + Sonnet; `ANTHROPIC_API_KEY` set and verified, workspace-scoped key) with Postgres full-text retrieval; OpenAI is optional and unused. Uploads and exports use local `.local-storage/` in development until a Vercel Blob token is set. Committed and pushed Oct 3 (see Commits).
 
-### Where we stopped (Oct 6, 2026) and what is next
+### Where we stopped (Oct 7, 2026) and what is next
+
+- **Done (Oct 7): Admin Control Room, Help Centre, chat assistant, Terms and Privacy** (see "Admin, help, chat and legal (Oct 7)"). Migration `20261007120000_admin_help` is applied on Neon.
+- **Owner setup**: the first visit to `/admin` sets up two-step sign-in (authenticator app, recovery codes); GitHub repository secrets `APP_URL` and `CRON_SECRET` for the watch job; fill the bracketed placeholders in the Terms and Privacy Policy (company name, address, support email, refund rule, court) at `/admin/content` and publish a new version after legal review.
+- **Rollout**: every existing user sees the acceptance screen once after deploy. Not built: the optional email 14 days before a material change takes effect.
+
+### Where we stopped (Oct 6, 2026)
 
 - **Done (Oct 6): packages, coins, groups, referrals and admin** (see "Packages, coins and groups (Oct 6)"). The staged Paystack monthly plans were reworked before release: Nigerian one-time packages (Paystack or Flutterwave), international USD monthly plans (Flutterwave), Free with 150 coins once. Migration `20261006120000_packages` replaces the unreleased `20261006120000_paystack`; it must be applied on Neon before the push.
 - **Owner setup**: `PAYSTACK_SECRET_KEY`, `FLUTTERWAVE_SECRET_KEY` + `FLUTTERWAVE_WEBHOOK_HASH` (then `npm run flutterwave:plans`), `TERMII_API_KEY` (+ optional `TERMII_SENDER_ID`, `TERMII_BASE_URL`), `ADMIN_EMAILS`; webhook URLs `/api/paystack/webhook` and `/api/flutterwave/webhook`.
@@ -478,6 +484,14 @@ From the pricing model and system spec. Every price, rule and cost is in config 
 - **Referrals** (`/account/wallet`, `/r/CODE`): 15% of individual packages as wallet credit 7 days after payment, used at checkout; self-referral checks (same account, phone, browser, card); payouts off.
 - **Admin** (`/admin`, verified `ADMIN_EMAILS` only): group review (approve, or close so members can convert or refund), ledger search with refunds (`refundOrder`), package, rule and coin-cost editors.
 - **Security**: at most 2 signed-in devices; "Sign out of all devices" also asks for email re-verification before the next purchase or piece of writing.
+
+### Admin, help, chat and legal (Oct 7)
+
+- **Admin Control Room** (`/admin`, owner only; roles and permissions in `src/lib/admin/access.ts` ready for staff): two-step sign-in with 12-hour and 30-minute idle limits; overview, users (masked details, suspend, goodwill coins, erase), orders and refunds, coin ledger, settings (flags, limits, site banner, integrations), audit log (every change with a reason), margin, groups, support tickets with SLA and context, trace, alerts (bell plus the 15-minute watch job), CSV exports.
+- **Help Centre** (`/help`, `/help/[category]/[slug]`, `/contact`, `/status`): guides and FAQ in the database with `{placeholders}` filled from live prices and rules; search, helpful votes, `?` side sheets.
+- **Chat assistant** (`src/lib/chat`, `/api/chat`): Haiku, free, 40 messages a day per account and 10 per visitor (Lagos day); read-only lookups of the user's own coins, orders, groups, devices and runs; refusals and handover triggers skip the model; "Talk to a person" opens a ticket with the transcript; card numbers, passwords and codes are masked before saving; the daily clean-up anonymises chats after the retention period. Footer: "Automated help. It can make mistakes."
+- **Terms and Privacy** (`/terms`, `/privacy`, `src/lib/legal`): versioned `LegalDocument` rows; sign-up needs an unticked consent box (plus an optional marketing box); a material new version shows the acceptance screen; every acceptance is a `ConsentRecord` (method, IP hash, browser). Account page: marketing toggle, accepted versions, deletion request.
+- **Content editors** (`/admin/content`): Terms and Privacy versions (edit unpublished, preview, publish, withdraw), consent report and export, help guides, FAQ, chat transcripts (not helpful, passed to the team, unanswered) and unanswered questions.
 
 ## Phase 4 (later): results analysis, discussion of findings, extras
 

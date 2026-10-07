@@ -90,6 +90,11 @@ export const UsersIcon = (p: IconProps) => <Icon {...p}><circle cx="9" cy="8.5" 
 export const ShieldIcon = (p: IconProps) => <Icon {...p}><path d="M12 3.5 5 6.5v5c0 4.3 2.9 7.7 7 9 4.1-1.3 7-4.7 7-9v-5Z" /></Icon>;
 export const UploadIcon = (p: IconProps) => <Icon {...p}><path d="M12 15.5V4.5M7.5 9 12 4.5 16.5 9M5 15v3a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18v-3" /></Icon>;
 export const DownloadIcon = (p: IconProps) => <Icon {...p}><path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 15v3a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 18v-3" /></Icon>;
+export const HelpCircleIcon = (p: IconProps) => <Icon {...p}><circle cx="12" cy="12" r="8.5" /><path d="M9.6 9.5a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17h.01" /></Icon>;
+export const ChatIcon = (p: IconProps) => <Icon {...p}><path d="M4.5 6.5A2 2 0 0 1 6.5 4.5h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.5 3.5V16.5h-1v-10Z" /></Icon>;
+export const SendIcon = (p: IconProps) => <Icon {...p}><path d="M4.5 12 20 4.5 15.5 20l-3-6.5Z" /><path d="m12.5 13.5 7.5-9" /></Icon>;
+export const ThumbUpIcon = (p: IconProps) => <Icon {...p}><path d="M7.5 10.5v9h-3v-9h3Z" /><path d="M7.5 10.5 11 4a2 2 0 0 1 2.9 2.2l-.7 3.3h5.1a2 2 0 0 1 2 2.3l-1.1 6.3a2 2 0 0 1-2 1.7H7.5" /></Icon>;
+export const ThumbDownIcon = (p: IconProps) => <Icon {...p}><path d="M7.5 13.5v-9h-3v9h3Z" /><path d="M7.5 13.5 11 20a2 2 0 0 0 2.9-2.2l-.7-3.3h5.1a2 2 0 0 0 2-2.3l-1.1-6.3a2 2 0 0 0-2-1.7H7.5" /></Icon>;
 export const SlidersIcon = (p: IconProps) => <Icon {...p}><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></Icon>;
 
 export function GoogleIcon(props: IconProps) {

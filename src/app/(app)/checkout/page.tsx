@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { CheckoutForm } from "@/components/checkout-form";
+import { HelpHint } from "@/components/help/help-hint";
 import { ArrowLeftIcon } from "@/components/icons";
 import { Card } from "@/components/ui";
 import { getPricing } from "@/lib/billing/config";
@@ -40,7 +41,10 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
         <ArrowLeftIcon className="size-4" />
         {C.back}
       </Link>
-      <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">{C.title}</h1>
+      <h1 className="mt-4 flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
+        {C.title}
+        <HelpHint slug={seat || convert ? "seat-id" : "packages"} />
+      </h1>
       <div className="mt-6">
         {priced.ok ? (
           <CheckoutForm

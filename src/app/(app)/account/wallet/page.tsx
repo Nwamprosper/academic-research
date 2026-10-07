@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CopyField } from "@/components/copy-field";
+import { HelpHint } from "@/components/help/help-hint";
 import { ArrowLeftIcon } from "@/components/icons";
 import { Card } from "@/components/ui";
 import { getPricing } from "@/lib/billing/config";
@@ -39,7 +40,10 @@ export default async function WalletPage() {
         <ArrowLeftIcon className="size-4" />
         {BILLING_COPY.page.back}
       </Link>
-      <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">{W.title}</h1>
+      <h1 className="mt-4 flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
+        {W.title}
+        <HelpHint slug="share-referral-code" />
+      </h1>
       <p className="mt-2 text-sm text-muted">{W.subtitle}</p>
 
       <Card className="mt-6 space-y-4">

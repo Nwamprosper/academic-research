@@ -84,6 +84,7 @@ const TASK_INTENT: Record<GenerationTask, string> = {
   "topic-label": "",
   "image-read": "",
   "correction-read": "",
+  "chat-support": "",
 };
 
 /** Retrieval query = question (or IT report focus) + project title + topic, and what the task needs. */
