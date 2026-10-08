@@ -7,7 +7,7 @@ src/generated/
 
 .env
 .env*.local
-!.env.example
+.env.example
 
 *.log
 npm-debug.log*
