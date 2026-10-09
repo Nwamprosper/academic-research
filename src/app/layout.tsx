@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { DM_Sans, Fraunces, Source_Serif_4 } from "next/font/google";
+import { IntroSplash, introHeadScript } from "@/components/intro-splash";
 import { ThemeSync } from "@/components/theme-toggle";
 import { APP_DESCRIPTION, APP_NAME } from "@/lib/copy";
 import { displayScript } from "@/lib/display";
@@ -38,9 +39,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript + ";" + displayScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeScript + ";" + displayScript + ";" + introHeadScript }} />
       </head>
       <body className="min-h-dvh">
+        <IntroSplash />
         <ThemeSync />
         {children}
       </body>

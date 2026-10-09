@@ -9,6 +9,11 @@ export const SUPPORT_EMAIL = "support@libresci.com";
 export const PRIVACY_EMAIL = "privacy@libresci.com";
 export const APP_DESCRIPTION = "Discover verified academic papers and organise your research in one workspace.";
 
+/** The logo intro on the welcome page. */
+export const INTRO_COPY = {
+  tagline: "Open science, free to read",
+};
+
 export const HOME_COPY = {
   heading: "What are you researching today?",
   placeholder: "Enter a research topic",
