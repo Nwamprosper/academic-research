@@ -184,12 +184,23 @@ export async function writeChapter(
   const removed: string[] = [];
   let removedCount = 0;
 
+  // A batch's sources depend only on its own sections, so the next batch's retrieval runs while this one is written.
+  const retrieveBatch = (i: number) => {
+    const focus = `${segment.title}: ${batches[i].sections.map((s) => s.title).join(", ")}`;
+    const pending = retrieveFor(ctx, sources, focus, task, topKFor(segment, batches[i].sections.length));
+    pending.catch(() => undefined); // an unused prefetch must not become an unhandled rejection
+    return pending;
+  };
+  let upcoming: ReturnType<typeof retrieveBatch> | null = parts.length < batches.length ? retrieveBatch(parts.length) : null;
+
   for (let index = parts.length; index < batches.length; index++) {
     const placedHere = new Set(parts.flatMap((p) => placedFigureIds(p.raw)));
     const figures = allFigures.filter((f) => !placedHere.has(f.id)).map(promptFigure);
     const batch = batches[index];
-    const focus = `${segment.title}: ${batch.sections.map((s) => s.title).join(", ")}`;
-    const context = await retrieveFor(ctx, sources, focus, task, topKFor(segment, batch.sections.length));
+    const waitStart = performance.now();
+    const context = await upcoming!;
+    const retrieveWaitMs = Math.round(performance.now() - waitStart);
+    upcoming = index + 1 < batches.length ? retrieveBatch(index + 1) : null;
     const request = chapterRequest({
       segment,
       chaptered: ctx.chaptered,
@@ -232,6 +243,7 @@ export async function writeChapter(
       display: toDisplayContent(text, report!),
       references: buildReferences(context.papers, report!.citedPaperIds, context.files, report!.citedFileIds),
     });
+    console.info(JSON.stringify({ event: "full_document.batch", key: segment.key, batch: index + 1, of: batches.length, retrieveWaitMs, writeMs: Math.round(performance.now() - waitStart) - retrieveWaitMs }));
     await input.onBatch?.(parts);
   }
   return {
