@@ -68,6 +68,10 @@ model User {
   accounts           Account[]
   projects           Project[]
   searches           Search[]
+  paperShortlists    PaperShortlist[]
+  figures            Figure[]
+  datasets           Dataset[]
+  analysisRuns       AnalysisRun[]
   resetTokens        PasswordResetToken[]
   verificationTokens VerificationToken[]
   generations        Generation[]
@@ -91,6 +95,7 @@ model User {
   referredBy         Referral?           @relation("referred")
   walletCredits      WalletCredit[]
   devices            UserDevice[]
+  legalNotices       LegalNotice[]
 }
 
 /// Links an OAuth identity (e.g. google) to a user. Sessions stay JWT, so no tokens are stored.
@@ -283,12 +288,16 @@ model Project {
 
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   savedPapers   SavedPaper[]
+  shortlists    PaperShortlist[]
+  figures       Figure[]
   searches      Search[]
   generations   Generation[]
   files         ProjectFile[]
   exports       Export[]
   fullDocuments FullDocument[]
   corrections   CorrectionRound[]
+  datasets      Dataset[]
+  analysisRuns  AnalysisRun[]
 
   @@index([userId])
   @@index([userId, topicKey])
@@ -335,6 +344,7 @@ model ProjectFile {
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   document Document?
+  datasets Dataset[]
 
   @@index([userId, createdAt])
   @@index([projectId])
@@ -437,6 +447,10 @@ model Paper {
   oaPdfUrl          String?
   citedByCount      Int?
   sources           String[]
+  /// From OpenAlex; retracted papers are never offered by "Choose best papers".
+  isRetracted       Boolean  @default(false)
+  /// ISO country codes of the authors' institutions (OpenAlex), used for the local and international mix.
+  authorCountries   String[] @default([])
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -454,12 +468,131 @@ model SavedPaper {
   projectId String
   paperId   String
   notes     String?
+  /// "core": used in the writing. "reserve": kept for corrections and extra references.
+  tier      String   @default("core")
+  /// The one-line reason shown when the paper was approved from a shortlist.
+  reason    String?
   createdAt DateTime @default(now())
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   paper   Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, paperId])
+  @@index([projectId, tier])
+}
+
+/// An uploaded image placed in the project's documents. The writing refers to it as `[[figure:<id>]]`, so
+/// replacing the image (a new `fileId`) changes the picture without touching the text.
+model Figure {
+  id               String    @id @default(cuid())
+  userId           String
+  projectId        String
+  /// The current image (a `ProjectFile` with role "figure"); null once the image is removed (placeholder).
+  fileId           String?
+  /// A replacement still being processed; it becomes `fileId` when ready.
+  pendingFileId    String?
+  /// The student's caption: the authority on what the image shows.
+  caption          String    @default("")
+  /// Suggested from the image; shown for the student to confirm or edit, never used unconfirmed.
+  suggestedCaption String?
+  captionConfirmed Boolean   @default(false)
+  /// Source or credit line ("Field photograph by the author", a website and date for web images).
+  credit           String?
+  /// The student confirms they may use the image (their own, or permitted).
+  rightsConfirmed  Boolean   @default(false)
+  /// Chapter number the figure belongs in; null lets the writer choose.
+  chapter          Int?
+  /// Where in the chapter, in the student's words.
+  placement        String?
+  /// "small", "huge", "blurry", "people", "confidential", "text".
+  warnings         String[]  @default([])
+  width            Int?
+  height           Int?
+  order            Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, order])
+  @@index([fileId])
+  @@index([pendingFileId])
+}
+
+/// Results data read from an uploaded CSV or XLSX file (one row per sheet), with the confirmed column types.
+model Dataset {
+  id        String   @id @default(cuid())
+  userId    String
+  projectId String
+  fileId    String
+  /// Sheet name for workbooks; "" for CSV.
+  sheet     String   @default("")
+  name      String
+  rowCount  Int
+  /// `DatasetColumn[]` from src/lib/analysis/columns.ts (types, value labels, missing codes).
+  columns   Json
+  /// The table's rows as JSON (`(string | null)[][]`), stored privately: datasets/{userId}/{projectId}/{id}.json
+  dataPath  String
+  /// Rows or columns beyond the limits were left out when read.
+  truncated Boolean  @default(false)
+  /// The student confirmed the column types.
+  confirmed Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  file     ProjectFile   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  analyses AnalysisRun[]
+
+  @@unique([fileId, sheet])
+  @@index([projectId])
+}
+
+/// One set of computed statistics: the exact request and the results, so they can be reproduced.
+model AnalysisRun {
+  id        String   @id @default(cuid())
+  userId    String
+  projectId String
+  datasetId String
+  /// `AnalysisRequest` from src/lib/analysis/run.ts.
+  request   Json
+  /// `AnalysisOutput` (computed values, warnings and chart data).
+  result    Json
+  engine    String
+  createdAt DateTime @default(now())
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  dataset     Dataset      @relation(fields: [datasetId], references: [id], onDelete: Cascade)
+  generations Generation[]
+
+  @@index([projectId, createdAt])
+  @@index([datasetId])
+}
+
+/// One "Choose best papers" run: the ranked shortlist offered and what the user approved or cancelled.
+model PaperShortlist {
+  id        String    @id @default(cuid())
+  userId    String
+  projectId String
+  /// "balanced", "recent", "local" or "full-text".
+  focus     String
+  /// "proposed", "approved" or "cancelled".
+  status    String    @default("proposed")
+  /// Offered items: `{ paperId, tier, reason, score }[]`.
+  items     Json
+  /// Approved paper ids by tier, set when approved.
+  approved  Json?
+  createdAt DateTime  @default(now())
+  decidedAt DateTime?
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([userId, createdAt])
 }
 
 model Search {
@@ -562,6 +695,8 @@ model Generation {
   format             String?
   /// Q&A question, shown as the output's heading
   question           String?
+  /// Name the user gave the output; null shows the default title (the kind, or the Q&A question).
+  title              String?
   /// Optional per-request instructions (literature review, background, IT report), shown under the title.
   instructions       String?
   provider           String
@@ -598,11 +733,14 @@ model Generation {
   /// Printed pages of the latest PDF export (`PageMap` in src/lib/corrections/page-map.ts), kept after the
   /// export file expires so "page 14" in corrections means page 14 of the copy the student printed.
   pageMap            Json?
+  /// Results analysis (task "results-interpretation"): the computed results it interprets.
+  analysisRunId      String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
   user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   project   Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  analysisRun AnalysisRun?       @relation(fields: [analysisRunId], references: [id], onDelete: SetNull)
   parent    Generation?          @relation("GenerationRewrites", fields: [parentGenerationId], references: [id], onDelete: Cascade)
   rewrites  Generation[]         @relation("GenerationRewrites")
   citations GenerationCitation[]
@@ -847,7 +985,7 @@ model GroupSeat {
   userId      String
   /// Personal Seat ID, entered under "Activate my plan".
   seatId      String    @unique
-  /// "pending" (not paid yet) | "paid" | "activated" | "converted" | "refunded"
+  /// "pending" (not paid yet) | "paid" | "late" (paid after the group filled or closed) | "activated" | "converted" | "refunded"
   status      String    @default("pending")
   orderId     String?   @unique
   paidAt      DateTime?
@@ -878,6 +1016,17 @@ model SeatAttempt {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+/// One counted request for a rate limit (`src/lib/security/rate-limit.ts`). The key is "<limit>:<salted hash
+/// of the subject>" (an email, IP hash or user id), never the raw value. Rows older than a day are deleted.
+model RateLimitHit {
+  id        String   @id @default(cuid())
+  key       String
+  createdAt DateTime @default(now())
+
+  @@index([key, createdAt])
+  @@index([createdAt])
 }
 
 /// A one-time code sent to a phone (Termii token API keeps the code; we keep its pin id).
@@ -1181,14 +1330,29 @@ model LegalDocument {
   changeLog   String    @default("")
   /// Material changes ask every user to accept again.
   material    Boolean   @default(true)
-  /// "draft" | "active" | "retired"
+  /// "draft" | "scheduled" (published, takes effect at `effectiveAt`) | "active" | "retired"
   status      String    @default("draft")
   publishedAt DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
+  notices LegalNotice[]
+
   @@unique([type, version])
   @@index([type, status])
+}
+
+/// One advance email about a scheduled material change, sent once per user and version.
+model LegalNotice {
+  id         String        @id @default(cuid())
+  documentId String
+  document   LegalDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sentAt     DateTime      @default(now())
+
+  @@unique([documentId, userId])
+  @@index([userId])
 }
 
 /// Proof of acceptance of a legal document version. Append-only and kept after account deletion

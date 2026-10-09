@@ -61,7 +61,7 @@ export function VoiceInputButton({
             onClick={dictation.acceptAndFocus}
             aria-label={C.accept}
             title={C.accept}
-            className={cx(pill, "bg-accent-soft text-accent-ink hover:bg-accent hover:text-white")}
+            className={cx(pill, "bg-accent-soft text-accent-ink hover:bg-accent hover:text-on-accent")}
           >
             <CheckIcon className="size-3.5" strokeWidth={2.2} />
             <span className="hidden sm:inline">{C.acceptShort}</span>

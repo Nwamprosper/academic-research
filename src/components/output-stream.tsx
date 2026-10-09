@@ -168,6 +168,8 @@ export type RetryRequest = {
   question?: string;
   instructions?: string;
   slideStyle?: SlideStyle;
+  /** Results analysis and discussion: the computed results the output was written from. */
+  analysisRunId?: string;
 };
 
 export function FailureCard({ message, projectId, retry }: { message: string; projectId: string; retry?: RetryRequest }) {

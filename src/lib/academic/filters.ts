@@ -111,6 +111,8 @@ export type SearchFilters = {
   countries: string[];
   nigeriaZones: string[];
   nigeriaStates: string[];
+  /** Regions or cities outside Nigeria, as "<country code>:<name>" (e.g. "GH:Ashanti"). */
+  regions: string[];
   /** Approximate: place names that must appear in the title or abstract. */
   studyLocation: string;
   types: string[];
@@ -128,6 +130,7 @@ export const EMPTY_FILTERS: SearchFilters = {
   countries: [],
   nigeriaZones: [],
   nigeriaStates: [],
+  regions: [],
   studyLocation: "",
   types: [],
   languages: [],
@@ -149,6 +152,23 @@ export function activeYearPreset(f: Pick<SearchFilters, "yearFrom" | "yearTo">) 
   return YEAR_PRESETS.find((years) => presetYearFrom(years) === f.yearFrom) ?? null;
 }
 
+export const MAX_REGIONS = 10;
+export const MAX_REGION_NAME = 60;
+
+/** "GH:Ashanti" for a region or city in a country other than Nigeria (Nigeria has its own states). */
+export function regionKey(country: string, name: string) {
+  return `${country.toUpperCase()}:${name.replace(/[|:,"]/g, " ").replace(/\s+/g, " ").trim()}`;
+}
+
+export function parseRegionKey(key: string): { country: string; name: string } | null {
+  const m = /^([A-Za-z]{2}):(.+)$/.exec(key.trim());
+  if (!m) return null;
+  const country = m[1].toUpperCase();
+  const name = m[2].replace(/[|:,"]/g, " ").replace(/\s+/g, " ").trim();
+  if (!isCountryCode(country) || country === "NG" || !name || name.length > MAX_REGION_NAME) return null;
+  return { country, name };
+}
+
 const year = z.number().int().min(MIN_YEAR).max(2100).nullable();
 const subset = (allowed: string[]) =>
   z.array(z.string()).transform((list) => Array.from(new Set(list.filter((v) => allowed.includes(v)))));
@@ -166,6 +186,15 @@ export const searchFiltersSchema = z.object({
     .catch([]),
   nigeriaZones: subset(ZONE_IDS).catch([]),
   nigeriaStates: subset(NIGERIA_STATES).catch([]),
+  regions: z
+    .array(z.string())
+    .transform((list) =>
+      Array.from(new Set(list.flatMap((key) => {
+        const parsed = parseRegionKey(key);
+        return parsed ? [regionKey(parsed.country, parsed.name)] : [];
+      }))).slice(0, MAX_REGIONS),
+    )
+    .catch([]),
   studyLocation: z
     .string()
     .transform((s) => s.trim().slice(0, 200))
@@ -245,6 +274,10 @@ export function filterChips(f: SearchFilters): FilterChip[] {
     chips.push({ key: `zone:${z}`, label: `${zoneLabel(z)} Nigeria`, without: drop("nigeriaZones", z) });
   }
   for (const s of f.nigeriaStates) chips.push({ key: `state:${s}`, label: stateLabel(s), without: drop("nigeriaStates", s) });
+  for (const r of f.regions) {
+    const parsed = parseRegionKey(r);
+    if (parsed) chips.push({ key: `region:${r}`, label: `${parsed.name}, ${countryName(parsed.country)}`, without: drop("regions", r) });
+  }
   if (f.studyLocation) {
     chips.push({ key: "study", label: `Mentions: ${f.studyLocation}`, without: { ...f, studyLocation: "" } });
   }

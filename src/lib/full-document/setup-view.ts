@@ -69,7 +69,7 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
       briefConfirmedAt: true,
       citationStyle: true,
       user: { select: { plan: true } },
-      _count: { select: { savedPapers: true } },
+      _count: { select: { savedPapers: { where: { tier: "core" } } } },
     },
   });
   if (!project) return null;

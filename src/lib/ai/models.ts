@@ -6,8 +6,8 @@ import type { AIProvider } from "./errors";
  *
  * Writing runs on Anthropic Claude only, split by workload so the coin prices stay affordable:
  * - opus: short, judgement-heavy synthesis where the strongest model matters most (results
- *   interpretation, gap analysis, the full document's abstract).
- * - sonnet: the long writing (literature review, background, discussion, every full-document chapter,
+ *   interpretation, the discussion of findings, gap analysis, the full document's abstract).
+ * - sonnet: the long writing (literature review, background, every full-document chapter,
  *   IT reports, presentations) and structured work (edits, extraction, Q&A, citation checks, images).
  * - haiku: small helpers (preliminary pages, query rewrites, topic labels, basic summaries, the full
  *   document's running memory). Haiku takes no effort setting.
@@ -42,6 +42,7 @@ export const TASK_KINDS = [
   "topic-label",
   "image-read",
   "correction-read",
+  "figure-caption",
   "chat-support",
   "embed",
 ] as const;
@@ -122,7 +123,7 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   "validate-citations": sonnet(3_000, 24_000, 0),
   "lit-review": sonnet(10_000, 80_000, 0.3),
   background: sonnet(6_000, 60_000, 0.3),
-  discussion: sonnet(8_000, 60_000, 0.3),
+  discussion: opus(8_000, 60_000),
   "results-interpretation": opus(6_000, 40_000),
   "gap-analysis": opus(5_000, 60_000),
   /** Industrial training report: long, built mostly from the brief and the user's uploads. */
@@ -148,6 +149,8 @@ export const TASK_ROUTES: Record<TaskKind, TaskRoute> = {
   "image-read": sonnet(6_000, 0, 0),
   /** Photos of marked pages: the printed text and the handwritten notes, kept apart (vision input). */
   "correction-read": sonnet(3_000, 0, 0),
+  /** Uploaded figures: a suggested caption and checks for people, confidential material and text (vision input). */
+  "figure-caption": haiku(250, 0, 0),
   /** The free help-centre chat. Short answers from the knowledge snapshot only. */
   "chat-support": haiku(700, 6_000, 0.3),
   embed: { provider: "openai", tier: "openai-embedding", maxTokens: 0, temperature: 0, contextTokens: 0 },

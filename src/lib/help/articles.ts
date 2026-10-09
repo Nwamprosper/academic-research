@@ -67,7 +67,7 @@ export const HELP_ARTICLES: HelpArticleSeed[] = [
     category: "getting-started",
     title: "Verify your email address",
     answer: "Open the link we send to your inbox to confirm your email address.",
-    steps: ["Check your inbox, and the spam folder, for a message from Academic Research.", "Select the verification link within 24 hours.", "If the link has expired, use Resend on the banner at the top of the app."],
+    steps: ["Check your inbox, and the spam folder, for a message from Libresci.", "Select the verification link within 24 hours.", "If the link has expired, use Resend on the banner at the top of the app."],
     expect: "The banner disappears and purchases and writing are available.",
     ifNot: "If no email arrives after a few minutes, resend it once. If it still does not arrive, contact support.",
     related: ["create-account", "sign-out-everywhere"],

@@ -1,0 +1,64 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { FIGURES_COPY } from "@/lib/copy/figures";
+import { deleteFigure, FigureError, listFigures, updateFigure } from "@/lib/figures/service";
+import { MAX_CAPTION, MAX_CREDIT, MAX_PLACEMENT, type FigureItem } from "@/lib/figures/types";
+import { getCurrentUser } from "@/lib/session";
+
+export type FigureActionResult = { ok: true } | { ok: false; message: string };
+
+const idSchema = z.string().min(1).max(40);
+
+const updateSchema = z.object({
+  caption: z.string().max(MAX_CAPTION * 2),
+  credit: z.string().max(MAX_CREDIT * 2).nullable(),
+  rightsConfirmed: z.boolean(),
+  chapter: z.number().int().min(1).max(20).nullable(),
+  placement: z.string().max(MAX_PLACEMENT * 2).nullable(),
+});
+
+export type FigureForm = z.infer<typeof updateSchema>;
+
+function failure(error: unknown, fallback: string): FigureActionResult {
+  if (error instanceof FigureError) return { ok: false, message: error.message };
+  console.error(JSON.stringify({ event: "figures.action_failed", error: error instanceof Error ? error.name : "UnknownError" }));
+  return { ok: false, message: fallback };
+}
+
+/** The project's figures, for polling while images are prepared. */
+export async function listFiguresAction(projectId: string): Promise<FigureItem[] | null> {
+  const user = await getCurrentUser();
+  const id = z.string().min(1).max(64).safeParse(projectId);
+  if (!user || !id.success) return null;
+  return listFigures(user.id, id.data);
+}
+
+/** Saves the caption (confirmed by saving it), credit, rights and placement of a figure. */
+export async function saveFigureAction(figureId: string, form: FigureForm): Promise<FigureActionResult> {
+  const user = await getCurrentUser();
+  const id = idSchema.safeParse(figureId);
+  const input = updateSchema.safeParse(form);
+  if (!user || !id.success || !input.success) return { ok: false, message: FIGURES_COPY.errors.saveFailed };
+  try {
+    await updateFigure(user.id, id.data, { ...input.data, confirmCaption: true });
+    return { ok: true };
+  } catch (error) {
+    return failure(error, FIGURES_COPY.errors.saveFailed);
+  }
+}
+
+export async function deleteFigureAction(figureId: string): Promise<FigureActionResult> {
+  const user = await getCurrentUser();
+  const id = idSchema.safeParse(figureId);
+  if (!user || !id.success) return { ok: false, message: FIGURES_COPY.errors.removeFailed };
+  try {
+    const projectId = await deleteFigure(user.id, id.data);
+    revalidatePath(`/projects/${projectId}`);
+    revalidatePath("/account");
+    return { ok: true };
+  } catch (error) {
+    return failure(error, FIGURES_COPY.errors.removeFailed);
+  }
+}

@@ -8,8 +8,11 @@ import { estimateCostUsd, roundUsd } from "@/lib/billing/cost";
 import { canPerform, chargeAction } from "@/lib/billing/gate";
 import { checkUploadAllowed, kindsInGroup, monthStart, type PlanLimits } from "@/lib/billing/logic";
 import type { ReasonCode } from "@/lib/billing/types";
+import { FIGURES_COPY } from "@/lib/copy/figures";
 import { UPLOADS_COPY, uploadReasonMessage } from "@/lib/copy/uploads";
 import { db } from "@/lib/db";
+import { deleteDatasetBlobs } from "@/lib/analysis/service";
+import { claimFigureSlot, FigureError, processFigureFile } from "@/lib/figures/service";
 import { isFileRole, type FileRole } from "@/lib/templates/format-guide";
 import { analyseFormatGuide } from "@/lib/templates/format-guide-ai";
 import { Prisma } from "@/generated/prisma/client";
@@ -105,6 +108,10 @@ const prepareSchema = z.object({
   name: z.string().min(1).max(500),
   size: z.number().int().positive(),
   contentType: z.string().max(200).default(""),
+  /** "figure": an image placed in the documents (not a source). */
+  role: z.literal("figure").optional(),
+  /** With role "figure": the figure whose image this upload replaces. */
+  figureId: z.string().min(1).max(40).optional(),
 });
 
 /** `blob`: the browser uploads to Vercel Blob with a client token; `local`: it sends the bytes to `/api/uploads/[fileId]/local`. */
@@ -144,10 +151,20 @@ export async function prepareUpload(userId: string, body: unknown, now = new Dat
     monthlyCount: ctx.monthlyCount,
   });
   if (reason) throw rejectReason(reason);
+  const figure = input.role === "figure";
+  if (figure && kind !== "image") throw new UploadError(FIGURES_COPY.errors.notImage, 400);
 
   const fileId = randomUUID().replace(/-/g, "");
   const pathname = uploadPath(userId, project.id, fileId, sanitiseName(input.name));
   const contentType = canonicalMime(kind, input.name);
+  if (figure) {
+    try {
+      await claimFigureSlot(userId, project.id, fileId, input.figureId);
+    } catch (error) {
+      if (error instanceof FigureError) throw new UploadError(error.message, error.status);
+      throw error;
+    }
+  }
   await db.projectFile.create({
     data: {
       id: fileId,
@@ -159,6 +176,7 @@ export async function prepareUpload(userId: string, body: unknown, now = new Dat
       bytes: input.size,
       blobPath: pathname,
       status: "pending",
+      ...(figure ? { role: "figure" } : {}),
     },
   });
   return { fileId, pathname, contentType, multipart: input.size > 8 * 1024 * 1024, mode };
@@ -378,13 +396,26 @@ export async function processProjectFile(fileId: string): Promise<FileStatus> {
   if (claimed.count === 0) return "failed";
   const file = await db.projectFile.findUniqueOrThrow({
     where: { id: fileId },
-    select: { id: true, userId: true, projectId: true, kind: true, bytes: true, blobPath: true, role: true },
+    select: { id: true, userId: true, projectId: true, kind: true, bytes: true, blobPath: true, blobUrl: true, role: true },
   });
   const fail = async (message: string) => {
     await failFile(file.id, message, { keepBlob: true });
     return "failed" as const;
   };
   if (!isUploadKind(file.kind)) return fail(E.processingFailed);
+
+  if (file.role === "figure") {
+    try {
+      const bytes = await readBlob(file.blobPath, file.bytes + 1);
+      if (!bytes) return fail(E.processingFailed);
+      await processFigureFile(file, bytes);
+      const ready = await db.projectFile.updateMany({ where: { id: file.id, status: "processing" }, data: { status: "ready", error: null } });
+      return ready.count ? "ready" : "failed";
+    } catch (error) {
+      logError("upload.figure_failed", file.id, error);
+      return fail(FIGURES_COPY.errors.processingFailed);
+    }
+  }
 
   try {
     const action = ACTION_FOR_KIND[file.kind];
@@ -511,7 +542,7 @@ export async function storageSummary(userId: string): Promise<StorageSummary> {
 export async function listProjectFiles(userId: string, projectId: string, now = new Date()): Promise<FileItem[]> {
   await expireStale(userId, projectId, now);
   const rows = await db.projectFile.findMany({
-    where: { userId, projectId, NOT: { status: "pending", createdAt: { lt: new Date(now.getTime() - PENDING_HOLD_MS) } } },
+    where: { userId, projectId, role: { not: "figure" }, NOT: { status: "pending", createdAt: { lt: new Date(now.getTime() - PENDING_HOLD_MS) } } },
     orderBy: { createdAt: "desc" },
     select: FILE_SELECT,
   });
@@ -534,8 +565,10 @@ export type SetRoleResult = { ok: true; analyse: boolean } | { ok: false; messag
  * one returns the previous guide to "material". The caller reads the guide afterwards (`analyse`).
  */
 export async function setFileRole(userId: string, fileId: string, role: FileRole): Promise<SetRoleResult> {
-  const file = await db.projectFile.findFirst({ where: { id: fileId, userId }, select: { id: true, projectId: true, status: true } });
+  const file = await db.projectFile.findFirst({ where: { id: fileId, userId }, select: { id: true, projectId: true, status: true, role: true } });
   if (!file) return { ok: false, message: E.fileNotFound };
+  // Figure images are managed with their figure, never as sources.
+  if (role === "figure" || file.role === "figure") return { ok: false, message: E.invalidRequest };
   if (role === "format_guide" && file.status !== "ready") return { ok: false, message: UPLOADS_COPY.formatGuide.notReady };
   await db.$transaction(async (tx) => {
     if (role === "format_guide") {
@@ -566,6 +599,7 @@ export async function deleteProjectFile(userId: string, fileId: string): Promise
     select: { id: true, blobPath: true, derivedTextPath: true, blobUrl: true, bytes: true },
   });
   if (!file) return false;
+  await deleteDatasetBlobs([file.id], { fileId: file.id });
   await deleteBlobs([file.blobPath, file.derivedTextPath], { fileId: file.id });
   await db.$transaction(async (tx) => {
     const removed = await tx.projectFile.deleteMany({ where: { id: file.id, userId } });
@@ -586,6 +620,7 @@ export async function deleteProjectWithFiles(userId: string, projectId: string):
     }),
     db.export.findMany({ where: { userId, projectId, NOT: { blobPath: null } }, select: { blobPath: true } }),
   ]);
+  await deleteDatasetBlobs(files.map((f) => f.id), { projectId });
   if (files.length || exports.length) {
     await deleteBlobs(
       [...files.flatMap((f) => [f.blobPath, f.derivedTextPath]), ...exports.map((e) => e.blobPath)],
@@ -608,9 +643,9 @@ export async function deleteProjectWithFiles(userId: string, projectId: string):
 /** Ready files of a project for drafting (name and kind for the sources list). */
 export async function readyProjectFiles(userId: string, projectId: string) {
   return db.projectFile.findMany({
-    where: { userId, projectId, status: "ready" },
+    where: { userId, projectId, status: "ready", role: { not: "figure" } },
     orderBy: { createdAt: "asc" },
-    select: { id: true, originalName: true, kind: true },
+    select: { id: true, originalName: true, kind: true, updatedAt: true },
   });
 }
 

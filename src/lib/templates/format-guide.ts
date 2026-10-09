@@ -6,7 +6,7 @@
 import { sanitiseDiff, type TemplateDiff } from "./instruction";
 import type { Template } from "./schema";
 
-export const FILE_ROLES = ["material", "chapter_upload", "format_guide"] as const;
+export const FILE_ROLES = ["material", "chapter_upload", "format_guide", "figure"] as const;
 export type FileRole = (typeof FILE_ROLES)[number];
 
 export function isFileRole(value: unknown): value is FileRole {

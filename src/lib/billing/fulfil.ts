@@ -138,7 +138,7 @@ async function grant(tx: Prisma.TransactionClient, userId: string, orderId: stri
 }
 
 async function convertSeat(tx: Prisma.TransactionClient, groupSeatId: string) {
-  await tx.groupSeat.updateMany({ where: { id: groupSeatId, status: { in: ["paid", "pending"] } }, data: { status: "converted" } });
+  await tx.groupSeat.updateMany({ where: { id: groupSeatId, status: { in: ["paid", "late", "pending"] } }, data: { status: "converted" } });
   await tx.entitlement.updateMany({ where: { groupSeatId, status: "pending" }, data: { status: "converted" } });
 }
 

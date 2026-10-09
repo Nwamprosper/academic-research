@@ -49,11 +49,14 @@ export async function sessionStillValid(userId: string, deviceKey: string | unde
   return true;
 }
 
-/** Ends every session; spending waits until the email address is confirmed again. */
+/**
+ * Ends every session; spending waits until the email address is confirmed again, and groups until the phone
+ * number is (the number stays on the account, so nobody else can take it meanwhile).
+ */
 export async function signOutEverywhere(userId: string) {
   const now = new Date();
   await db.$transaction([
-    db.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 }, reverifyRequiredAt: now } }),
+    db.user.update({ where: { id: userId }, data: { sessionVersion: { increment: 1 }, reverifyRequiredAt: now, phoneVerifiedAt: null } }),
     db.userDevice.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } }),
   ]);
 }

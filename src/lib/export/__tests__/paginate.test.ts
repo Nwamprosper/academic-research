@@ -73,7 +73,7 @@ describe("paginate", () => {
   });
 
   it("draws a light diagonal watermark on every page, after the page numbers", async () => {
-    const text = "Prepared with Academic Research — Free plan";
+    const text = "Prepared with Libresci — Free plan";
     const out = await paginate(await blank(1), await blank(2), { ...OPTIONS, watermark: text });
     const pdf = await getDocumentProxy(new Uint8Array(out));
     for (let i = 1; i <= pdf.numPages; i++) {

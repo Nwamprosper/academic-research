@@ -1,4 +1,5 @@
 import type { Brief } from "@/lib/brief/schema";
+import { figuresBlock, figuresForReport, type PromptFigure } from "@/lib/figures/prompt";
 import { chapterHeading, IT_REPORT_CHAPTERS, NO_REFERENCES_PLACEHOLDER, type ReportChapter } from "@/lib/it-report/chapters";
 import type { BuiltContext } from "@/lib/rag/context";
 import type { GenerationTask } from "../models";
@@ -79,6 +80,8 @@ export type PromptInput = {
   workType?: string | null;
   /** Presentation: the title the user gave (may be empty) and the slide count to aim for. */
   presentation?: { title: string; slides?: string; outline?: string };
+  /** IT report: the project's usable uploaded figures. */
+  figures?: PromptFigure[];
 };
 
 export type BuiltPrompt = {
@@ -106,16 +109,22 @@ function itReportRequest(input: PromptInput): string {
   const papers = input.context?.papers.filter((p) => p.chunkCount > 0).length ?? 0;
   const list = chapters.map((c) => `${chapterHeading(c)}\n${c.guidance}`).join("\n\n");
   const partial = chapters.some((c) => c.number != null) && IT_REPORT_CHAPTERS.some((c) => c.number != null && !chapters.some((k) => k.id === c.id));
+  const figures = figuresForReport(input.figures ?? [], chapters.flatMap((c) => (c.number != null ? [c.number] : [])));
   return [
     partial
       ? "Write only the opening part of the industrial training report: exactly these chapters, in this order, using each heading line exactly as shown. Do not write any other chapter or refer to later chapters by content."
       : "Write the industrial training report with exactly these chapters, in this order, using each heading line exactly as shown:",
     list,
-    "Inside each numbered chapter, use ### section headings numbered by chapter (### 3.1 Work in the maintenance unit) and #### for subsections (#### 3.1.1 Routine checks). Write a table caption on its own line just before the table (Table 3.1: …) and a figure caption on its own line (Figure 3.1: …).",
+    `Inside each numbered chapter, use ### section headings numbered by chapter (### 3.1 Work in the maintenance unit) and #### for subsections (#### 3.1.1 Routine checks). Write a table caption on its own line just before the table (Table 3.1: …) and a figure caption on its own line (Figure 3.1: …)${
+      figures.assigned.length + figures.optional.length ? "; for the uploaded figures listed in <figures>, follow the rules there instead" : ""
+    }.`,
+    figuresBlock(figures.assigned, figures.optional, "report"),
     `Available sources: ${files} uploaded ${files === 1 ? "file" : "files"} with text and ${papers} selected ${papers === 1 ? "paper" : "papers"} with text.${
       files + papers === 0 ? ` Nothing may be cited, so the References chapter must say exactly: ${NO_REFERENCES_PLACEHOLDER}` : ""
     }`,
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function request(task: GenerationTask, input: PromptInput): string {
@@ -179,6 +188,8 @@ function request(task: GenerationTask, input: PromptInput): string {
       return "Transcribe and describe the attached image.";
     case "correction-read":
       return "Read the attached marked page.";
+    case "figure-caption":
+      return "Suggest a caption for the attached figure.";
     case "chat-support":
       return "";
     case "format-guide":

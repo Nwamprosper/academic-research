@@ -20,7 +20,7 @@ export const CHAT_COPY = {
   voice: "Speak your question",
   voiceStop: "Stop listening",
   greeting: (name: string | null) =>
-    `${name ? `Hello ${name}, I'm Ada` : "Hello, I'm Ada"}, the Academic Research assistant. I can help with plans, coins, groups, payments and how things work. What would you like to know?`,
+    `${name ? `Hello ${name}, I'm Ada` : "Hello, I'm Ada"}, the Libresci assistant. I can help with plans, coins, groups, payments and how things work. What would you like to know?`,
   chips: ["How do coins work?", "Which package do I need?", "How does Group Pool work?", "My payment did not go through", "Check my coin balance", "Talk to a person"],
   typing: "Ada is typing",
   offline: "You are offline. Messages will send when you reconnect.",
@@ -101,6 +101,6 @@ export const CHAT_COPY = {
     failed_attempts: "I have not been able to answer this well. Our team can help. I can pass this chat to them now.",
     tool_failure: "I could not check that just now. I can pass this to our team, who can look at your account directly.",
   } as Record<string, string>,
-  transcriptTitle: "Academic Research chat transcript",
+  transcriptTitle: "Libresci chat transcript",
   transcriptTicketIntro: "Chat transcript (passed from the assistant):",
 } as const;

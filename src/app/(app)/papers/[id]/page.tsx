@@ -113,7 +113,7 @@ export default async function PaperPage({ params, searchParams }: Props) {
                         className={cx(
                           "grid size-7 place-items-center rounded-full transition-colors",
                           saved
-                            ? "bg-accent text-white hover:bg-accent-hover"
+                            ? "bg-accent text-on-accent hover:bg-accent-hover"
                             : "border border-line-strong bg-surface text-muted hover:border-accent hover:text-accent",
                         )}
                       >

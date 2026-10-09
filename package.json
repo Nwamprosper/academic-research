@@ -1,5 +1,5 @@
 {
-  "name": "academic-research",
+  "name": "libresci",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -15,6 +15,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed-billing": "tsx --env-file-if-exists=.env scripts/seed-billing.ts",
+    "legal:prepare": "tsx --env-file-if-exists=.env scripts/legal-prepare.ts",
     "flutterwave:plans": "tsx --env-file-if-exists=.env scripts/flutterwave-plans.ts",
     "postinstall": "prisma generate"
   },
@@ -49,9 +50,10 @@
     "remark-math": "6.0.0",
     "remark-parse": "11.0.0",
     "remark-rehype": "11.1.2",
-    "resend": "latest",
-    "server-only": "latest",
+    "resend": "6.32.0",
+    "server-only": "0.0.1",
     "sharp": "0.35.5",
+    "simple-statistics": "7.12.1",
     "unified": "11.0.5",
     "unist-util-visit": "5.1.0",
     "unpdf": "1.8.1",
@@ -65,7 +67,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "dotenv": "latest",
+    "dotenv": "18.0.5",
     "eslint": "^9",
     "eslint-config-next": "16.3.8",
     "prisma": "7.10.0",

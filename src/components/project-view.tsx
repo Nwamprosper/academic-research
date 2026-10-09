@@ -9,7 +9,10 @@ import { exportFormatState, lockedWorkTypes, uploadState } from "@/lib/billing/l
 import { briefExtractionAvailable } from "@/lib/brief/extract";
 import { normaliseBrief, ownWorkOf, storedBrief, type Brief } from "@/lib/brief/schema";
 import { citationStyleOf } from "@/lib/export/references";
+import { recentRuns } from "@/lib/analysis/service";
+import { listFigures } from "@/lib/figures/service";
 import { planSegments } from "@/lib/full-document/plan";
+import { IT_REPORT_CHAPTERS } from "@/lib/it-report/chapters";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import { formatGuideSummary } from "@/lib/templates/summary";
 import { OUTPUT_COPY, PROJECT_COPY } from "@/lib/copy";
@@ -18,10 +21,11 @@ import { db } from "@/lib/db";
 import { relativeDay } from "@/lib/format";
 import { expireStaleGenerations } from "@/lib/generation/stale";
 import { fullDocumentOffer, fullDocumentOutputs } from "@/lib/full-document/offer";
-import { HIDDEN_TASKS, outputKindOf } from "@/lib/generation/types";
+import { HIDDEN_TASKS, outputKindOf, outputTitle } from "@/lib/generation/types";
 import { isGuidedWorkType, isMaterialsFirst, normaliseWorkType } from "@/lib/work-types";
 import { CitationExportButton } from "./citation-export-button";
 import { CoinPill } from "./coin-pill";
+import type { FiguresConfig } from "./figures-panel";
 import { GuidedProject } from "./guided-project";
 import { MaterialsProject, type GuideView } from "./materials-project";
 import type { ProjectPanelData } from "./next-step-bar";
@@ -49,8 +53,8 @@ function toPaperItem(paper: Paper): PaperItem {
   };
 }
 
-function toPickItem(paper: Paper): PickItem {
-  return { id: paper.id, title: paper.title, authors: formatAuthors(paper.authors, 2), year: paper.year };
+function toPickItem(paper: Paper, tier: string): PickItem {
+  return { id: paper.id, title: paper.title, authors: formatAuthors(paper.authors, 2), year: paper.year, tier: tier === "reserve" ? "reserve" : "core" };
 }
 
 /** What the app read from the project's format guide: its name, format line and chapters (cached readings only). */
@@ -77,6 +81,29 @@ async function loadFilesSection(userId: string, projectId: string) {
   return { mode: storageMode(), initialFiles, initialStorage };
 }
 
+/** The Figures panel: the project's figures and the chapters of its document (cached readings only). */
+async function loadFiguresSection(
+  userId: string,
+  project: { id: string; projectType: string | null; formatCache: unknown; citationStyle: string | null },
+  brief: Brief | null,
+): Promise<FiguresConfig> {
+  const workType = normaliseWorkType(project.projectType);
+  const siwes = workType === "it-report";
+  const [initial, chapters] = await Promise.all([
+    listFigures(userId, project.id),
+    siwes
+      ? IT_REPORT_CHAPTERS.filter((c) => c.number != null).length
+      : resolveProjectLayout({
+          kind: "full-document",
+          project,
+          documentFormat: brief?.document_format,
+          citationStyle: citationStyleOf(project.citationStyle),
+          read: false,
+        }).then(({ layout }) => planSegments(layout.template, { workType: project.projectType ?? "", studyType: "quantitative" }).filter((s) => s.role === "chapter").length),
+  ]);
+  return { initial, chapters: Math.max(1, chapters), siwes };
+}
+
 /** Shared by the project page (latest search) and the stored-search page (a specific one). */
 export async function ProjectView({ projectId, searchId }: { projectId: string; searchId?: string }) {
   const user = await requireUser();
@@ -95,14 +122,18 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
         where: { userId: user.id, task: { notIn: HIDDEN_TASKS } },
         orderBy: { createdAt: "desc" },
         take: 30,
-        select: { id: true, task: true, format: true, question: true, status: true, createdAt: true },
+        select: { id: true, task: true, format: true, question: true, title: true, status: true, createdAt: true },
       },
     },
   });
   if (!project) redirect("/");
-  const [prices, filesSection, fullDocument, documentOutputs, wallet] = await Promise.all([
+  const uploadsOpen = uploadState(plan) === "open";
+  const resultsOpen = uploadsOpen && plan.documentKinds.includes("results");
+  const [prices, filesSection, figuresSection, runs, fullDocument, documentOutputs, wallet] = await Promise.all([
     previewActions(user.id, [...nextStepActions(plan), "brief"]),
-    uploadState(plan) === "open" ? loadFilesSection(user.id, project.id) : null,
+    uploadsOpen ? loadFilesSection(user.id, project.id) : null,
+    uploadsOpen ? loadFiguresSection(user.id, project, storedBrief(project)) : null,
+    resultsOpen ? recentRuns(user.id, project.id) : null,
     fullDocumentOffer(user.id, project),
     fullDocumentOutputs(user.id, project.id),
     getWalletSummary(user.id),
@@ -116,7 +147,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     const when = `${relativeDay(g.createdAt)}, ${g.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
     return {
       id: g.id,
-      title: kind === "qa" && g.question ? g.question : OUTPUT_COPY.titles[kind],
+      title: outputTitle(g, kind, OUTPUT_COPY.titles),
       meta: g.format ? OUTPUT_COPY.formatLabel[g.format] : undefined,
       when,
       status: g.status,
@@ -133,6 +164,8 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
         ? { ...filesSection, kinds: uploadKinds, maxFileBytes: plan.maxFileBytes, maxImageBytes: plan.maxImageBytes }
         : null,
     },
+    figures: figuresSection,
+    results: runs ? { price: pricing.results, discussPrice: pricing.discussion, recent: runs } : null,
     fullDocument,
   };
   const history: HistoryEntry[] = searches.map((s) => ({
@@ -186,7 +219,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
           outputs={outputs}
           ownWork={ownWorkOf(project.briefJson)}
           topic={project.topic}
-          papers={{ picked: saved.length, searchId: searches[0]?.id ?? null }}
+          papers={{ picked: saved.filter((s) => s.tier === "core").length, searchId: searches[0]?.id ?? null }}
           guide={guide}
         />
       </div>
@@ -253,7 +286,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
         key={search?.id ?? "none"}
         projectId={project.id}
         papers={papers}
-        initialPicks={saved.map((s) => toPickItem(s.paper))}
+        initialPicks={saved.map((s) => toPickItem(s.paper, s.tier))}
         outputs={outputs}
         pricing={pricing}
         state={!search ? "no-search" : papers.length === 0 ? "no-results" : "results"}

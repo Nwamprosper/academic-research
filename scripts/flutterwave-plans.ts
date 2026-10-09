@@ -25,7 +25,7 @@ async function main() {
       const response = await fetch(`${BASE}/payment-plans`, {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-        body: JSON.stringify({ name: `Academic Research ${plan.id}`, amount: plan.priceMinor / 100, currency: plan.currency, interval: "monthly" }),
+        body: JSON.stringify({ name: `Libresci ${plan.id}`, amount: plan.priceMinor / 100, currency: plan.currency, interval: "monthly" }),
       });
       const json = (await response.json()) as { status?: string; message?: string; data?: { id: number } };
       if (json.status !== "success" || !json.data) throw new Error(`${plan.id}: ${json.message ?? response.status}`);

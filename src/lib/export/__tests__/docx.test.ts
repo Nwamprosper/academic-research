@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import type { ReferencePaper } from "@/lib/ai/citations";
 import { OUTPUT_COPY } from "@/lib/copy";
+import { EXPORT_COPY } from "@/lib/copy/export";
 import type { StoredReference } from "@/lib/generation/types";
 import { resolveFormat, resolveLayout } from "@/lib/templates/layout";
 import { buildCover } from "../cover";
@@ -168,5 +169,29 @@ describe("buildDocx", () => {
     const sections = [...document.matchAll(/<w:sectPr[\s\S]*?<\/w:sectPr>/g)].map((m) => m[0]);
     expect(sections[0]).toMatch(/w:fmt="decimal"/);
     expect(sections[1]).not.toMatch(/w:start=/);
+  });
+
+  it("embeds uploaded figures with numbered captions, and a placeholder where the image is missing", async () => {
+    const png = new Uint8Array(
+      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
+    );
+    const markdown = "## Chapter 3: Methodology\n\nThe area is shown in [[figref:map]].\n\n[[figure:map]]\n\n[[figure:lost]]";
+    const { document, zip } = await unzip(
+      await buildDocx(
+        input({
+          markdown,
+          figures: [
+            { id: "map", caption: "Map of the study area", credit: "Field survey, 2026", hasImage: true, image: { data: png, mediaType: "image/png", width: 800, height: 600 } },
+            { id: "lost", caption: "Removed photograph", credit: null, hasImage: false, image: null },
+          ],
+        }),
+      ),
+    );
+    const text = textOf(document);
+    expect(text).toContain("The area is shown in Figure 3.1.");
+    expect(text).toContain("Figure 3.1: Map of the study area. Source: Field survey, 2026.");
+    expect(text).toContain("Figure 3.2: Removed photograph.");
+    expect(text).toContain(EXPORT_COPY.formal.figurePlaceholder);
+    expect(Object.keys(zip.files).some((name) => /^word\/media\//.test(name))).toBe(true);
   });
 });

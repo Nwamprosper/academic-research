@@ -60,7 +60,7 @@ export async function sendPhoneCode(userId: string, raw: string): Promise<{ ok: 
         pin_time_to_live: CODE_MINUTES,
         pin_length: 6,
         pin_placeholder: "< 1234 >",
-        message_text: "Your Academic Research code is < 1234 >. It expires in 10 minutes.",
+        message_text: "Your Libresci code is < 1234 >. It expires in 10 minutes.",
         pin_type: "NUMERIC",
       });
       const pinId = data.pinId ?? data.pin_id;

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { APP_NAME } from "@/lib/copy";
-import { BookOpenIcon } from "./icons";
+import { LogoMark } from "./logo";
 
 /** The one card every sign-in screen sits in: an icon tile, then the page's heading and form. */
 export function AuthCard({ children }: { children: ReactNode }) {
@@ -10,9 +10,9 @@ export function AuthCard({ children }: { children: ReactNode }) {
       <Link
         href="/"
         aria-label={`${APP_NAME} home`}
-        className="grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent-ink transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:hover:scale-100"
+        className="grid size-14 place-items-center rounded-2xl bg-accent-soft transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:hover:scale-100"
       >
-        <BookOpenIcon className="size-6" />
+        <LogoMark className="h-7 w-auto" />
       </Link>
       <div className="mt-6">{children}</div>
     </div>

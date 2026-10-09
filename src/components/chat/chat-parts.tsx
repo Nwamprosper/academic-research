@@ -75,7 +75,7 @@ export function MessageBubble({
       <div
         className={cx(
           "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed",
-          mine ? "rounded-br-md bg-accent text-white" : message.sender === "agent" ? "rounded-bl-md border border-accent/30 bg-accent-soft text-ink" : "rounded-bl-md bg-sunken text-ink",
+          mine ? "rounded-br-md bg-accent text-on-accent" : message.sender === "agent" ? "rounded-bl-md border border-accent/30 bg-accent-soft text-ink" : "rounded-bl-md bg-sunken text-ink",
         )}
       >
         {mine ? <p className="whitespace-pre-wrap break-words">{message.text}</p> : <ChatText text={message.text} onNavigate={onNavigate} />}

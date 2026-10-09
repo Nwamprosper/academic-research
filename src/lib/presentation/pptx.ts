@@ -83,12 +83,38 @@ function contentSlide(d: Draw, deckTitle: string, index: number, total: number) 
   footer(d, deckTitle, index, total);
 }
 
+/** An uploaded figure shown on its own slide, with its numbered caption line. */
+export type PptxFigure = { caption: string; data: Uint8Array; mediaType: "image/png" | "image/jpeg"; width: number; height: number };
+
+function figureSlide(d: Draw, figure: PptxFigure, deckTitle: string, index: number, total: number) {
+  const { slide, theme } = d;
+  slide.background = { color: "FFFFFF" };
+  const boxW = W - 2 * MARGIN;
+  const boxH = H - 0.5 - 1.6;
+  const scale = Math.min(boxW / figure.width, boxH / figure.height);
+  const w = figure.width * scale;
+  const h = figure.height * scale;
+  slide.addImage({
+    data: `${figure.mediaType};base64,${Buffer.from(figure.data).toString("base64")}`,
+    x: (W - w) / 2,
+    y: 0.5 + (boxH - h) / 2,
+    w,
+    h,
+  });
+  slide.addText(figure.caption, { x: MARGIN, y: H - 1.45, w: boxW, h: 0.8, fontFace: theme.font, fontSize: 16, color: theme.ink, align: "center", valign: "top", fit: "shrink" });
+  footer(d, deckTitle, index, total);
+}
+
 /**
  * Builds the .pptx for a stored deck, 16:9 with speaker notes, in the deck's style: Ink (black, white
  * and grey, strong type and open space) or Studio (a tone per part of the talk, shapes, and a coloured
- * panel where each part begins).
+ * panel where each part begins). Uploaded figures get a slide each, before the sources slide.
  */
-export async function buildPptx(deck: Deck, meta: { author?: string; trace?: string; watermark?: string } = {}): Promise<Buffer> {
+export async function buildPptx(
+  deck: Deck,
+  meta: { author?: string; trace?: string; watermark?: string } = {},
+  figures: PptxFigure[] = [],
+): Promise<Buffer> {
   const style = deck.style ?? DEFAULT_SLIDE_STYLE;
   const theme = SLIDE_THEMES[style];
   const places = slidePlaces(deck, theme);
@@ -100,17 +126,32 @@ export async function buildPptx(deck: Deck, meta: { author?: string; trace?: str
   if (meta.trace) pptx.subject = meta.trace;
   pptx.theme = { headFontFace: theme.font, bodyFontFace: theme.font };
 
-  const total = deck.slides.length;
+  const total = deck.slides.length + figures.length;
+  const end = deck.slides.findIndex((s) => s.kind === "source" || s.kind === "closing");
+  const figuresAt = end < 0 ? deck.slides.length : end;
+  const mark = (slide: PptxGenJS.Slide) => {
+    if (!meta.watermark) return;
+    slide.addText(meta.watermark, { x: MARGIN, y: H - 0.45, w: W - 2 * MARGIN, h: 0.3, fontFace: theme.font, fontSize: 10, color: "8C8C8C", align: "center" });
+  };
+  let index = 0;
+  const addFigures = () =>
+    figures.forEach((figure) => {
+      index++;
+      const slide = pptx.addSlide();
+      figureSlide({ pptx, slide, s: deck.slides[0], theme, place: places[0], studio: false }, figure, deck.title, index, total);
+      mark(slide);
+    });
   deck.slides.forEach((s, i) => {
+    if (i === figuresAt) addFigures();
+    index++;
     const slide = pptx.addSlide();
     const d: Draw = { pptx, slide, s, theme, place: places[i], studio: style === "studio" };
     if (s.kind === "title" || s.kind === "closing") coverSlide(d, s.kind === "closing");
-    else contentSlide(d, deck.title, i + 1, total);
-    if (meta.watermark) {
-      slide.addText(meta.watermark, { x: MARGIN, y: H - 0.45, w: W - 2 * MARGIN, h: 0.3, fontFace: theme.font, fontSize: 10, color: "8C8C8C", align: "center" });
-    }
+    else contentSlide(d, deck.title, index, total);
+    mark(slide);
     if (s.notes) slide.addNotes(s.notes);
   });
+  if (figuresAt === deck.slides.length) addFigures();
 
   const out = await pptx.write({ outputType: "nodebuffer" });
   return Buffer.isBuffer(out) ? out : Buffer.from(out as ArrayBuffer);

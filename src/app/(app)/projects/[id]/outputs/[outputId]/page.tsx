@@ -38,6 +38,7 @@ import {
   DECK_KINDS,
   HIDDEN_TASKS,
   outputKindOf,
+  outputTitle,
   type OutputKind,
   type StoredReference,
   type StoredValidation,
@@ -50,8 +51,13 @@ import { PresentationPreview } from "@/components/presentation-preview";
 import { getCurrentUser, requireUser } from "@/lib/session";
 import { storedBrief } from "@/lib/brief/schema";
 import { screenLayout } from "@/lib/templates/layout";
+import { chartViews } from "@/lib/analysis/service";
+import { figureViews } from "@/lib/figures/service";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import { layoutParts } from "@/lib/templates/summary";
+import { OutputManage } from "@/components/output-manage";
+import { FollowUpQuestion } from "@/components/follow-up-question";
+import { OUTPUT_MANAGE_COPY } from "@/lib/copy/outputs";
 
 const BIG_BUTTON =
   "inline-flex h-13 items-center justify-center gap-2 rounded-2xl px-4 text-[0.9375rem] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 active:scale-[0.98] motion-reduce:transform-none";
@@ -63,6 +69,8 @@ const ENDPOINT: Record<OutputKind, string> = {
   qa: "questions",
   "it-report": "it-report",
   presentation: "presentation",
+  results: "results",
+  discussion: "discussion",
 };
 
 type Params = { params: Promise<{ id: string; outputId: string }>; searchParams?: Promise<{ version?: string | string[] }> };
@@ -70,9 +78,12 @@ type Params = { params: Promise<{ id: string; outputId: string }>; searchParams?
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const [{ id, outputId }, user] = await Promise.all([params, getCurrentUser()]);
   const output = user
-    ? await db.generation.findFirst({ where: { id: outputId, projectId: id, userId: user.id, task: { notIn: HIDDEN_TASKS } }, select: { task: true } })
+    ? await db.generation.findFirst({
+        where: { id: outputId, projectId: id, userId: user.id, task: { notIn: HIDDEN_TASKS } },
+        select: { task: true, title: true, question: true },
+      })
     : null;
-  return { title: output ? OUTPUT_COPY.titles[outputKindOf(output.task)] : OUTPUT_COPY.metaTitle };
+  return { title: output ? outputTitle(output, outputKindOf(output.task), OUTPUT_COPY.titles) : OUTPUT_COPY.metaTitle };
 }
 
 export default async function OutputPage({ params, searchParams }: Params) {
@@ -113,6 +124,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
     slideStyle: isSlideStyle(output.format) ? output.format : undefined,
     question: output.question ?? undefined,
     instructions: output.instructions ?? undefined,
+    analysisRunId: output.analysisRunId ?? undefined,
   };
   const style = citationStyleOf(output.project.citationStyle);
   const storedRefs = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
@@ -153,6 +165,18 @@ export default async function OutputPage({ params, searchParams }: Params) {
     read: false,
   });
   const screen = screenLayout(layout);
+  const [earlier, qaPrice] =
+    kind === "qa" && finished
+      ? await Promise.all([
+          output.parentGenerationId
+            ? db.generation.findFirst({ where: { id: output.parentGenerationId, userId: user.id, task: "qa" }, select: { id: true, question: true, title: true } })
+            : null,
+          previewActions(user.id, ["qa"]).then((p) => p.qa),
+        ])
+      : [null, null];
+  const figures = output.content?.includes("[[figure:")
+    ? (await Promise.all([figureViews(user.id, projectId), chartViews(user.id, output.content)])).flat()
+    : undefined;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-4 sm:px-6">
@@ -166,17 +190,16 @@ export default async function OutputPage({ params, searchParams }: Params) {
       </Link>
 
       <header className="mt-5 rounded-3xl border border-line bg-surface p-5 shadow-soft sm:p-6">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-3">
           {finished ? (
             <Badge tone={output.status === "complete" ? "oa" : "paywall"}>{OUTPUT_COPY.status[output.status]}</Badge>
           ) : (
             <span />
           )}
-          <span className="shrink-0 text-sm text-faint">{when}</span>
+          <span className="ml-auto shrink-0 text-sm text-faint">{when}</span>
+          <OutputManage projectId={projectId} outputId={output.id} title={output.title} />
         </div>
-        <h1 className="mt-3 text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-          {kind === "qa" && output.question ? output.question : OUTPUT_COPY.titles[kind]}
-        </h1>
+        <h1 className="mt-3 text-balance text-2xl font-bold tracking-tight text-ink sm:text-3xl">{outputTitle(output, kind, OUTPUT_COPY.titles)}</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
           {[
             kind === "qa" ? OUTPUT_COPY.titles.qa : null,
@@ -188,6 +211,14 @@ export default async function OutputPage({ params, searchParams }: Params) {
             .join("")}
           {finished && OUTPUT_COPY.disclosure}
         </p>
+        {earlier && (
+          <p className="mt-2 text-sm text-muted">
+            <span className="font-semibold text-ink">{OUTPUT_MANAGE_COPY.followUp.earlier}:</span>{" "}
+            <Link href={`/projects/${projectId}/outputs/${earlier.id}`} className="text-accent underline-offset-2 hover:underline">
+              {outputTitle(earlier, "qa", OUTPUT_COPY.titles)}
+            </Link>
+          </p>
+        )}
         {output.instructions && (
           <p className="mt-2 whitespace-pre-line break-words text-sm text-muted">
             <span className="font-semibold text-ink">{OUTPUT_COPY.yourInstructions}</span> {output.instructions}
@@ -206,7 +237,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
           <p className="mt-4 text-sm text-muted">{PRESENTATION_COPY.downloadLocked}</p>
         )}
         {finished && deck && plan.documentKinds.includes("presentation") && (
-          <a href={`/api/projects/${projectId}/outputs/${output.id}/pptx`} download className={cx(BIG_BUTTON, "mt-5 w-full bg-accent text-white hover:bg-accent-hover")}>
+          <a href={`/api/projects/${projectId}/outputs/${output.id}/pptx`} download className={cx(BIG_BUTTON, "mt-5 w-full bg-accent text-on-accent hover:bg-accent-hover")}>
             <DownloadIcon className="size-5" />
             {PRESENTATION_COPY.download}
           </a>
@@ -223,7 +254,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
                 projectStyle={style}
                 lockedMessage={lapsedMessage}
                 docxUpgradeMessage={UPGRADE_COPY.friction.docx}
-                buttonClassName={cx(BIG_BUTTON, "w-full bg-accent text-white hover:bg-accent-hover disabled:opacity-70")}
+                buttonClassName={cx(BIG_BUTTON, "w-full bg-accent text-on-accent hover:bg-accent-hover disabled:opacity-70")}
               />
             </div>
             {correctable && (
@@ -288,7 +319,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
 
         {finished && !DECK_KINDS.has(kind) && (
           <div className="space-y-6">
-            <ValidationNotice validation={validation} status={output.status} />
+            <ValidationNotice validation={validation} status={output.status} citedByDesign={kind !== "results"} />
 
             <section aria-labelledby="document-text" className="rounded-2xl border border-line bg-surface shadow-soft">
               <div className="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3 sm:px-8">
@@ -320,9 +351,10 @@ export default async function OutputPage({ params, searchParams }: Params) {
                     rewritePrice={prices.rewrite}
                     plan={plan.id}
                     layout={screen}
+                    figures={figures}
                   />
                 ) : (
-                  <OutputDocument markdown={output.content!} references={refs} layout={screen} />
+                  <OutputDocument markdown={output.content!} references={refs} layout={screen} figures={figures} />
                 )}
               </article>
               <p className="border-t border-line px-5 py-3 text-xs text-faint sm:px-8">{OUTPUT_COPY.disclosure}</p>
@@ -349,7 +381,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
                   </h2>
                 </div>
                 <article className="px-5 py-6 sm:px-8">
-                  <OutputDocument markdown={viewing.content} references={refs} layout={screen} />
+                  <OutputDocument markdown={viewing.content} references={refs} layout={screen} figures={figures} />
                 </article>
               </section>
             )}
@@ -384,6 +416,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
                 </div>
               </section>
             )}
+            {qaPrice && <FollowUpQuestion projectId={projectId} outputId={output.id} coins={qaPrice.coins} />}
           </div>
         )}
       </div>
@@ -391,13 +424,16 @@ export default async function OutputPage({ params, searchParams }: Params) {
   );
 }
 
-function ValidationNotice({ validation, status }: { validation: StoredValidation | null; status: string }) {
+/** `citedByDesign`: false for a results write-up, whose sentences about the user's own data carry no citations. */
+function ValidationNotice({ validation, status, citedByDesign }: { validation: StoredValidation | null; status: string; citedByDesign: boolean }) {
   if (!validation) return null;
   const f = OUTPUT_COPY.flags;
   const flags = [
     validation.invalidRefs > 0 && { count: String(validation.invalidRefs), text: f.short.invalid(validation.invalidRefs) },
     status === "flagged" &&
+      citedByDesign &&
       validation.uncitedSentenceCount > 0 && { count: `${validation.uncitedSentenceCount}/${validation.sentenceCount}`, text: f.short.uncited },
+    (validation.unmatchedNumbers?.length ?? 0) > 0 && { count: String(validation.unmatchedNumbers!.length), text: f.unmatchedNumbers(validation.unmatchedNumbers!) },
     validation.freeformCitations.length > 0 && { text: f.freeform },
     validation.unknownDois.length > 0 && { text: f.unknownDois },
     validation.papersWithoutText.length > 0 && {

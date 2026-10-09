@@ -37,7 +37,7 @@ describe("seedBillingDefaults", () => {
     await seedBillingDefaults(c as never);
     expect(c.planConfig.update).toHaveBeenCalledWith({
       where: { id: "free" },
-      data: { freeWallet: 150, documentKinds: ["lit-review", "background", "it-report", "full-document", "presentation"] },
+      data: { freeWallet: PLAN_DEFAULTS.free.freeWallet, documentKinds: ["lit-review", "background", "it-report", "full-document", "presentation"] },
     });
   });
 

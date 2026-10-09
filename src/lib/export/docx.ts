@@ -13,6 +13,7 @@ import {
   FileChild,
   Footer,
   Header,
+  ImageRun,
   LevelFormat,
   NumberFormat,
   Packer,
@@ -32,7 +33,7 @@ import { APP_NAME, OUTPUT_COPY } from "@/lib/copy";
 import { EXPORT_COPY } from "@/lib/copy/export";
 import { PAGE_SIZE_CM, pageMarginsCm, type DocumentLayout } from "@/lib/templates/layout";
 import type { FrontItem, HeadingStyle } from "@/lib/templates/schema";
-import { buildBodyTree, DEFAULT_TITLES, LONG_KINDS, preparePrint, titleBlockLines, type Line, type PrintInput } from "./html";
+import { buildBodyTree, DEFAULT_TITLES, LONG_KINDS, preparePrint, titleBlockLines, type Line, type PrintFigure, type PrintInput } from "./html";
 import type { PrintReference } from "./references";
 
 const F = EXPORT_COPY.formal;
@@ -237,7 +238,39 @@ type Ctx = {
   listInstance: number;
   /** No page break before the first heading of a section (the section already starts a page). */
   sectionStart: boolean;
+  figures: Map<string, PrintFigure>;
 };
+
+const PX_PER_CM = 96 / 2.54;
+const MAX_FIGURE_HEIGHT_CM = 18;
+
+/** An uploaded figure scaled to the text width (and at most 18 cm tall), or the placeholder line. */
+function figureBlock(node: Element, ctx: Ctx): Paragraph {
+  const figure = ctx.figures.get(String(node.properties?.dataFigure ?? ""));
+  if (!figure?.image) return placeholder(F.figurePlaceholder);
+  const f = ctx.layout.formatting;
+  const margins = pageMarginsCm(f);
+  const maxWidth = (PAGE_SIZE_CM[f.page.size].width - margins.left - margins.right) * PX_PER_CM;
+  const maxHeight = MAX_FIGURE_HEIGHT_CM * PX_PER_CM;
+  const { width, height, mediaType, data, fallback } = figure.image;
+  if (mediaType === "image/svg+xml" && !fallback) return placeholder(F.figurePlaceholder);
+  const scale = Math.min(1, maxWidth / width, maxHeight / height);
+  const common = {
+    transformation: { width: Math.round(width * scale), height: Math.round(height * scale) },
+    altText: { name: figure.id, title: figure.caption, description: figure.caption },
+  };
+  ctx.sectionStart = false;
+  return new Paragraph({
+    alignment: AlignmentType.CENTER,
+    keepNext: f.tables_and_figures.figure_caption_position !== "above",
+    spacing: { before: 240, after: 80 },
+    children: [
+      mediaType === "image/svg+xml"
+        ? new ImageRun({ type: "svg", data, fallback: { type: "png", data: fallback! }, ...common })
+        : new ImageRun({ type: mediaType === "image/png" ? "png" : "jpg", data, ...common }),
+    ],
+  });
+}
 
 function heading(ctx: Ctx, id: HeadingId, children: TextRun[], title: string, pageBreak: boolean): Paragraph {
   const level = HEADING_IDS.indexOf(id) + 1;
@@ -391,6 +424,10 @@ function blocks(nodes: RootContent[], ctx: Ctx, paragraphStyle: "BodyText" | "Qu
       }
       case "hr":
         out.push(bodyParagraph(ctx, { children: [], border: { bottom: { style: BorderStyle.SINGLE, size: 4, color: "777777", space: 1 } } }));
+        break;
+      case "div":
+        if (cls.includes("figure-image")) out.push(figureBlock(node, ctx));
+        else out.push(...blocks(node.children as RootContent[], ctx, paragraphStyle));
         break;
       default:
         out.push(...blocks(node.children as RootContent[], ctx, paragraphStyle));
@@ -610,8 +647,8 @@ function pageProperties(layout: DocumentLayout) {
 export async function buildDocx(input: PrintInput): Promise<Uint8Array> {
   const { layout, refMap, list, body, docTitle, referencesTitle, appendicesTitle } = preparePrint(input);
   const f = layout.formatting;
-  const tree = buildBodyTree(body.markdown, refMap, layout, { katex: false });
-  const ctx: Ctx = { layout, toc: [], listInstance: 1, sectionStart: true };
+  const tree = buildBodyTree(body.markdown, refMap, layout, { katex: false, figures: input.figures });
+  const ctx: Ctx = { layout, toc: [], listInstance: 1, sectionStart: true, figures: new Map((input.figures ?? []).map((fig) => [fig.id, fig])) };
 
   const bodyChildren: FileChild[] = [];
   if (!tree.chaptered) bodyChildren.push(heading(ctx, "Heading1", [new TextRun(docTitle)], docTitle, true));
@@ -630,7 +667,7 @@ export async function buildDocx(input: PrintInput): Promise<Uint8Array> {
   bodyChildren.push(new Paragraph({ style: "Disclosure", children: [new TextRun(OUTPUT_COPY.disclosure)] }));
   const bodyToc = ctx.toc.filter((t) => !back.includes(t.title) || t.level > 1);
 
-  const frontCtx: Ctx = { layout, toc: [], listInstance: ctx.listInstance, sectionStart: true };
+  const frontCtx: Ctx = { layout, toc: [], listInstance: ctx.listInstance, sectionStart: true, figures: ctx.figures };
   const front: FileChild[] = [];
   if (layout.titlePage) {
     front.push(...titlePage(input, layout));

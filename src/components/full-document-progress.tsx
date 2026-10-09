@@ -228,7 +228,7 @@ function TimelineDot({ status }: { status: string }) {
   }
   if (status === "writing") {
     return (
-      <span className={cx(base, "bg-accent text-white")}>
+      <span className={cx(base, "bg-accent text-on-accent")}>
         <Loader silent className="text-sm" />
       </span>
     );

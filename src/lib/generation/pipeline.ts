@@ -3,6 +3,7 @@ import type { Paper } from "@/generated/prisma/client";
 import { validateCitations, type CitationReport, type CitationRow } from "@/lib/ai/citations";
 import { AIConfigError } from "@/lib/ai/errors";
 import { generate } from "@/lib/ai/generate";
+import type { ChatMessage } from "@/lib/ai/types";
 import { resolveRoute, TASK_ROUTES, type GenerationTask, type TaskKind } from "@/lib/ai/models";
 import { actionForOutput } from "@/lib/billing/actions";
 import { getPlanConfig } from "@/lib/billing/config";
@@ -11,6 +12,7 @@ import type { ActionId } from "@/lib/billing/defaults";
 import { GateError } from "@/lib/billing/errors";
 import { canPerform, chargeAction, reserveAction } from "@/lib/billing/gate";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
+import { figuresForWriting, promptFigure } from "@/lib/figures/service";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { autoPickBackgroundPapers } from "@/lib/it-report/background-papers";
 import { IT_REPORT_PREVIEW_CHAPTERS } from "@/lib/it-report/chapters";
@@ -36,6 +38,10 @@ import { buildRetrievalQuery, retrieveChunks } from "@/lib/rag/retrieve";
 import { fileIdOfKey, fileSourceKey, type ContextChunk, type DocumentSource } from "@/lib/rag/types";
 import { ensureFilesIndexed } from "@/lib/uploads/index-file";
 import { readyProjectFiles } from "@/lib/uploads/service";
+import { computedNumbers, uncitedText, unmatchedNumbers } from "@/lib/analysis/numbers";
+import { analysisRunView } from "@/lib/analysis/service";
+import { FIGURE_TOKEN_RE } from "@/lib/figures/markdown";
+import { fileCacheKey, indexFileSections } from "./file-cache";
 import { GenerationInputError, kindOfTask, missingConfig, publicErrorMessage, taskFor } from "./config";
 import {
   academicSummaryToMarkdown,
@@ -47,6 +53,7 @@ import {
 } from "./render";
 import { documentSources, ensureIngested, fileChunks, loadSelectedPapers, retrievalBackend, type UsageRecord } from "./store";
 import {
+  ANALYSIS_KINDS,
   BRIEF_REQUIRED,
   CITE_TOKEN_RE,
   fileRefKey,
@@ -73,7 +80,40 @@ export type CreateInput = {
   instructions?: string;
   /** Presentations: Ink or Studio, kept in `Generation.format`. */
   slideStyle?: SlideStyle;
+  /** Results analysis and discussion: the computed results to write from. */
+  analysisRunId?: string;
+  /** Q&A follow-up: the earlier answer this question follows. */
+  followUpOf?: string;
 };
+
+/** Earlier turns sent with a follow-up question, and the length kept of each earlier answer. */
+const FOLLOW_UP_TURNS = 3;
+const FOLLOW_UP_ANSWER_CHARS = 4000;
+
+/**
+ * The earlier questions and answers of a follow-up, oldest first. Citation tokens are removed so the earlier
+ * answer is context only: the new answer must cite the sources block again.
+ */
+async function followUpHistory(userId: string, parentId: string | null): Promise<ChatMessage[]> {
+  const turns: ChatMessage[][] = [];
+  let id = parentId;
+  while (id && turns.length < FOLLOW_UP_TURNS) {
+    const row = await db.generation.findFirst({
+      where: { id, userId, task: "qa" },
+      select: { question: true, content: true, status: true, parentGenerationId: true },
+    });
+    if (!row) break;
+    if (row.question && row.content && (row.status === "complete" || row.status === "flagged")) {
+      const answer = row.content.replace(CITE_TOKEN_RE, "").replace(/\[\[[a-z]+:[^\]]*\]\]/g, "").replace(/[ \t]+([.,;:])/g, "$1").trim();
+      turns.unshift([
+        { role: "user", content: row.question },
+        { role: "assistant", content: answer.slice(0, FOLLOW_UP_ANSWER_CHARS) },
+      ]);
+    }
+    id = row.parentGenerationId;
+  }
+  return turns.flat();
+}
 
 /**
  * Validates the request (ownership, number of picks, question, AI configuration), checks the plan
@@ -90,6 +130,8 @@ export async function createGeneration(input: CreateInput): Promise<string> {
   const fileCount = (await readyProjectFiles(input.userId, input.projectId)).length;
   if (presentation) {
     if (!fileCount) throw new GenerationInputError(PRESENTATION_COPY.needFile);
+  } else if (input.kind === "discussion" && !hasEnoughSources("discussion", count, fileCount)) {
+    throw new GenerationInputError(OUTPUT_COPY.errors.noDiscussionPapers);
   } else if (!hasEnoughSources(input.kind, count, fileCount)) {
     const label = input.kind === "qa" ? "Asking a question" : OUTPUT_COPY.titles[input.kind];
     throw new GenerationInputError(NEXT_STEP_COPY.tooFew(MIN_SOURCES[input.kind], count + fileCount, label));
@@ -101,6 +143,15 @@ export async function createGeneration(input: CreateInput): Promise<string> {
     if (!question) throw new GenerationInputError(NEXT_STEP_COPY.questionEmpty);
     if (question.length > MAX_QUESTION_LENGTH) throw new GenerationInputError(NEXT_STEP_COPY.questionTooLong(MAX_QUESTION_LENGTH));
   }
+  let parentGenerationId: string | null = null;
+  if (input.kind === "qa" && input.followUpOf) {
+    const parent = await db.generation.findFirst({
+      where: { id: input.followUpOf, userId: input.userId, projectId: input.projectId, task: "qa", status: { in: ["complete", "flagged"] } },
+      select: { id: true },
+    });
+    if (!parent) throw new GenerationInputError(OUTPUT_COPY.errors.notFound);
+    parentGenerationId = parent.id;
+  }
   const instructions = INSTRUCTION_TASKS.has(task) ? input.instructions?.trim() || null : null;
   if (instructions && instructions.length > MAX_INSTRUCTIONS_LENGTH) {
     throw new GenerationInputError(NEXT_STEP_COPY.instructionsTooLong(MAX_INSTRUCTIONS_LENGTH));
@@ -108,6 +159,15 @@ export async function createGeneration(input: CreateInput): Promise<string> {
 
   const missing = missingConfig(task);
   if (missing) throw missing;
+
+  let analysisRunId: string | null = null;
+  if (ANALYSIS_KINDS.has(input.kind)) {
+    const run = input.analysisRunId
+      ? await db.analysisRun.findFirst({ where: { id: input.analysisRunId, userId: input.userId, projectId: input.projectId }, select: { id: true } })
+      : null;
+    if (!run) throw new GenerationInputError(OUTPUT_COPY.errors.noResults);
+    analysisRunId = run.id;
+  }
 
   const route = resolveRoute(task);
   const user = await db.user.findUniqueOrThrow({ where: { id: input.userId }, select: { plan: true } });
@@ -134,11 +194,18 @@ export async function createGeneration(input: CreateInput): Promise<string> {
         inputPaperIds: presentation ? [] : loaded.papers.map((p) => p.id),
         coinAction: action,
         coinCost: cost,
+        analysisRunId,
+        parentGenerationId,
       },
       select: { id: true },
     }),
   );
   return generation.id;
+}
+
+/** The computed results as the writer sees them: chart placements removed. */
+function stripFigureTokens(markdown: string): string {
+  return markdown.replace(FIGURE_TOKEN_RE, "").replace(/\n{3,}/g, "\n\n");
 }
 
 /** Estimated API cost of one usage record, from the planning price table. */
@@ -243,6 +310,8 @@ type Section = {
   cached: boolean;
   /** Work type the section was written for; sections stored before work types are "general". */
   workType?: string;
+  /** Uploaded files only: the file row's `updatedAt` when summarised (a changed file is summarised again). */
+  fileVersion?: string;
 };
 
 function emptyValidation(context: BuiltContext, papersWithoutText: string[]): StoredValidation {
@@ -426,6 +495,20 @@ async function cachedSection(userId: string, task: GenerationTask, model: string
   return null;
 }
 
+/** Previously validated summary sections of this project's uploaded files, keyed by `fileRefKey`, newest first. */
+async function cachedFileSections(userId: string, task: GenerationTask, model: string, projectId: string, workType: string) {
+  const previous = await db.generation.findMany({
+    where: { userId, projectId, task, model, promptVersion: PROMPT_VERSION, status: { in: ["complete", "flagged"] } },
+    orderBy: { createdAt: "desc" },
+    take: 10,
+    select: { references: true },
+  });
+  return indexFileSections(
+    previous.map((row) => (row.references as StoredReferences | null)?.sections),
+    workType,
+  );
+}
+
 /**
  * Runs a pending generation and streams progress. Always ends with a `done` or `error` event and
  * leaves the row in a final state; the work continues even if the client disconnects.
@@ -589,13 +672,23 @@ export async function runGeneration(generationId: string, userId: string, emit: 
           workType,
         });
       }
-      // Each ready uploaded file gets its own section (never cached: files can be replaced under the same name).
+      // Each ready uploaded file gets its own section, reused while the file row is unchanged.
       const fileContexts: ContextFile[] = [];
       const citedFileIds = new Set<string>();
+      const fileVersions = new Map(fileRows.map((f) => [f.id, f.updatedAt.toISOString()]));
+      const fileCache = files.length ? await cachedFileSections(userId, task, route.model, project.id, workType) : new Map<string, Section>();
       for (const [i, file] of files.entries()) {
         emit({ type: "stage", stage: "writing", detail: OUTPUT_COPY.summarisingDetail(papers.length + i + 1, total) });
         emit({ type: "section", title: file.name });
         fileContexts.push({ number: i + 1, id: `F${i + 1}`, file, chunkCount: 0 });
+        const fileVersion = fileVersions.get(file.id);
+        const reused = fileCache.get(fileCacheKey(fileRefKey(file.id), fileVersion));
+        if (reused) {
+          emit({ type: "delta", text: reused.content });
+          if (reused.content.includes(`${fileRefKey(file.id)}@`)) citedFileIds.add(file.id);
+          sections.push({ ...reused, title: file.name, cached: true });
+          continue;
+        }
         const retrieval = await timed(
           "retrieveMs",
           retrieveChunks({
@@ -641,6 +734,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
           }),
           cached: false,
           workType,
+          fileVersion,
         });
       }
       if (sections.every((s) => s.source === "none")) throw new GenerationInputError(OUTPUT_COPY.errors.noText);
@@ -674,12 +768,65 @@ export async function runGeneration(generationId: string, userId: string, emit: 
       rawContent = deck.rawContent;
       validation = deckValidation();
       references.entries = buildReferences([], [], deck.files, deck.files.map((f) => f.file.id));
+    } else if (ANALYSIS_KINDS.has(kind)) {
+      const run = generation.analysisRunId ? await analysisRunView(userId, generation.analysisRunId) : null;
+      if (!run) throw new GenerationInputError(OUTPUT_COPY.errors.noResults);
+      const stored = storedBrief(project);
+      const discussion = kind === "discussion";
+      // Selected papers are optional context for the interpretation and the substance of a discussion; the
+      // data file itself is never a source.
+      const retrieval = papers.length
+        ? await timed("retrieveMs", retrieveChunks({
+            query: buildRetrievalQuery(task, project.topic, undefined, stored?.title_or_topic || project.title || undefined),
+            paperIds: papers.map((p) => p.id),
+            backend,
+            topK: discussion ? 30 : 24,
+            perPaperCap: 6,
+          }))
+        : { chunks: [], papersWithoutChunks: [], lowRelevance: false };
+      if (discussion && !retrieval.chunks.length) throw new GenerationInputError(OUTPUT_COPY.errors.noText);
+      const ctx = buildContext({ papers: papers.map(toPaperMeta), files: [], chunks: retrieval.chunks, maxTokens: route.contextTokens });
+      references.sourceOrder = { paperIds: papers.map((p) => p.id), fileIds: [] };
+      const tables = stripFigureTokens(run.markdown);
+      const computed = computedNumbers({ output: run.output, topic: project.topic, brief: stored });
+
+      emit({ type: "stage", stage: "writing" });
+      const write = (note = "") =>
+        writeValidated(task, { context: ctx, topic: project.topic, presentResults: tables + note, brief: stored ? { ...stored, project_type: workType } : null, workType }, emit, usage, totals, timings);
+      // A discussion quotes studies' own figures in cited sentences; only its uncited sentences speak for the data.
+      const unmatchedIn = (text: string) => unmatchedNumbers(discussion ? uncitedText(text) : text, computed);
+      let written = await write();
+      let unmatched = unmatchedIn(written.text);
+      if (unmatched.length) {
+        emit({ type: "reset" });
+        emit({ type: "stage", stage: "writing", detail: OUTPUT_COPY.regenerating });
+        written = await write(`\n\nNote: the previous version quoted figures that are not in these results (${unmatched.slice(0, 10).join(", ")}). Quote only figures exactly as they appear above.`);
+        unmatched = unmatchedIn(written.text);
+        regenerated = true;
+      }
+      model = written.model;
+      regenerated ||= written.regenerated;
+      rows.push(...written.report.rows);
+      const summary = summariseReport(written.report, {
+        regenerated,
+        papersWithoutText: retrieval.papersWithoutChunks,
+        lowRelevance: discussion ? retrieval.lowRelevance : false,
+      });
+      validation = { ...summary, ok: summary.ok && unmatched.length === 0, unmatchedNumbers: unmatched };
+      const text = toDisplayContent(written.text, written.report);
+      content = discussion ? text : `## ${OUTPUT_COPY.resultsHeading}\n\n${run.markdown}\n\n${text}`;
+      rawContent = written.text;
+      references.entries = buildReferences(ctx.papers, written.report.citedPaperIds, [], []);
     } else {
       const stored = storedBrief(project);
       const brief = stored ? { ...stored, project_type: workType } : null;
       const itReport = kind === "it-report";
       if (BRIEF_REQUIRED.has(kind) && !brief) throw new GenerationInputError(IT_REPORT_COPY.needBrief);
       const sourceKeys = [...papers.map((p) => p.id), ...files.map((f) => fileSourceKey(f.id))];
+      const history = kind === "qa" && generation.parentGenerationId ? await followUpHistory(userId, generation.parentGenerationId) : [];
+      // A follow-up such as "and in rural areas?" is searched together with the question it follows.
+      const earlierQuestion = history.findLast((m) => m.role === "user")?.content;
+      const question = [earlierQuestion, generation.question].filter(Boolean).join(" ") || undefined;
       // An IT report may have no papers or files at all: it is then written from the brief alone.
       const retrieval =
         itReport && !sourceKeys.length
@@ -688,7 +835,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
               query: buildRetrievalQuery(
                 task,
                 project.topic,
-                itReport ? itReportQuery(brief) : (generation.question ?? undefined),
+                itReport ? itReportQuery(brief) : question,
                 brief?.title_or_topic || project.title || undefined,
               ),
               paperIds: sourceKeys,
@@ -707,11 +854,13 @@ export async function runGeneration(generationId: string, userId: string, emit: 
           context: ctx,
           topic: project.topic,
           question: generation.question ?? undefined,
+          ...(history.length ? { history } : {}),
           short: generation.coinAction === "lit-review-short",
           ...(itReport && generation.coinAction === "it-report-preview" ? { chapters: IT_REPORT_PREVIEW_CHAPTERS } : {}),
           brief,
           instructions: generation.instructions,
           workType,
+          ...(itReport ? { figures: (await figuresForWriting(userId, generation.projectId)).map(promptFigure) } : {}),
         },
         emit,
         usage,

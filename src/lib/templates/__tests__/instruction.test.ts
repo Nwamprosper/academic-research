@@ -173,7 +173,14 @@ describe("resolveFormat / resolveLayout", () => {
 
   it("gives the screen the same font, spacing and numbering", () => {
     const screen = screenLayout(resolveFormat("lit-review", "Calibri, single spacing"));
-    expect(screen).toEqual({ fontStack: fontStack("Calibri").stack, lineHeight: 1.15, justified: true, chapterStyle: "CHAPTER ONE", sectionStyle: "1.1.1" });
+    expect(screen).toEqual({
+      fontStack: fontStack("Calibri").stack,
+      lineHeight: 1.15,
+      justified: true,
+      chapterStyle: "CHAPTER ONE",
+      sectionStyle: "1.1.1",
+      figures: { numbering: "chapter-based", position: "below", separator: ":" },
+    });
     expect(fontStack("Unknown").stack).toContain("Times New Roman");
   });
 });

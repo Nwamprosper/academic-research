@@ -59,7 +59,7 @@ export type IngestDeps = {
   chunkOptions?: ChunkOptions;
 };
 
-const USER_AGENT_TOKEN = "academic-research-ingest";
+const USER_AGENT_TOKEN = "libresci-ingest";
 
 function userAgent(): string {
   const mailto = process.env.OPENALEX_MAILTO?.trim();

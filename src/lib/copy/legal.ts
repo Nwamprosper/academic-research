@@ -1,5 +1,44 @@
 /** Terms, Privacy, consent at sign-up, the acceptance gate and the Account page privacy controls. */
+import { SUPPORT_EMAIL } from "@/lib/copy";
+
+const TITLES: Record<string, string> = { terms: "Terms and Conditions", privacy: "Privacy Policy" };
+const joinTitles = (types: string[]) => types.map((t) => TITLES[t] ?? t).join(" and ");
+
+export type NoticeDoc = { type: string; version: string; changeLog: string; summary: string };
+
 export const LEGAL_COPY = {
+  upcoming: {
+    title: (version: string, date: string) => `Version ${version} takes effect on ${date}`,
+    body: "This updated version replaces the one below on that date. When it takes effect, you will be asked to accept it the next time you use Libresci.",
+    read: "Read the updated version",
+    hide: "Hide the updated version",
+  },
+
+  /** The advance email about a material change (sent at least 14 days before it takes effect). */
+  notice: {
+    subject: (types: string[]) => `Changes to the Libresci ${joinTitles(types)}`,
+    body: (name: string, docs: NoticeDoc[], date: string, links: string[]) =>
+      [
+        `Dear ${name || "Libresci user"},`,
+        "",
+        `We are updating the Libresci ${joinTitles(docs.map((d) => d.type))}. The changes take effect on ${date}.`,
+        "",
+        ...docs.flatMap((d, i) => [
+          `${TITLES[d.type] ?? d.type}, version ${d.version}`,
+          (d.changeLog.trim() || d.summary).trim(),
+          `Read it in full: ${links[i]}`,
+          "",
+        ]),
+        `From ${date}, we will ask you to accept the updated ${docs.length > 1 ? "documents" : "document"} the next time you use Libresci. If you do not agree, you may stop using the service and close your account from the Account page before that date. Coins and payments are handled as described in the Terms.`,
+        "",
+        `Questions are welcome at ${SUPPORT_EMAIL}.`,
+        "",
+        "Libresci",
+        "",
+        "You are receiving this service message because you have a Libresci account. It is sent even if you have turned off marketing emails.",
+      ].join("\n"),
+  },
+
   titles: { terms: "Terms and Conditions", privacy: "Privacy Policy" } as Record<string, string>,
   review: "Awaiting legal review",
   reviewNote: "This version is published for information and may change after legal review.",
@@ -7,7 +46,7 @@ export const LEGAL_COPY = {
   summaryTitle: "Summary in plain words",
   changeLog: "Change log",
   other: { terms: "Read the Privacy Policy", privacy: "Read the Terms and Conditions" } as Record<string, string>,
-  backHome: "Back to Academic Research",
+  backHome: "Back to Libresci",
   unavailable: "This document is not available just now. Please try again later.",
 
   signup: {
@@ -25,8 +64,8 @@ export const LEGAL_COPY = {
   gate: {
     titleNew: "Before you continue",
     titleUpdated: "We have updated our terms",
-    bodyNew: "Please confirm you are at least 18 and accept the Terms and Conditions and the Privacy Policy to use Academic Research.",
-    bodyUpdated: "Please review the changes and accept the new versions to keep using Academic Research.",
+    bodyNew: "Please confirm you are at least 18 and accept the Terms and Conditions and the Privacy Policy to use Libresci.",
+    bodyUpdated: "Please review the changes and accept the new versions to keep using Libresci.",
     accept: "I am at least 18 years old and I accept these documents",
     continue: "Accept and continue",
     decline: "Decline and sign out",

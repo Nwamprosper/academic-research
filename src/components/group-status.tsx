@@ -121,8 +121,8 @@ export function GroupStatus({ group }: { group: GroupStatusView }) {
 
       {seat && group.canConvert && (
         <Card>
-          <h2 className="text-base font-semibold text-ink">{G.convertTitle}</h2>
-          <p className="mt-1 text-sm text-muted">{G.convertBody}</p>
+          <h2 className="text-base font-semibold text-ink">{seat.status === "late" ? G.lateTitle : G.convertTitle}</h2>
+          <p className="mt-1 text-sm text-muted">{seat.status === "late" ? G.lateBody : G.convertBody}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link href={`/checkout?convert=${encodeURIComponent(seat.id)}`} className={buttonClass()}>
               {G.convert}

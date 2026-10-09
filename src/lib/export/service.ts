@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { fullDocumentPrint, frozenLayout } from "@/lib/full-document/print";
 import { outlineUnits } from "@/lib/corrections/outline";
 import { buildPageMap } from "@/lib/corrections/page-map";
+import { printFigures } from "@/lib/figures/service";
 import { FULL_DOCUMENT_TASK, HIDDEN_TASKS, outputKindOf, type StoredReference } from "@/lib/generation/types";
 import { extractPdfPages } from "@/lib/rag/extract";
 import type { LayoutKind } from "@/lib/templates/layout";
@@ -107,7 +108,7 @@ export async function createExport(
 
   const stored = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
   const started = performance.now();
-  const [paperMap, assets, resolved] = await Promise.all([
+  const [paperMap, assets, resolved, figures] = await Promise.all([
     loadReferencePapers(stored),
     format === "pdf" ? printAssets() : null,
     resolveProjectLayout({
@@ -118,6 +119,7 @@ export async function createExport(
       citationStyle: style,
       read: !full,
     }),
+    printFigures(userId, input.projectId, output.content),
   ]);
   const layout = full ? frozenLayout(resolved.layout, full.template) : resolved.layout;
   const loadMs = Math.round(performance.now() - started);
@@ -131,6 +133,7 @@ export async function createExport(
     layout,
     ...(full ? { frontContent: full.frontContent, appendices: full.appendices } : {}),
     trace: traceText(publicCode, watermarkId),
+    figures,
   };
 
   let file: Uint8Array;

@@ -74,11 +74,14 @@ export type SendResult = { ok: true; fileId: string } | { ok: false; message: st
  * Uploads one file to a project: prepare, send (local route or private Blob) and complete. Processing
  * then runs in the background; callers poll for the file's status.
  */
-export async function sendProjectFile(
-  projectId: string,
-  file: File,
-  on: { onPhase?: (phase: "uploading" | "checking") => void; onProgress?: (percent: number) => void } = {},
-): Promise<SendResult> {
+type SendOptions = {
+  onPhase?: (phase: "uploading" | "checking") => void;
+  onProgress?: (percent: number) => void;
+  /** A figure image: a new figure, or the replacement image of `figureId`. */
+  figure?: { figureId?: string };
+};
+
+export async function sendProjectFile(projectId: string, file: File, on: SendOptions = {}): Promise<SendResult> {
   try {
     return await sendProjectFileOnce(projectId, file, on);
   } catch (error) {
@@ -87,15 +90,12 @@ export async function sendProjectFile(
   }
 }
 
-async function sendProjectFileOnce(
-  projectId: string,
-  file: File,
-  on: { onPhase?: (phase: "uploading" | "checking") => void; onProgress?: (percent: number) => void },
-): Promise<SendResult> {
+async function sendProjectFileOnce(projectId: string, file: File, on: SendOptions): Promise<SendResult> {
+  const figure = on.figure ? { role: "figure", ...(on.figure.figureId ? { figureId: on.figure.figureId } : {}) } : {};
   const prepared = await fetch("/api/uploads", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ type: "prepare", projectId, name: file.name, size: file.size, contentType: file.type }),
+    body: JSON.stringify({ type: "prepare", projectId, name: file.name, size: file.size, contentType: file.type, ...figure }),
   }).catch(() => null);
   if (!prepared?.ok) {
     const { message, reason } = prepared ? await readError(prepared) : { message: C.errors.uploadFailed, reason: null };

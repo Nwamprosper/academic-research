@@ -90,7 +90,7 @@ function PickCheckbox({ picked, saving = false, onClick, label }: { picked: bool
       title={picked ? PICKS_COPY.remove : PICKS_COPY.add}
       className={cx(
         "grid size-7 shrink-0 place-items-center rounded-full border-2 transition-all active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:cursor-wait motion-reduce:active:scale-100",
-        picked ? "border-accent bg-accent text-white" : "border-line-strong bg-surface hover:border-accent",
+        picked ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface hover:border-accent",
       )}
     >
       {saving ? (

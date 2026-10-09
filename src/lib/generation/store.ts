@@ -9,7 +9,10 @@ import { toPaperMeta } from "@/lib/rag/paper";
 import type { LeadChunksFn, LexicalSearchFn, RetrievalBackend, VectorSearchFn } from "@/lib/rag/retrieve";
 import { fileIdOfKey, fileSourceKey, type ChunkDraft, type ContextChunk, type DocumentSource } from "@/lib/rag/types";
 
-/** The project's selected papers in pick order (P1 = first picked), only if the user owns the project. */
+/**
+ * The project's Core papers in pick order (P1 = first picked), only if the user owns the project. Reserve
+ * papers are left out of new writing; `onlyIds` (an output's frozen sources) loads exactly those papers.
+ */
 export async function loadSelectedPapers(userId: string, projectId: string, onlyIds?: string[]) {
   const project = await db.project.findFirst({
     where: { id: projectId, userId },
@@ -21,7 +24,7 @@ export async function loadSelectedPapers(userId: string, projectId: string, only
       briefJson: true,
       briefConfirmedAt: true,
       savedPapers: {
-        where: onlyIds ? { paperId: { in: onlyIds } } : undefined,
+        where: onlyIds ? { paperId: { in: onlyIds } } : { tier: "core" },
         orderBy: { createdAt: "asc" },
         select: { paper: true },
       },

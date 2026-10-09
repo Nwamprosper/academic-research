@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { HELP_CATEGORIES } from "@/lib/help/articles";
+import { publishOutcome } from "@/lib/legal/schedule";
 import { recordAudit } from "./audit";
 
 type Admin = { id: string; email: string | null };
@@ -46,23 +47,54 @@ export async function saveLegal(admin: Admin, input: LegalInput): Promise<{ ok: 
   return { ok: true, id: row.id };
 }
 
-/** Publishes an unpublished version: it becomes active and the previous active version of that type retires. */
-export async function publishLegal(admin: Admin, id: string, reason: string): Promise<boolean> {
-  const doc = await db.legalDocument.findUnique({ where: { id }, select: { id: true, type: true, version: true, status: true, material: true } });
-  if (!doc || doc.status !== UNPUBLISHED) return false;
+export type PublishResult = { ok: true; status: "active" | "scheduled" } | { ok: false; error: "LOCKED" } | { ok: false; error: "NOTICE"; earliest: Date };
+
+/**
+ * Publishes an unpublished version. Dated today or earlier, it goes live now and the previous version of
+ * that type retires; dated later, it is scheduled and goes live on its date (`activateScheduledLegal`).
+ * A material change to a live document must be dated at least 14 days ahead, and users are emailed about it
+ * straight away (`sendLegalNotices`, repeated daily for anyone not reached yet).
+ */
+export async function publishLegal(admin: Admin, id: string, reason: string, now = new Date()): Promise<PublishResult> {
+  const doc = await db.legalDocument.findUnique({ where: { id }, select: { id: true, type: true, version: true, status: true, material: true, effectiveAt: true } });
+  if (!doc || doc.status !== UNPUBLISHED) return { ok: false, error: "LOCKED" };
+  const live = await db.legalDocument.count({ where: { type: doc.type, status: "active" } });
+  const outcome = publishOutcome(doc, live > 0, now);
+  if (!outcome.ok) return outcome;
+
   await db.$transaction(async (tx) => {
-    const previous = await tx.legalDocument.findMany({ where: { type: doc.type, status: "active" }, select: { id: true, version: true } });
-    await tx.legalDocument.updateMany({ where: { type: doc.type, status: "active" }, data: { status: "retired" } });
-    await tx.legalDocument.update({ where: { id }, data: { status: "active", publishedAt: new Date() } });
-    await recordAudit(admin, { action: "legal.publish", targetType: "legal", targetId: id, before: { active: previous.map((p) => p.version) }, after: { version: doc.version, material: doc.material }, reason }, tx);
+    const previous = await tx.legalDocument.findMany({ where: { type: doc.type, status: { in: ["active", "scheduled"] } }, select: { id: true, version: true, status: true } });
+    if (outcome.status === "active") {
+      await tx.legalDocument.updateMany({ where: { type: doc.type, status: { in: ["active", "scheduled"] } }, data: { status: "retired" } });
+    } else {
+      await tx.legalDocument.updateMany({ where: { type: doc.type, status: "scheduled" }, data: { status: "retired" } });
+    }
+    await tx.legalDocument.update({ where: { id }, data: { status: outcome.status, publishedAt: now } });
+    await recordAudit(
+      admin,
+      {
+        action: "legal.publish",
+        targetType: "legal",
+        targetId: id,
+        before: { live: previous.map((p) => `${p.version} (${p.status})`) },
+        after: { version: doc.version, material: doc.material, status: outcome.status, effectiveAt: doc.effectiveAt.toISOString() },
+        reason,
+      },
+      tx,
+    );
   });
-  return true;
+
+  if (outcome.status === "scheduled" && doc.material) {
+    const { sendLegalNotices } = await import("@/lib/legal/notice");
+    await sendLegalNotices(now).catch((error) => console.error(JSON.stringify({ event: "legal.notice_failed", error: error instanceof Error ? error.name : "UnknownError" })));
+  }
+  return outcome;
 }
 
-/** Withdraws an unpublished version. Published versions retire only when the next version is published. */
+/** Withdraws an unpublished or scheduled version. Live versions retire only when the next version takes effect. */
 export async function retireLegal(admin: Admin, id: string, reason: string): Promise<boolean> {
   const doc = await db.legalDocument.findUnique({ where: { id }, select: { id: true, status: true, version: true } });
-  if (!doc || doc.status !== UNPUBLISHED) return false;
+  if (!doc || (doc.status !== UNPUBLISHED && doc.status !== "scheduled")) return false;
   await db.legalDocument.update({ where: { id }, data: { status: "retired" } });
   await recordAudit(admin, { action: "legal.retire", targetType: "legal", targetId: id, after: { version: doc.version }, reason });
   return true;

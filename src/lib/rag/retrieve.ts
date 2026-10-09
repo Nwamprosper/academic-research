@@ -84,6 +84,7 @@ const TASK_INTENT: Record<GenerationTask, string> = {
   "topic-label": "",
   "image-read": "",
   "correction-read": "",
+  "figure-caption": "",
   "chat-support": "",
 };
 

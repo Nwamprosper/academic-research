@@ -16,6 +16,8 @@ import type { MaterialsFirstType } from "@/lib/work-types";
 import { Loader } from "./loader";
 import type { ProjectPanelData } from "./next-step-bar";
 import { ProjectBrief, type BriefFlush } from "./project-brief";
+import { FiguresPanel } from "./figures-panel";
+import { ResultsPanel } from "./results-panel";
 import { ProjectFiles, useProjectUploads } from "./project-files";
 import { OutputList, type OutputItem } from "./project-outputs";
 import { buttonClass, cx, FormMessage, Input, Textarea } from "./ui";
@@ -191,7 +193,15 @@ export function MaterialsProject({
     );
   }
 
-  const files = uploads.enabled ? <ProjectFiles uploads={uploads} /> : <UploadEntry projectId={projectId} state={data.uploads.state} />;
+  const files = uploads.enabled ? (
+    <>
+      <ProjectFiles uploads={uploads} />
+      {data.figures && <FiguresPanel projectId={projectId} uploads={uploads} config={data.figures} className="mt-6 border-t border-line pt-4" />}
+      {data.results && <ResultsPanel projectId={projectId} uploads={uploads} config={data.results} className="mt-6 border-t border-line pt-4" />}
+    </>
+  ) : (
+    <UploadEntry projectId={projectId} state={data.uploads.state} />
+  );
   const details = (
     <Step title={guideFirst ? C.stepGuideDetails : C.stepDetails} hint={C.stepDetailsHint}>
       <ProjectBrief

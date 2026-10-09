@@ -8,6 +8,7 @@ import type { Quote } from "@/lib/billing/quote";
 import { BILLING_COPY } from "@/lib/copy/billing";
 import { db } from "@/lib/db";
 import { recordConsent } from "@/lib/legal/consent";
+import { takeRateHit } from "@/lib/security/rate-limit";
 import { requireUser } from "@/lib/session";
 
 const E = BILLING_COPY.errors;
@@ -37,6 +38,7 @@ export async function quoteCheckoutAction(input: CheckoutRequest): Promise<Quote
 /** Creates the order and returns the processor's payment page (or completes an order paid with credit). */
 export async function startCheckoutAction(input: CheckoutRequest & { processor: string; termsAccepted: boolean }): Promise<CheckoutResult> {
   const user = await requireUser();
+  if (!(await takeRateHit("checkout", user.id))) return { ok: false, message: E.TOO_FAST };
   const processor: Processor = input.processor === "flutterwave" ? "flutterwave" : "paystack";
   const result = await startCheckout(user.id, { ...cleanRequest(input), processor, termsAccepted: input.termsAccepted === true });
   if (!result.ok) return { ok: false, message: E[result.error] ?? E.FAILED };

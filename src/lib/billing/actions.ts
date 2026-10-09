@@ -19,6 +19,10 @@ export function actionForOutput(kind: OutputKind, format: SummaryFormat | undefi
       return plan.documentPreview ? "it-report-preview" : "it-report";
     case "presentation":
       return "presentation";
+    case "results":
+      return "results-analysis";
+    case "discussion":
+      return "discussion";
   }
 }
 
@@ -32,6 +36,8 @@ export function toNextStepPricing(plan: { id: string } & PlanShape, prices: Reco
     qa: prices.qa,
     "it-report": prices[actionForOutput("it-report", undefined, plan)],
     presentation: prices.presentation,
+    results: prices["results-analysis"],
+    discussion: prices.discussion,
   };
 }
 
@@ -46,5 +52,7 @@ export function nextStepActions(plan: PlanShape): ActionId[] {
     "qa",
     actionForOutput("it-report", undefined, plan),
     "presentation",
+    "results-analysis",
+    "discussion",
   ];
 }

@@ -169,7 +169,7 @@ export async function sendRenewalReminder(admin: Admin, subscriptionId: string):
   const base = (process.env.APP_URL?.trim() || "http://localhost:3000").replace(/\/$/, "");
   const date = sub.currentPeriodEnd ? formatResetDate(sub.currentPeriodEnd.toISOString()) : "";
   const attention = sub.status === "attention";
-  const subject = attention ? "Your Academic Research plan needs attention" : "Your Academic Research plan renews soon";
+  const subject = attention ? "Your Libresci plan needs attention" : "Your Libresci plan renews soon";
   const body = attention
     ? `We could not take your latest monthly payment. Your plan stays available until ${sub.user.graceUntil ? formatResetDate(sub.user.graceUntil.toISOString()) : "the end of the grace period"}. Please update your payment details on the Billing page: ${base}/billing`
     : `Your monthly plan renews on ${date}. No action is needed. You can manage or cancel your plan on the Billing page: ${base}/billing`;

@@ -1,4 +1,4 @@
-# Academic Research Web App
+# Libresci (formerly Academic Research) Web App
 
 Research workspace for students and researchers. Discovery comes first: users search real academic sources, pick papers into a project, and receive drafts (summaries, literature reviews, background of the study, answers) written only from the papers the system has actually retrieved.
 
@@ -7,14 +7,134 @@ Living brief for implementation. **Live (Oct 5, 2026)** at `https://academic-res
 ### Where we stopped (Oct 7, 2026) and what is next
 
 - **Done (Oct 7): Admin Control Room, Help Centre, chat assistant, Terms and Privacy** (see "Admin, help, chat and legal (Oct 7)"). Migration `20261007120000_admin_help` is applied on Neon.
-- **Owner setup**: the first visit to `/admin` sets up two-step sign-in (authenticator app, recovery codes); GitHub repository secrets `APP_URL` and `CRON_SECRET` for the watch job; fill the bracketed placeholders in the Terms and Privacy Policy (company name, address, support email, refund rule, court) at `/admin/content` and publish a new version after legal review.
-- **Rollout**: every existing user sees the acceptance screen once after deploy. Not built: the optional email 14 days before a material change takes effect.
+- **Next: Phase 4** (see "Phase 4: everything left (Oct 7, 2026)" below).
+
+### Phase 4: everything left (Oct 7, 2026)
+
+Every remaining item is now Phase 4. It supersedes the scattered owner and open items further down. Booked in three stages (Oct 8): **Stage 1, final check-up** (4C, 4D, 4E to 4G, then the two open 4A items); **Stage 2, testing** (4B); **Stage 3, launch** (checklist at the end of this section). 4A setup is done apart from email, which needs a domain, and the business details. The design for 4E and 4F is under "Phase 4: results analysis, discussion of findings, extras".
+
+**4A. Launch setup (owner)**
+- [x] Rotate the Neon password; update `DATABASE_URL` and `DIRECT_URL` in `.env` and Vercel (Oct 7).
+- [x] First visit to `/admin`: two-step sign-in and recovery codes; confirm `ADMIN_EMAILS` in Vercel.
+- [x] GitHub repository secrets `APP_URL` and `CRON_SECRET` for the watch job (manual run passed).
+- [x] Payments (test mode): Paystack and Flutterwave keys and webhook hash in Vercel; Flutterwave plans created (`intl_student` 245079, `intl_pro` 245080). Local `.env` still lacks `FLUTTERWAVE_WEBHOOK_HASH` (local webhook testing only).
+- [x] SMS: `TERMII_API_KEY` in Vercel (sender `N-Alert` until a sender ID is approved).
+- [x] Google: sign-in and sign-up working on the live site. Publish the consent screen before launch if it is still in Testing.
+- [x] Storage: private Vercel Blob store connected.
+- [x] Vercel function region: pages run in `iad1`.
+- [x] Real address for `OPENALEX_MAILTO` and `UNPAYWALL_EMAIL` in Vercel. Local `.env` has duplicate lines and an empty `OPENALEX_MAILTO` to tidy.
+- [ ] Later, needs a domain: email sending, `RESEND_API_KEY` and `EMAIL_FROM` (verification and reset emails do not send until then).
+- [ ] Last: Terms and Privacy business details; publish version 1.1 at `/admin/content` after legal review.
+  - Oct 9: version 1.1 written in `src/lib/legal/v1-1.ts` (1.0 drafts in `drafts.ts` stay as the seed). Filled: `support@libresci.com` and `privacy@libresci.com` (`SUPPORT_EMAIL`, `PRIVACY_EMAIL` in `copy.ts`), providers (Anthropic, Vercel and Vercel Blob, Neon, Paystack, Flutterwave, Termii, Resend, Google; OpenAlex, Semantic Scholar, Unpaywall), what the AI provider receives (computed results only for analysis), international transfers, results data and anonymisation, 14 days' notice, and retention periods (new facts `{chatMonths}`, `{lapseDays}`, `{noticeDays}`). Section numbers match 1.0, so section links keep working.
+  - Owner details in `BUSINESS` (Oct 9): company name "Libresci", address 204 Ziks Avenue, Awka, Anambra State. Approved by the owner: the refund rule for unused coins (pro-rata refund of a purchase's unused coins within `{refundDays}` days, coins spent oldest first, less unrecoverable processing fees; free, bonus and wallet credit excluded) and Anambra State courts. Still missing: the RC number (not registered yet; the owner will send it). `npm run legal:prepare` refuses until every field is filled, then saves both as unpublished 1.1 versions (material, dated 14 days ahead) for review at `/admin/content`.
+  - Retention periods not yet enforced by a job: account deletion within 30 days (manual via support), support tickets 2 years after closing, fraud and group signals 12 months, payment and consent records 6 years. Confirm with the lawyer, then automate.
+
+#### Stage 1: final check-up
+
+**4C. Known gaps**
+- [x] Email 14 days before a material Terms change takes effect (Oct 9):
+  - **Publishing** (`admin/content.ts` `publishLegal`, rule in `legal/schedule.ts`): a version dated in the future is **scheduled** (new status) and goes live on its date; dated today or earlier it goes live now. A material change to a live document must be dated at least 14 full days ahead (midnight UTC); otherwise the admin sees the earliest allowed date. First versions and minor changes need no notice. Scheduled versions can be withdrawn.
+  - **Emails** (`legal/notice.ts` `sendLegalNotices`, copy `LEGAL_COPY.notice`): sent as soon as a material version is scheduled, then by the nightly `legal-notices` task for anyone not reached yet (new sign-ups included). One email per user listing each changed document with its change log and a link to `/terms#upcoming` or `/privacy#upcoming`; Resend batch API, 100 per request, up to 2,000 per run; each send recorded in the new `LegalNotice` table (one per user and version), so nobody is emailed twice. Nothing is recorded when sending fails or email is not set up, so the next run tries again. Service message, sent regardless of marketing choice.
+  - **Taking effect**: nightly `legal-activate` makes the scheduled version live and retires the old one; the existing acceptance screen then asks everyone to accept it. The public Terms and Privacy pages show the upcoming version (summary, change log, full text) above the live one.
+  - **Migration `20261009120000_legal_notices`** (table `LegalNotice`): applied on Neon (Oct 9).
+  - Tests: `legal/__tests__/notice.test.ts`, `v1-1.test.ts`.
+- [x] Phone re-verification after "Sign out of all devices": `signOutEverywhere` also clears `phoneVerifiedAt` (the number stays on the account so nobody else can claim it); the group pages show "Confirm your phone number again" with the masked number; held seats are unaffected. Also applies to admin suspend, erase and reset sessions. Test `security/__tests__/devices.test.ts`.
+- [x] Decide the free coins: 1,050 on joining, enough for one Chapter 1 preview of any free document (the dearest, an undergraduate project, is about 1,028). Default in `defaults.ts` (150 listed as superseded), live value moved by `db:seed-billing`; editable at `/admin/config`.
+- [x] A seat paid after its group filled or its window ended: `seatPaid` locks the group row (`FOR UPDATE`) and, if the group no longer accepts seats, marks the seat `late` (not counted, never activated, entitlement stays pending). The group page shows "Your payment arrived after the group closed" with Pay the difference (`priceCheckout` convert, `convertSeat`) or Ask for a refund (`requestSeatRefund`, 7 days from the payment). Test `groups/__tests__/seat-paid.test.ts`.
+- [x] Flutterwave renewal matching: by email and the charge's payment plan (`flutterwave/match.ts` `matchRenewal`: the plan stored on the subscription, else the plan configured for its package). With no plan match, a single subscription for the email is still renewed and a warning alert is raised; a successful charge that matches nothing raises a critical alert (emailed once email is set up) instead of being ignored. Test `billing/__tests__/flutterwave-match.test.ts`.
+- [x] Cache summaries of uploaded files: a file's summary section is reused from an earlier validated summary of the same project, format, model, prompt version and work type while the file row is unchanged (`fileVersion` = its `updatedAt`, stored on the section; `generation/file-cache.ts`). Reused sections cost nothing, as for papers. Test `generation/__tests__/file-cache.test.ts`.
+- [x] The student's own citations in fitted chapters reach the reference list: `full-document/own-references.ts` finds the reference list at the end of the uploaded chapter (last "References" / "Bibliography" heading with dated entries; an appendix after it stays), takes it out before fitting and adds the entries in the student's wording as cited references (`basis: "own"`, key `own:<hash>` so a work in Chapters Three and Four is listed once, author-year label, DOI and URL picked out). They merge, sort and print with the papers; the Sources badge reads "Cited in your chapter". Citations with no list entry in the upload are not invented. Test `full-document/__tests__/own-references.test.ts`.
+- [ ] Set `ANTHROPIC_MODEL_HAIKU` when Haiku 4.5 is retired (not before Oct 15, 2026).
+
+**4D. Housekeeping**
+- [x] Real logo and favicon, and the full Libresci rebrand (Oct 8, from `Libresci Logo Concept.pdf`; domain `libresci.com`):
+  - **Name**: "Academic Research" is now "Libresci" everywhere (`APP_NAME`, metadata, emails, SMS, exports and watermark, help, FAQ, chat assistant, legal drafts, TOTP issuer, Flutterwave plan names, `package.json`, ingest user agent `libresci-ingest`). The published Terms and Privacy in the database change only when version 1.1 is published.
+  - **Logo**: `components/logo.tsx` draws the mark (open book, Ink and Teal pages, the reader's dot) as SVG plus the Fraunces wordmark ("libre" Ink, "sci" Teal; white and Mint on dark). Assets in `public/brand/` (mark SVGs, logo PNGs from the PDF, 192 and 512 icons); `src/app/icon.svg`, `apple-icon.png`, `favicon.ico`, `opengraph-image.png`; `metadataBase` from `APP_URL` (fallback `https://libresci.com`), theme colours per scheme.
+  - **Colours** (`globals.css`): light canvas Mist, line Line, ink Ink, muted Slate, accent Teal (hover `#0A6355`, pressed `#08594C`, soft Teal 50); dark theme on deep Ink with Mint accent. New tokens `on-accent` (text on the accent: white in light, Ink in dark, so Mint buttons keep AA contrast), `accent-pressed`, `mint`, `brand-ink`, `brand-teal`; every `bg-accent text-white` now uses `text-on-accent`.
+  - **Type**: DM Sans for body text (the small text size keeps the serif), Fraunces for interface headings (`h1` to `h3`, `font-display`); document headings keep the document's own font.
+  - **Buttons and loader**: hover, pressed, keyboard focus (2 px Teal ring with offset), disabled (50 %) and loading (`<Button loading>` shows the mini open book, `aria-busy`). The loader is one turning page, fading in only after 300 ms, sizes 20 / 24 / 40 px (`LoaderGlyph size`).
+- [x] Pin `"latest"` dependencies: `resend` 6.32.0, `server-only` 0.0.1, `dotenv` 18.0.5 (the installed versions; lockfile specs only, no package moved).
+- [ ] npm audit (Oct 8: 6 high production, 20 total, none critical): every offered fix is a downgrade to an older major (`prisma@6`, `eslint-config-next@14`, `pptxgenjs@4.0.0`, `mammoth@0.3`, `exceljs@3`, `katex`/`remark-math` old majors), so wait for upstream fixes; never `--force`.
+  - Recheck Oct 9: 15 production (6 high, 5 moderate, 4 low, none critical), 20 in total. Unchanged in kind. Not reachable in our use: `mysql2` and `deepmerge-ts` come with the Prisma CLI (we use Postgres); `image-size` (in `pptxgenjs`) only sees our re-encoded PNG and JPEG images, not the JXL, HEIF or ICNS formats affected; `uuid` (in `exceljs`) is never called with a buffer. The one forward fix is KaTeX 0.18.2 or later (low, prototype pollution), but `rehype-katex` 7 still pins KaTeX 0.16; try an override during visual QA.
+- [x] Optional extras (Oct 9): rename/delete outputs, follow-up Q&A, free-text to filters, location filters beyond Nigeria.
+  - **Rename and delete outputs** (`generation/manage.ts`, `actions/outputs.ts`, `components/output-manage.tsx`, copy `copy/outputs.ts`): a More menu on each output page. Names up to 120 characters (empty restores the default title) in the new `Generation.title` column, used on the output page, the project page and the corrections list. Delete removes the output with its rewrites, versions, citations, corrections, exports and follow-up answers; refused while it is being written or corrected; stored export files are deleted first (nothing is deleted if that fails) and their storage is released. Migration `20261009090000_output_titles` applied on Neon (Oct 9).
+  - **Follow-up Q&A** (`components/follow-up-question.tsx`, `generation/pipeline.ts`): a finished Q&A output offers "Ask a follow-up question" (same price as a new question). The follow-up is a new Q&A output linked with `parentGenerationId`; up to 3 earlier turns (answers trimmed, citation markers removed) are sent as conversation history, and retrieval uses the earlier and new question together. The page links back to the earlier question.
+  - **Plain-language filters** (`academic/describe-filters.ts`): a "Describe the papers you need" box at the top of the filter panel. Local and deterministic (no model call): years (ranges, since, before, last N years, this year), open access, sort, minimum citations, document types, languages ("in French"), subject areas, continents, countries (names, common names, demonyms, USA/UK), Nigerian states (Niger, Delta, Plateau, Rivers and Benue need "State") and zones (only when Nigeria is mentioned). Adds to the draft and lists what was understood; nothing runs until Apply.
+  - **Regions beyond Nigeria** (`academic/regions.ts`, `filters.ts`): "Regions or cities in other countries" under Author affiliation (country plus name, up to 10, stored as `"GH:Ashanti"` in `filters.regions`). Resolved like Nigerian states: the country's 1,000 most-published OpenAlex institutions are matched on `geo.region` or `geo.city` (accents and words such as Region or Province ignored), merged with any Nigerian states, capped at 100 ids for `authorships.institutions.lineage`.
+  - Tests: `generation/__tests__/manage.test.ts`, `academic/__tests__/describe-filters.test.ts`, `regions.test.ts`.
+
+**4E. Results analysis**
+- [x] Results upload (CSV, Excel, reports) and statistical analysis with interpretation (Oct 9):
+  - **Reader** (`analysis/table.ts`, `columns.ts`): CSV/TSV with delimiter detection and Excel (first 5 sheets), up to 20,000 rows and 100 columns; column typing (numeric, ordinal, categorical, date, text, identifier) that the user confirms or corrects.
+  - **Storage** (`analysis/service.ts`, migration `20261008180000_results_analysis` applied on Neon Oct 9): `Dataset` and `AnalysisRun` tables, parsed rows kept as private blobs; deleting the uploaded file deletes its dataset blobs (`deleteDatasetBlobs`).
+  - **Engine** (`analysis/distributions.ts`, `stats.ts`, `run.ts`): exact distributions (t, F, chi-square, normal, Tukey studentised range) with simple-statistics; descriptives, frequencies, cross-tabs, chi-square (independence with Cramér's V and Fisher's exact for 2×2, goodness of fit), Pearson/Spearman, one-sample/independent (Welch and Student, Levene)/paired t, one-way ANOVA with η² and Tukey HSD, linear regression, Shapiro–Wilk. Assumption warnings (normality, equal variances, low expected counts, small groups).
+  - **Report and charts** (`report.ts`, `charts.ts`): APA tables and SVG bar, histogram, box and scatter charts as `[[figure:ch_…]]` figures, shown on screen and in the PDF and Word exports.
+  - **Interpretation**: document kind `results` (paid plans only, 200 coins, action `results-analysis`), task `results-interpretation` on Opus with two sections; every number in the text is checked against the computed values (`analysis/numbers.ts`) and unmatched numbers are flagged in the validation summary.
+  - **Panel** (`components/results-panel.tsx`): Results data panel on the project page (open a data file, confirm columns, choose tests, run, view and reuse recent runs).
+  - Tests: `analysis/__tests__/distributions.test.ts`, `stats.test.ts`, `pipeline.test.ts`.
+
+**4F. Discussion of findings**
+- [x] Discussion of findings against the selected literature (Oct 9):
+  - **Output**: kind and task `discussion` (paid plans only, 300 coins, document kind `results`, Opus), started from an analysis run with at least one selected paper. One section per finding (the finding with its own figures, then how it agrees with, differs from, extends or contradicts the studies, then hedged explanations), followed by Implications, Limitations and Recommendations for further research.
+  - **Validation**: citations checked as for other outputs (uncited share up to 70 %, since restated findings carry no citation); every number in an uncited sentence must match a computed value (`uncitedText` in `analysis/numbers.ts`), so a study's figures may appear only in a sentence that cites it.
+  - **Where**: "Discuss against selected papers" in the Results data panel, and two next-step cards, "Analyse my results" (opens the Results data panel) and "Discuss my findings" (uses the latest run; asks for a run or papers first). Route `api/projects/[id]/discussion`; "Try again" now works for results and discussion outputs.
+  - Tests: `analysis/__tests__/numbers.test.ts`; model routing in `ai/__tests__/models.test.ts`.
+
+**4G. Extras**
+- [x] Semester pass, cost dashboard, spend alerts, rate limits (Oct 8):
+  - **Rate limits** (`src/lib/security/rate-limit.ts`, table `RateLimitHit`, migration `20261008160000_rate_limits` applied on Neon; keys are `<limit>:<salted hash>`, never raw emails or IPs; nightly `rate-limit-hits` clean-up after 24 h): failed sign-ins 8 per email and 30 per network in 15 minutes (enforced in `authorize`, so the Auth.js endpoint cannot bypass it; a success clears the email's count; the form says "Too many sign-in attempts…"), new accounts 5 per network an hour, reset requests 3 per email (answer stays generic) and 10 per network an hour, checkouts 10 per user in 10 minutes, writing 20 per user in 10 minutes (every coin reservation: `reserveAction`, `reserveFullDocument`, `reholdFullDocument`; reason `TOO_FAST`), searches 30 per user a minute. Existing limits stay (uploads 10 a minute, exports, phone codes, verification links, chat daily caps). Test `security/__tests__/rate-limit.test.ts`.
+  - **Cost dashboard and spend alerts**: already built with the Admin Control Room (`/admin/margin`: cost per coin, per action, per model, per package, what-if, unspent coins, highest-cost accounts; daily and monthly spend caps with alerts at thresholds, margin, coin-burn and renewal alerts in `admin/alerts.ts`).
+  - **Semester pass**: superseded by the package model (packages never expire while the account is active; the monthly/semester toggle was removed with the subscription plans). Nothing to build unless a semester product is wanted again.
+
+**4H. Uploaded images in documents and "Choose best papers"** (from `images_and_best_papers_features.pdf`, Oct 8)
+- [x] Images (Oct 8): each upload has a caption, a section or chapter, and a source or credit; the writer places them where described, numbers figures (for example "Figure 3.2"), refers to each in the text and builds a list of figures; a placeholder only when no image was uploaded; replacing an image in a correction swaps the figure without rewriting the text; works in PDF, Word and PowerPoint.
+  - Figures panel under Files on the project page (research, materials and guided projects): add, caption, credit, rights, chapter, placement, replace, remove; up to 30 per project.
+  - The writer places `[[figure:id]]` on its own line and refers with `[[figref:id]]`; numbers and caption lines are added when the document is shown or exported (`src/lib/figures/markdown.ts`), so a replaced image or an edited caption needs no rewrite. Only figures with a confirmed caption and confirmed rights are offered to the writer (full documents chapter by chapter, IT reports in one request).
+  - PDF and Word embed the image with its caption in the List of Figures; PowerPoint adds one slide per ready figure before the sources slide. The on-screen document shows the image from a private, owner-only route.
+  - Migration `20261008140000_figures` (applied on Neon): the `Figure` table; figure files are `ProjectFile` rows with role "figure" and are never used as sources.
+- [x] Image safeguards (Oct 8): the user's description is the authority (the model may suggest a caption or flag a mismatch, never invent claims); strip EXIF location; warn about faces and confidential material (SIWES); rights confirmation and credit for web images; count against storage and upload limits, compress; text inside images is data, never instructions; warn about blurry, tiny or huge images.
+  - Every image is re-encoded without metadata, resized to at most 2,000 px (PNG stays PNG, photos become JPEG) and counts against the monthly upload limit and storage.
+  - The caption suggestion and the faces, confidential and text checks come from one free Haiku reading; a caption that shares nothing with the suggestion shows a "please check" note; SIWES projects show a workplace reminder.
+- [x] "Choose best papers" button on the project page (Oct 8): ranked shortlist with a one-line reason and the criteria (relevance, recency, citations, access, local and international mix); OK or Cancel, remove individual papers first; approved papers split into Core (used in writing) and Reserve (for corrections and extra references); corrections use the reserve first.
+  - Ranking without a model call (`src/lib/papers/best.ts`), free; pool is the top 150 hits across the project's searches; focus select and "Choose again".
+  - Core is capped at 20 (the most one output can use), so a full project gets 20 Core + 10 Reserve instead of 25 + 10.
+  - Writing uses Core only (`loadSelectedPapers`); the picks list shows Core and Reserve with "Use" / "Reserve" to move a paper.
+  - Corrections add up to 6 Reserve papers after the document's sources (existing numbers unchanged), search them first, and add only the cited ones to the reference list.
+  - Migration `20261008120000_best_papers`: `Paper.isRetracted`, `Paper.authorCountries`, `SavedPaper.tier` and `reason`, `PaperShortlist` (the approval log).
+- [x] Paper safeguards: full text preferred and abstract-only flagged; the dialog says it is a recommendation; at least 30% Nigerian and African studies when available (50% with that focus) and 30% international; retracted papers excluded (re-checked with OpenAlex on every run); papers with no readable text excluded; every proposal, approval and cancellation logged; free.
+- [x] Decisions (Oct 8): 30 images per document, 10 MB each; the system suggests a caption and the user confirms or edits it; core and reserve counts by writing type (for example full project 25 + 10, seminar 12 + 5, SIWES 8 + 4); selection is free; re-run with a focus (more recent, more Nigerian and African studies, more full-text papers).
+- [x] Tests (Oct 8): PDF, Word and PowerPoint export with numbered captions and a correct list of figures; replacing an image keeps numbering and text; EXIF stripped; selection never includes an unretrievable paper and Cancel changes nothing. Full suite, typecheck, lint and build pass.
+- [x] Automated (Oct 9): image route owner test (`app/api/figures/[figureId]/image/__tests__/route.test.ts`: owner gets the image privately; signed-out 401; another user gets the same 404 as a missing figure and no file is opened; non-PNG/JPEG and malformed ids refused) and Reserve test (`corrections/__tests__/reserve.test.ts`, logic moved to `corrections/reserve.ts`: only the project's non-retracted Reserve papers not already sources, at most 6, oldest first; appended after the document's sources so P-numbers never shift; only validly cited Reserve papers join the reference list; Core papers never added).
+- [ ] Still to check in Stage 2 testing: another user cannot open an image link (live check with two accounts); browser check of the Figures panel and the best-papers dialog; one live run with figures placed by the writer.
+
+Then the two open 4A items: email sending (once there is a domain) and the Terms and Privacy business details.
+
+#### Stage 2: testing
+
+**4B. Live tests and checks**
+- [ ] Writing: summaries, literature review, background, Q&A (streaming, citations, usage rows).
+- [ ] One Paystack and one Flutterwave test payment; coins arrive.
+- [ ] Full group run with real SMS codes and Seat IDs.
+- [ ] Chat assistant: lookups, "Talk to a person" ticket, daily limits.
+- [ ] One upload of every file kind with Blob storage on.
+- [x] Full Google sign-in in a real browser.
+- [ ] Real-browser visual QA: light/dark, text sizes, phone layouts, coin meter.
+- [ ] Model prices vs provider lists; full-document coin price vs real API cost.
+- [ ] Three-project quality comparison for the cheaper routing.
+
+#### Stage 3: launch
+
+- [ ] Switch Paystack and Flutterwave to live keys and live webhook URLs in Vercel; run `npm run flutterwave:plans` again in live mode.
+- [ ] Publish the Google consent screen (out of Testing).
+- [ ] Publish the reviewed Terms and Privacy (version 1.1 or later); remove the "Awaiting legal review" label.
+- [ ] Custom domain on Vercel; update `APP_URL` (Vercel and the GitHub secret), the Google redirect URI and both webhook URLs.
+- [ ] Final redeploy and a quick live check of sign-up, payment and writing.
 
 ### Where we stopped (Oct 6, 2026)
 
 - **Done (Oct 6): packages, coins, groups, referrals and admin** (see "Packages, coins and groups (Oct 6)"). The staged Paystack monthly plans were reworked before release: Nigerian one-time packages (Paystack or Flutterwave), international USD monthly plans (Flutterwave), Free with 150 coins once. Migration `20261006120000_packages` replaces the unreleased `20261006120000_paystack`; it must be applied on Neon before the push.
 - **Owner setup**: `PAYSTACK_SECRET_KEY`, `FLUTTERWAVE_SECRET_KEY` + `FLUTTERWAVE_WEBHOOK_HASH` (then `npm run flutterwave:plans`), `TERMII_API_KEY` (+ optional `TERMII_SENDER_ID`, `TERMII_BASE_URL`), `ADMIN_EMAILS`; webhook URLs `/api/paystack/webhook` and `/api/flutterwave/webhook`.
-- **Known items**: 150 free coins are below the cost of a Chapter 1 preview (configurable at `/admin/config`); Flutterwave renewal matching by email is best effort; a seat paid after its group filled still counts; phone re-verification after "sign out of all devices" is not built (email only); the 3-project quality comparison for the cheaper routing needs live API access; set `ANTHROPIC_MODEL_HAIKU` when Haiku 4.5 is retired (not before Oct 15, 2026).
+- **Known items**: the 3-project quality comparison for the cheaper routing needs live API access; set `ANTHROPIC_MODEL_HAIKU` when Haiku 4.5 is retired (not before Oct 15, 2026).
 
 ### Where we stopped (Oct 5, 2026)
 
@@ -34,7 +154,7 @@ Living brief for implementation. **Live (Oct 5, 2026)** at `https://academic-res
 - **Done (Oct 4): simple UI redesign** of home, project page, full-project setup and output pages, and no preliminary pages on literature reviews, backgrounds, summaries and Q&A. See "Simple UI redesign (Oct 4)" below. Leftovers are booked as 3G under "Build steps".
 - **Deferred: 3F Paystack** (booked, not now). Everything that needs real payments waits for 3F; see the booked list under "Build steps" 3F. Needs `PAYSTACK_SECRET_KEY` and `PAYSTACK_PUBLIC_KEY` test keys in `.env` when it starts.
 - **Decided**: Word (`.docx`) uploads are allowed on Student (done in the full document writer).
-- **Known items**: file summaries are not cached (each run costs a fresh call); presentations need at least one ready upload; first export after 2 minutes idle takes about 8 s (browser start), later ones about 1 s; local writing time is dominated by database round trips to Neon (expected to drop on Vercel).
+- **Known items**: presentations need at least one ready upload; first export after 2 minutes idle takes about 8 s (browser start), later ones about 1 s; local writing time is dominated by database round trips to Neon (expected to drop on Vercel).
 - **Home dashboard known items**: "Frequently searched" falls back to "Your most searched" until at least 3 distinct users share a topic; last visit is recorded on page load or refresh (30-minute gap), not on in-app navigation; "New since your last visit" can match loosely on broad topics.
 - **OpenAlex rate limits**: every OpenAlex request goes through `src/lib/academic/openalex-fetch.ts` (spaced about 8 per second, at most 4 at once, user searches ahead of dashboard requests, 429/5xx retried with backoff and Retry-After, dashboard requests paused 5 s after a 429). If a search still fails, the form shows a calm "still searching" notice and re-runs it automatically (5 attempts over about 45 s, `src/components/search-retry.tsx`); raw source errors are never shown to users. Setting `OPENALEX_MAILTO` (and `OPENALEX_API_KEY` if available) raises the limits.
 - **For testing locally**: `/account` development panel switches plan (Free / Student / Pro) and resets coins.
@@ -162,32 +282,18 @@ Region means author affiliation, not study location (the panel says so). Nigeria
 
 ### Pending for Phase 2
 
-- [ ] **API key**: only `ANTHROPIC_API_KEY` is needed (`OPENAI_API_KEY` is optional and not used currently). **Live drafting is untested**: everything was verified with keys unset (neutral not-configured message, no rows created) and with synthetic vectors on Neon. Once the key is set (`npx tsx --conditions=react-server scripts/check-anthropic.ts` confirms it), restart the dev server and run with a few papers: basic and detailed summaries, literature review, background, Q&A; check streaming, citations resolving to picks with pages, abstract-only labels, the validator, reopenable outputs and UsageEvent rows.
-- [ ] **Real-browser visual QA** not done by agents (only HTTP checks and headless screenshots): light/dark, all four text sizes, mobile picks sheet, filters popover/sheet, output page with maths, marquee, showcase, project menu, welcome greeting, loader, voice input, password-manager prompts.
-- [x] **Usage limits**: enforced by the coin gate since 3A. Retrieval-query embedding tokens (only when embeddings are enabled) are estimated (characters / 4).
-- [x] **Cost estimates**: `Generation.costEstimateUsd` and `UsageEvent.costUsd` are filled since 3A from `MODEL_PRICES_USD_PER_MTOK` (planning values; verify before launch).
-- [ ] **npm audit (Oct 3)**: `npm audit --omit=dev` reports **4 high** (`prisma` → `@prisma/config` → `deepmerge-ts`, and `mysql2`; `prisma` is in the production tree as a peer of `@prisma/client`). Full `npm audit` reports **9 high**: those 4 plus `eslint-config-next` → `@next/eslint-plugin-next` → `fast-glob` → `micromatch` → `braces` (dev only). The suggested `npm audit fix --force` downgrades to Prisma 6: do not run it; wait for upstream patches.
-- [ ] Many publishers block automated PDF downloads (403/HTML), so most papers will be abstract-only in practice; outputs label this.
+Moved to "Phase 4: everything left" at the top (Oct 8): live writing checks and visual QA are in 4B, npm audit, logo and dependency pins in 4D, model prices in 4B, the optional extras in 4D. Done: `ANTHROPIC_API_KEY` set and verified; Google sign-in; Neon password rotated; real `OPENALEX_MAILTO` and `UNPAYWALL_EMAIL` in Vercel; private Blob store connected; usage limits and cost estimates (3A).
+
+Notes kept from this list:
+- npm audit detail (Oct 3): `npm audit --omit=dev` reports 4 high (`prisma` → `@prisma/config` → `deepmerge-ts`, and `mysql2`); the full audit adds `eslint-config-next` → … → `braces` (dev only) and, since 3C, 2 moderate (`exceljs` → `uuid`). `npm audit fix --force` downgrades to Prisma 6: never run it.
+- Many publishers block automated PDF downloads (403/HTML), so most papers are abstract-only in practice; outputs label this.
+- Dev gotcha: after `prisma generate`, Turbopack can keep the old client ("Unknown field … for include"). Stop the dev server, delete `.next/dev/cache`, restart.
 
 ---
 
 ## Open items
 
-- [ ] Add `ANTHROPIC_API_KEY` (OpenAI not needed), then run the live drafting checks above.
-- [ ] Real-browser visual QA (list above).
-- [ ] Complete a full Google sign-in in a real browser (account created/linked, lands on `/`, shows on `/account`). While the OAuth consent screen is in Testing, only listed test users can sign in.
-- [ ] Production: add the production callback URL to the Google OAuth client; set all env vars on the host.
-- [ ] Real contact email for `OPENALEX_MAILTO` and `UNPAYWALL_EMAIL` (local `.env` still has a placeholder).
-- [ ] Rotate the Neon database password (it was shared in chat), then update `DATABASE_URL` and `DIRECT_URL`; add `connect_timeout=30` to `DATABASE_URL` locally (currently only on `DIRECT_URL`).
-- [ ] Real logo in `src/components/logo.tsx` and `src/app/favicon.ico`.
-- [ ] Pin `"latest"` dependencies in `package.json`: `resend`, `server-only`, `dotenv`.
-- [ ] npm audit: 4 high (production tree) / 9 high (full); see above. Re-check after Prisma and `eslint-config-next` releases. Since 3C also 2 moderate (`exceljs` → `uuid`).
-- [ ] 3C live checks (the UI checks below can now be done locally without a token via development storage; the Blob path itself still needs a real store): create a private Vercel Blob store, set `BLOB_READ_WRITE_TOKEN`, then upload one file of every kind (PDF with and without a password, over the page limit, a renamed `.exe`), check progress, preview, Retry, Download, Delete and the storage bar; with keys set, check an image read and that a draft cites `[F#…]` and lists "Unpublished document: …".
-- [x] Enforce usage limits and fill cost estimates (done in 3A with coins).
-- [ ] Verify `MODEL_PRICES_USD_PER_MTOK` in `src/lib/billing/defaults.ts` against current provider price lists before launch (Opus USD 5 / 25 and Sonnet USD 2 / 10 per 1M tokens are planning values; the optional embedding price is a placeholder).
-- [ ] Real-browser QA of 3A: coin meter (light/dark, all text sizes, mobile), popover, coin-drop animation, next-step cost labels and blocked states, plans page, verification banner.
-- [ ] Optional: delete/rename outputs; intent detection for free text (currently always Q&A); follow-up Q&A turns; a free-text → `SearchFilters` helper (no `parse-filters` task exists yet); sub-national filters beyond Nigeria (reuse the `regions.ts` approach).
-- [ ] Known dev gotcha: after `prisma generate`, Turbopack can keep the old client ("Unknown field … for include"). Stop the dev server, delete `.next/dev/cache`, restart.
+History only: the live list is "Phase 4: everything left (Oct 7, 2026)" at the top.
 
 ---
 
@@ -371,14 +477,14 @@ Background work starts with Next.js `after()` plus status polling and a daily Ve
 - **Home**: the work-type dropdown sits beside the topic input. Research types search as before (an existing topic is reused and its work type updated); IT report and presentation always create a new guided project (`guidedProjectFields`) and open it. Free sees both guided types locked, with the upgrade screen.
 - **IT report guided page** (`guided-project.tsx`): 1 Project details (the brief form, IT variant: training details first, no length target), 2 Files (logbook, letters, notes; optional), 3 Optional instructions, then "Write my IT report". When the project has no selected papers, `autoPickBackgroundPapers` (`src/lib/it-report/background-papers.ts`) searches OpenAlex with `itReportPaperQuery(brief)` (programme or department, unit, tasks, organisation, title; stopwords removed; at most 8 words), keeps up to 5 results with abstracts of at least 200 characters, saves them to the project and records them on the generation. A failed search is logged and the report is written without papers.
 - **Presentation guided page**: 1 Files (at least one ready upload is required, `PRESENTATION_COPY.needFile`), 2 Project details (optional: student name and institution go on the title slide), 3 Optional instructions (e.g. "About 10 slides"), then "Create presentation". The `presentation` task (Sonnet, 8,000 output tokens) returns JSON slides (`src/lib/presentation/schema.ts`: title, bullets (max 6), speaker notes). All chunks of the uploads are used when they fit the sources budget; otherwise retrieval plus evenly spread chunks plus a document outline. One retry on unparseable output. `assembleDeck` adds the fixed title, Source and closing slides in code (default 7–9 content slides, 10–12 in total). The deck is stored as JSON in `Generation.content`; `buildPptx` (`src/lib/presentation/pptx.ts`, pptxgenjs, 16:9, speaker notes) runs on download. References list only the uploaded files. Coins: `presentation` 25 (seeded); plans: Student and Pro (`documentKinds`).
-- **Uploads as sources**: ready project files count towards the minimum-source rules (`hasEnoughSources`, `MIN_SOURCES`) and are always retrieved alongside papers; summaries add one section per file ("Summarising source i of n"; file sections are never cached). The "+" dialog explains that materials are used as sources. "Your materials" in Selected papers lists them with Remove.
+- **Uploads as sources**: ready project files count towards the minimum-source rules (`hasEnoughSources`, `MIN_SOURCES`) and are always retrieved alongside papers; summaries add one section per file ("Summarising source i of n"; file sections are reused while the file is unchanged). The "+" dialog explains that materials are used as sources. "Your materials" in Selected papers lists them with Remove.
 - **Next-step bar**: only summarise, literature review and background remain (the IT report chip, save and the brief link were removed), plus the question box, "+" and "Optional instructions". The panel closes with its X, Esc or a click outside the bar (`src/components/panel-dismiss.ts`; clicks inside dialogs are ignored).
 - **Filters**: moved off home into `ResultsToolbar` (`project-toolbar.tsx`), sticky under the header above the results, using `refineSearchAction`.
 - **Stale generations** (`src/lib/generation/stale.ts`): an output still pending/streaming/validating more than 15 minutes after its last update is set to failed ("This document could not be completed. Please try again.") when the project or output page is opened, and by the daily clean-up cron task `stale-generations`; its held coins are released by the status change. The failure card offers "Try again", which starts the same request again.
 - **Save robustness**: the output save and failure-marking transactions in `pipeline.ts` use `{ timeout: 60 s, maxWait: 15 s }` (the 2 s default failed once with P2028 while Neon was slow, leaving a row stuck as streaming).
 - **Build note**: `src/lib/uploads/blob.ts` marks its runtime path with `/*turbopackIgnore: true*/` so the build no longer traces the whole project.
 - **Live check** (Oct 3, throwaway Pro user, deleted afterwards): a 400-word `.txt` upload → presentation in 30 s → `.pptx` of 158 KB with 12 slides and 12 notes pages (title, 9 content slides, Source, closing); the output page showed the preview, download link and disclosure.
-- **Known limits**: Student uploads are PDF and images only, so Student presentations need a PDF; file summaries are not cached; the guided presentation page labels Project details as optional; no slide editing or themes yet.
+- **Known limits**: Student uploads are PDF and images only, so Student presentations need a PDF; the guided presentation page labels Project details as optional; no slide editing or themes yet.
 
 ### Home dashboard (Oct 3)
 
@@ -430,7 +536,7 @@ Writes a whole project, proposal, paper, dissertation or thesis from the project
 - **UI**: next-step bar option "Write full <noun>" with the price, or the upgrade screen (`NEED_UPGRADE`); setup page `/projects/[id]/documents/new` (basics, format summary with "Use the guide's style" when a format guide's style differs, study type, supervisor, research questions and hypotheses plus a "Higher degree" badge for Masters/PhD, cost, steps including the uploads it will ask for, source minimum: Masters 15, PhD 25, others 3); progress page `/projects/[id]/documents/[docId]` (timeline with 4 s polling, upload slots: Word/PDF/text, plus spreadsheets and images on Pro; fit-check results; approve/rewrite; cancel; "Try again"; the assembled document with chapter rewrites and PDF export when complete). Linked from the project page and Recent outputs. Copy in `src/lib/copy/full-document.ts`.
 - **Live run** (`scripts/full-document-sample.ts`, fixtures in `scripts/fixtures/`; Pro dev user, undergraduate project, 4 picked papers (3 full text), Chapters Three and Four from the fixtures, `lengthScale` 0.15): complete in 311 s, 8 segments, all first try, 180 coins charged (= price), API cost $0.60 over 15 calls. Per segment (s / coins): prelims 4 / 7, ch1 Opus 27 / 39, ch2 Opus 33 / 67, ch3 fitted 17 / 11, ch4 fitted 16 / 11, ch5 Sonnet 21 / 31, abstract 6 / 5, consistency 36 / 9 (2 fixes: Chapter One placeholders filled from Chapter Three, Chapter Five answers the objectives). About 7–11 s between segments are Neon round trips. PDF 22 pages (i–ix, 1–13), export 24 s cold (browser launch). A first run at 0.2 showed the consistency fix replacing objectives with placeholders; fixed by giving the fix the memory.
 - **Tests**: 854 passing in 86 files (`src/lib/full-document/__tests__/`: plan, memory, fit, assemble, schedule, runner with an in-memory database, prompts, print; next-step-bar and wording tests extended).
-- **Known limits**: coin price vs cost needs checking: 180 coins ($0.90 at `COIN_USD`) vs $0.60 API cost at 15% length, so a full-length project likely costs more than it earns (re-measure from `CoinTransaction.apiCostUsd`); the student's own citations inside fitted chapters do not enter the reference list; the consistency step cannot change the student's chapters, so mismatches there (for example reworded research questions) are only reported; Chapter One is written before the uploads, so its method details rely on the consistency fix; post-completion rewrite works only for chaptered documents; other outputs still read `chapter_upload` and `format_guide` files as sources; the cleanup cron is daily (polling covers open progress pages); `CRON_SECRET` is empty locally, so `AUTH_SECRET` signs advance tokens.
+- **Known limits**: coin price vs cost needs checking: 180 coins ($0.90 at `COIN_USD`) vs $0.60 API cost at 15% length, so a full-length project likely costs more than it earns (re-measure from `CoinTransaction.apiCostUsd`); the consistency step cannot change the student's chapters, so mismatches there (for example reworded research questions) are only reported; Chapter One is written before the uploads, so its method details rely on the consistency fix; post-completion rewrite works only for chaptered documents; other outputs still read `chapter_upload` and `format_guide` files as sources; the cleanup cron is daily (polling covers open progress pages); `CRON_SECRET` is empty locally, so `AUTH_SECRET` signs advance tokens.
 
 ### Plans rework (Oct 4)
 
@@ -483,19 +589,19 @@ From the pricing model and system spec. Every price, rule and cost is in config 
 - **Groups** (`/groups`, `/groups/[code]`): verified Nigerian phone (Termii SMS code) to create or join; seats at 80% of the package; 3 to 10 distinct payers (email, phone, card) in 48 hours; anonymous pool cards; Seat ID activation (5 attempts, then 30 minutes); shared device, network or card flags hold a group for review; an under-filled group's members pay the difference or ask for a refund within 7 days.
 - **Referrals** (`/account/wallet`, `/r/CODE`): 15% of individual packages as wallet credit 7 days after payment, used at checkout; self-referral checks (same account, phone, browser, card); payouts off.
 - **Admin** (`/admin`, verified `ADMIN_EMAILS` only): group review (approve, or close so members can convert or refund), ledger search with refunds (`refundOrder`), package, rule and coin-cost editors.
-- **Security**: at most 2 signed-in devices; "Sign out of all devices" also asks for email re-verification before the next purchase or piece of writing.
+- **Security**: at most 2 signed-in devices; "Sign out of all devices" also asks for email re-verification before the next purchase or piece of writing, and phone re-verification before joining or creating a group.
 
 ### Admin, help, chat and legal (Oct 7)
 
-- **Admin Control Room** (`/admin`, owner only; roles and permissions in `src/lib/admin/access.ts` ready for staff): two-step sign-in with 12-hour and 30-minute idle limits; overview, users (masked details, suspend, goodwill coins, erase), orders and refunds, coin ledger, settings (flags, limits, site banner, integrations), audit log (every change with a reason), margin, groups, support tickets with SLA and context, trace, alerts (bell plus the 15-minute watch job), CSV exports.
+- **Admin Control Room** (`/admin`, owner only; roles and permissions in `src/lib/admin/access.ts` ready for staff): two-step sign-in with 12-hour and 30-minute idle limits; overview, users (masked details, suspend, goodwill coins, erase), orders and refunds, coin ledger, settings (flags, limits, site banner, integrations), audit log (every change with a reason), margin, groups, support tickets with SLA and context, trace, alerts (bell plus the 10-minute watch job), CSV exports.
 - **Help Centre** (`/help`, `/help/[category]/[slug]`, `/contact`, `/status`): guides and FAQ in the database with `{placeholders}` filled from live prices and rules; search, helpful votes, `?` side sheets.
 - **Chat assistant** (`src/lib/chat`, `/api/chat`): Haiku, free, 40 messages a day per account and 10 per visitor (Lagos day); read-only lookups of the user's own coins, orders, groups, devices and runs; refusals and handover triggers skip the model; "Talk to a person" opens a ticket with the transcript; card numbers, passwords and codes are masked before saving; the daily clean-up anonymises chats after the retention period. Footer: "Automated help. It can make mistakes."
 - **Terms and Privacy** (`/terms`, `/privacy`, `src/lib/legal`): versioned `LegalDocument` rows; sign-up needs an unticked consent box (plus an optional marketing box); a material new version shows the acceptance screen; every acceptance is a `ConsentRecord` (method, IP hash, browser). Account page: marketing toggle, accepted versions, deletion request.
 - **Content editors** (`/admin/content`): Terms and Privacy versions (edit unpublished, preview, publish, withdraw), consent report and export, help guides, FAQ, chat transcripts (not helpful, passed to the team, unanswered) and unanswered questions.
 
-## Phase 4 (later): results analysis, discussion of findings, extras
+## Phase 4: results analysis, discussion of findings, extras
 
-Moved from the earlier Phase 3 draft: users upload results data, receive deterministic statistical analysis with careful interpretation, and a discussion of findings against their selected literature. Also: coin top-ups, a semester pass, a cost dashboard, spend alerts and rate limits. The detailed design below is kept for that phase.
+Phase 4 now also covers launch setup, live tests, known gaps and housekeeping (4A to 4D); the checklist is "Phase 4: everything left (Oct 7, 2026)" at the top. This section holds the design for 4E to 4G. Moved from the earlier Phase 3 draft: users upload results data, receive deterministic statistical analysis with careful interpretation, and a discussion of findings against their selected literature. Also: coin top-ups, a semester pass, a cost dashboard, spend alerts and rate limits. The detailed design below is kept for that phase.
 
 ### a) Results upload and analysis
 

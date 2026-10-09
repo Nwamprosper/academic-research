@@ -8,6 +8,8 @@ import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { OUTPUT_COPY } from "@/lib/copy";
+import { FIGURES_COPY } from "@/lib/copy/figures";
+import { DEFAULT_FIGURE_NUMBERING, FIGREF_TOKEN_RE, figureLabels, numberFigures, type FigureView } from "@/lib/figures/markdown";
 import { prepareMarkdown, remarkSlots, type Slot } from "@/lib/generation/markdown";
 import { UNSUPPORTED_FLAG } from "@/lib/generation/plain";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
@@ -19,11 +21,14 @@ import { ExternalIcon } from "./icons";
 import { Badge, cx } from "./ui";
 
 type RefMap = Map<string, StoredReference>;
+export type ScreenFigure = FigureView & { src: string | null };
+type FigureMap = Map<string, ScreenFigure>;
 
 const KATEX_OPTIONS = { throwOnError: false, strict: "ignore", errorColor: "var(--danger)" } as const;
 
 function basisLabel(basis: SourceBasis) {
   if (basis === "upload") return UPLOADS_COPY.yourFile;
+  if (basis === "own") return OUTPUT_COPY.ownWork;
   return basis === "pdf" ? OUTPUT_COPY.fullText : basis === "abstract" ? OUTPUT_COPY.abstractOnly : OUTPUT_COPY.noText;
 }
 
@@ -104,8 +109,24 @@ function LivePlaceholder() {
   );
 }
 
-function SlotView({ slot, refs, live }: { slot: Slot | undefined; refs: RefMap; live: boolean }) {
+/** An uploaded figure in the text: its image, or a placeholder when the image was removed or is pending. */
+function FigureSlot({ figure }: { figure: ScreenFigure | undefined }) {
+  if (figure?.src && figure.hasImage) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- private, owner-only image route
+      <img src={figure.src} alt={figure.caption} loading="lazy" className="mx-auto block h-auto max-h-[32rem] max-w-full rounded-lg ring-1 ring-line" />
+    );
+  }
+  return (
+    <span className="mx-auto block max-w-md rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-muted">
+      {FIGURES_COPY.placeholder}
+    </span>
+  );
+}
+
+function SlotView({ slot, refs, live, figures }: { slot: Slot | undefined; refs: RefMap; live: boolean; figures: FigureMap }) {
   if (!slot) return null;
+  if (slot.kind === "figure") return <FigureSlot figure={figures.get(slot.body)} />;
   if (slot.kind === "paper") {
     const ref = refs.get(slot.body);
     return ref ? <BasisBadge basis={ref.basis} /> : null;
@@ -147,7 +168,7 @@ function captionClass(text: string): string | undefined {
   return m[1].toLowerCase() === "table" ? "doc-caption font-bold" : "doc-caption";
 }
 
-function buildComponents(slots: Slot[], refs: RefMap, live: boolean, layout?: ScreenLayout): Components {
+function buildComponents(slots: Slot[], refs: RefMap, live: boolean, figures: FigureMap, layout?: ScreenLayout): Components {
   const heading = (level: 1 | 2) =>
     function Heading({ node, children }: { node?: Element; children?: ReactNode }) {
       const opener = chapterOpener(plainText(node), layout?.chapterStyle);
@@ -208,7 +229,7 @@ function buildComponents(slots: Slot[], refs: RefMap, live: boolean, layout?: Sc
         {children}
       </td>
     ),
-    "cite-slot": (props: SlotProps) => <SlotView slot={slotOf(props, slots)} refs={refs} live={live} />,
+    "cite-slot": (props: SlotProps) => <SlotView slot={slotOf(props, slots)} refs={refs} live={live} figures={figures} />,
   } as Components;
 }
 
@@ -222,6 +243,8 @@ export function OutputDocument({
   references,
   live = false,
   layout,
+  figures,
+  whole,
 }: {
   markdown: string;
   references: StoredReference[];
@@ -229,9 +252,22 @@ export function OutputDocument({
   live?: boolean;
   /** The document's layout: same font, spacing, chapter openers and section numbers as the PDF. */
   layout?: ScreenLayout;
+  /**
+   * The project's uploaded figures, numbered and captioned where the text places them. Without them
+   * (streaming text, previews) placed figures show as placeholders and references read "the figure".
+   */
+  figures?: ScreenFigure[];
+  /** The whole document when `markdown` is one part of it, so figure numbers match the export. */
+  whole?: string;
 }) {
   const refs: RefMap = new Map(references.map((r) => [r.paperId, r]));
-  const { text, slots } = prepareMarkdown(markdown, live);
+  const figureMap: FigureMap = new Map((figures ?? []).map((f) => [f.id, f]));
+  const numbering = layout?.figures ?? DEFAULT_FIGURE_NUMBERING;
+  const numbered =
+    live || !figures
+      ? markdown.replace(FIGREF_TOKEN_RE, OUTPUT_COPY.theFigure)
+      : numberFigures(markdown, figureMap, numbering, figureLabels(whole ?? markdown, figureMap, numbering.numbering));
+  const { text, slots } = prepareMarkdown(numbered, live);
   return (
     <div
       className={cx("output-doc space-y-4 text-[0.9375rem] leading-7 text-ink", layout?.justified && "sm:text-justify")}
@@ -247,7 +283,7 @@ export function OutputDocument({
               ]
             : [[rehypeKatex, KATEX_OPTIONS]]
         }
-        components={buildComponents(slots, refs, live, layout)}
+        components={buildComponents(slots, refs, live, figureMap, layout)}
       >
         {text}
       </Markdown>

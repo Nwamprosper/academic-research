@@ -8,6 +8,7 @@ import { BILLING_COPY, packageName } from "@/lib/copy/billing";
 import { db } from "@/lib/db";
 import { acceptsSeats } from "@/lib/groups/rules";
 import { groupForMember } from "@/lib/groups/service";
+import { maskPhone } from "@/lib/phone/format";
 import { requireUser } from "@/lib/session";
 
 export const metadata = { title: BILLING_COPY.groups.title };
@@ -28,11 +29,12 @@ export default async function GroupPage({ params }: { params: Promise<{ code: st
   const user = await requireUser();
   const [group, account] = await Promise.all([
     groupForMember(user.id, decodeURIComponent(code)),
-    db.user.findUnique({ where: { id: user.id }, select: { phoneVerifiedAt: true } }),
+    db.user.findUnique({ where: { id: user.id }, select: { phoneVerifiedAt: true, phone: true } }),
   ]);
   if (!group) notFound();
 
   const phoneVerified = Boolean(account?.phoneVerifiedAt);
+  const again = account?.phone ? maskPhone(account.phone) : null;
   const open = acceptsSeats(group.phase);
   const reachedMin = group.paidCount >= group.min;
   const share = Math.min(1, group.paidCount / (reachedMin ? group.max : group.min));
@@ -60,7 +62,7 @@ export default async function GroupPage({ params }: { params: Promise<{ code: st
 
       {!group.seat && open && !phoneVerified && (
         <div className="mt-4">
-          <PhoneVerify />
+          <PhoneVerify again={again} />
         </div>
       )}
 

@@ -11,12 +11,17 @@ import {
   FIELD_GROUPS,
   filterChips,
   LANGUAGES,
+  MAX_REGION_NAME,
+  MAX_REGIONS,
   nigeriaStatesFor,
+  parseRegionKey,
   presetYearFrom,
+  regionKey,
   SORT_OPTIONS,
   YEAR_PRESETS,
   type SearchFilters,
 } from "@/lib/academic/filters";
+import { applyDescription, MAX_DESCRIPTION_LENGTH } from "@/lib/academic/describe-filters";
 import { NIGERIA_STATES, NIGERIA_ZONES, stateLabel } from "@/lib/academic/nigeria";
 import { FILTER_COPY as C } from "@/lib/copy";
 import { CheckIcon, ChevronDownIcon, SlidersIcon, XIcon } from "./icons";
@@ -57,7 +62,7 @@ export function ToggleChip({
       className={cx(
         "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-default",
         selected
-          ? "border-accent bg-accent text-white disabled:border-accent/40 disabled:bg-accent-soft disabled:text-accent-ink"
+          ? "border-accent bg-accent text-on-accent disabled:border-accent/40 disabled:bg-accent-soft disabled:text-accent-ink"
           : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink",
       )}
     >
@@ -179,21 +184,154 @@ function CountryPicker({ selected, onChange }: { selected: string[]; onChange: (
   );
 }
 
+const REGION_COUNTRIES = COUNTRIES.filter((c) => c.continent !== "antarctica" && c.code !== "NG").sort((a, b) => a.name.localeCompare(b.name));
+
+function OtherRegions({ selected, onChange }: { selected: string[]; onChange: (regions: string[]) => void }) {
+  const [country, setCountry] = useState("");
+  const [name, setName] = useState("");
+  const full = selected.length >= MAX_REGIONS;
+  const key = country && name.trim() ? regionKey(country, name) : "";
+  const valid = Boolean(key && parseRegionKey(key));
+
+  function add() {
+    if (!valid || full) return;
+    const next = parseRegionKey(key)!;
+    const normalised = regionKey(next.country, next.name);
+    if (!selected.some((r) => r.toLowerCase() === normalised.toLowerCase())) onChange([...selected, normalised]);
+    setName("");
+  }
+
+  return (
+    <div className="space-y-2.5 rounded-xl bg-sunken/60 p-3">
+      <p className="text-xs font-semibold text-ink">{C.otherRegions}</p>
+      <Note>{C.otherRegionsNote}</Note>
+      {selected.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {selected.map((r) => {
+            const parsed = parseRegionKey(r);
+            const label = parsed ? `${parsed.name}, ${countryName(parsed.country)}` : r;
+            return (
+              <ToggleChip key={r} selected onClick={() => onChange(selected.filter((v) => v !== r))} title={C.removeRegion(label)}>
+                {label}
+                <XIcon className="size-3" strokeWidth={2.4} />
+              </ToggleChip>
+            );
+          })}
+        </div>
+      )}
+      {full ? (
+        <Note>{C.otherRegionMax(MAX_REGIONS)}</Note>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <select
+            value={country}
+            onChange={(e) => setCountry(e.target.value)}
+            aria-label={C.otherRegionCountry}
+            className="h-9 rounded-lg border border-line bg-surface px-2 text-sm text-ink"
+          >
+            <option value="">{C.otherRegionChoose}</option>
+            {REGION_COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                add();
+              }
+            }}
+            placeholder={C.otherRegionPlaceholder}
+            aria-label={C.otherRegionName}
+            maxLength={MAX_REGION_NAME}
+            className="h-9"
+          />
+          <Button type="button" size="sm" variant="secondary" onClick={add} disabled={!valid}>
+            {C.otherRegionAdd}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DescribeFilters({ draft, onChange }: { draft: SearchFilters; onChange: (filters: SearchFilters) => void }) {
+  const [text, setText] = useState("");
+  const [understood, setUnderstood] = useState<string[] | null>(null);
+
+  function apply() {
+    if (!text.trim()) return;
+    const result = applyDescription(draft, text);
+    setUnderstood(result.understood);
+    if (result.understood.length) onChange(result.filters);
+  }
+
+  return (
+    <section className="space-y-2 py-3">
+      <label htmlFor="describe-filters" className="block text-sm font-semibold text-ink">
+        {C.describe}
+      </label>
+      <div className="flex gap-2">
+        <Input
+          id="describe-filters"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setUnderstood(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              apply();
+            }
+          }}
+          placeholder={C.describePlaceholder}
+          maxLength={MAX_DESCRIPTION_LENGTH}
+          className="h-9 flex-1"
+        />
+        <Button type="button" size="sm" variant="secondary" onClick={apply} disabled={!text.trim()}>
+          {C.describeApply}
+        </Button>
+      </div>
+      <div aria-live="polite">
+        {understood === null ? (
+          <Note>{C.describeNote}</Note>
+        ) : understood.length ? (
+          <Note>
+            <span className="font-semibold text-ink">{C.describeUnderstood}</span> {understood.join(" · ")}
+          </Note>
+        ) : (
+          <Note>{C.describeNone}</Note>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function FilterFields({ draft, set }: { draft: SearchFilters; set: (patch: Partial<SearchFilters>) => void }) {
   const preset = activeYearPreset(draft);
   const anyYear = !draft.yearFrom && !draft.yearTo;
   const zoneStates = new Map(NIGERIA_ZONES.filter((z) => draft.nigeriaZones.includes(z.id)).flatMap((z) => z.states.map((s) => [s, z.label])));
-  const regionCount = draft.continents.length + draft.countries.length + draft.nigeriaZones.length + draft.nigeriaStates.length;
+  const regionCount =
+    draft.continents.length + draft.countries.length + draft.nigeriaZones.length + draft.nigeriaStates.length + draft.regions.length;
   const fieldCount = draft.fields.length;
 
   function fillFromSelection() {
     const states = nigeriaStatesFor(draft);
-    const places = states.length ? states.map((s) => (s === "FCT" ? "Abuja" : s)) : draft.countries.map(countryName);
+    const regions = draft.regions.flatMap((r) => parseRegionKey(r)?.name ?? []);
+    const local = [...states.map((s) => (s === "FCT" ? "Abuja" : s)), ...regions];
+    const places = local.length ? local : draft.countries.map(countryName);
     if (places.length) set({ studyLocation: places.join(", ") });
   }
 
   return (
     <>
+      <DescribeFilters draft={draft} onChange={(filters) => set(filters)} />
+
       <Section title={C.sort} defaultOpen count={draft.sort !== "relevance" ? 1 : 0}>
         <div className="inline-flex rounded-lg bg-sunken p-1" role="radiogroup" aria-label={C.sort}>
           {SORT_OPTIONS.map((s) => (
@@ -302,6 +440,7 @@ function FilterFields({ draft, set }: { draft: SearchFilters; set: (patch: Parti
             })}
           </div>
         </div>
+        <OtherRegions selected={draft.regions} onChange={(regions) => set({ regions })} />
       </Section>
 
       <Section title={C.studyLocation} badge={C.approximate} count={draft.studyLocation ? 1 : 0}>
@@ -314,7 +453,7 @@ function FilterFields({ draft, set }: { draft: SearchFilters; set: (patch: Parti
           maxLength={200}
           className="h-9"
         />
-        {(nigeriaStatesFor(draft).length > 0 || draft.countries.length > 0) && (
+        {(nigeriaStatesFor(draft).length > 0 || draft.regions.length > 0 || draft.countries.length > 0) && (
           <button type="button" onClick={fillFromSelection} className="text-xs font-semibold text-accent-ink hover:underline">
             {C.useSelectedPlaces}
           </button>
@@ -500,7 +639,7 @@ export function FiltersDropdown({
         <SlidersIcon className="size-4" />
         <span>{C.button}</span>
         {count > 0 && (
-          <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[0.6875rem] font-semibold tabular-nums text-white">
+          <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[0.6875rem] font-semibold tabular-nums text-on-accent">
             {count}
           </span>
         )}

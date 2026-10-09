@@ -7,6 +7,7 @@ import type { OutputKind, SummaryFormat } from "./types";
 
 export function taskFor(kind: OutputKind, format: SummaryFormat = "basic"): GenerationTask {
   if (kind === "summary") return `paper-summary-${format}`;
+  if (kind === "results") return "results-interpretation";
   return kind;
 }
 

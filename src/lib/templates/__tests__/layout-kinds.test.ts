@@ -8,7 +8,7 @@ import { LAYOUT_KINDS, resolveLayout, screenLayout } from "../layout";
 import { cssLineHeight } from "../schema";
 
 /** Fails to compile when an output kind is added without being listed in OUTPUT_KINDS. */
-const LISTED: Record<OutputKind, true> = { "lit-review": true, background: true, summary: true, qa: true, "it-report": true, presentation: true };
+const LISTED: Record<OutputKind, true> = { "lit-review": true, background: true, summary: true, qa: true, "it-report": true, presentation: true, results: true, discussion: true };
 
 const GUIDE = { formatting: { page: { size: "Letter" as const }, typography: { body_font: "Arial" as const }, spacing: { line_spacing: 2 as const } } };
 

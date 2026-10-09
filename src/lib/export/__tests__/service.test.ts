@@ -265,7 +265,7 @@ describe("createExport output", () => {
     mocks.db.user.findUnique.mockResolvedValue({ plan: "free" });
     await createExport("u1", args(), NOW);
     expect(mocks.renderPdf.mock.calls[2][2].paginate.watermark).toBe(EXPORT_COPY.watermark);
-    expect(EXPORT_COPY.watermark).toBe("Prepared with Academic Research — Free version");
+    expect(EXPORT_COPY.watermark).toBe("Prepared with Libresci — Free version");
   });
 
   it("prints the owner's public code and the file's watermark id, and records the id", async () => {

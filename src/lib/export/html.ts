@@ -21,10 +21,11 @@ import type { CitationStyleId } from "@/lib/ai/citations";
 import { EXPORT_COPY } from "@/lib/copy/export";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { splitChapters, joinChapters } from "@/lib/it-report/report";
+import { captionSeparator, numberFigures, type FigureView } from "@/lib/figures/markdown";
 import { prepareMarkdown, remarkSlots, type Slot } from "@/lib/generation/markdown";
 import { citeText } from "@/lib/generation/plain";
 import { CHAPTER_KINDS, CITE_TOKEN_RE, parseCiteToken, type StoredReference } from "@/lib/generation/types";
-import { fontStack, lineHeightOf, PAGE_SIZE_CM, pageMarginsCm, resolveLayout, type DocumentLayout, type LayoutKind } from "@/lib/templates/layout";
+import { figureNumberingOf, fontStack, lineHeightOf, PAGE_SIZE_CM, pageMarginsCm, resolveLayout, type DocumentLayout, type LayoutKind } from "@/lib/templates/layout";
 import { cssLineHeight, type FrontItem, type HeadingStyle, type TitleBlock } from "@/lib/templates/schema";
 import type { CoverField, CoverPage } from "./cover";
 import { collectHeadings, numberHeadings, textOf, type Heading } from "./numbering";
@@ -47,7 +48,23 @@ export type PrintInput = {
   appendices?: boolean;
   /** Export reference (owner's public code and the export's watermark id), printed very small. */
   trace?: string | null;
+  /** The project's figures, with image bytes for those placed in the text. */
+  figures?: PrintFigure[];
 };
+
+export type PrintFigure = FigureView & {
+  /** Downscaled, metadata-free image bytes; null shows a placeholder. */
+  image: {
+    data: Uint8Array;
+    mediaType: "image/png" | "image/jpeg" | "image/svg+xml";
+    width: number;
+    height: number;
+    /** SVG only: a PNG copy for Word versions that cannot show SVG. */
+    fallback?: Uint8Array;
+  } | null;
+};
+
+export { captionSeparator };
 
 /** Plain text as escaped paragraphs (blank lines separate paragraphs). */
 function plainParagraphs(value: string): string {
@@ -74,7 +91,37 @@ const el = (tagName: string, className: string | null, children: ElementContent[
   children,
 });
 
-type Context = { slots: Slot[]; refs: Map<string, StoredReference>; tables: string[]; figures: string[]; captionSeparator: string };
+type Context = {
+  slots: Slot[];
+  refs: Map<string, StoredReference>;
+  tables: string[];
+  figures: string[];
+  captionSeparator: string;
+  images: Map<string, PrintFigure>;
+};
+
+/** A paragraph holding only a figure token becomes the figure: the image, or a placeholder box. */
+function figureElement(node: Element, ctx: Context): Element | null {
+  const children = node.children.filter((c) => !(c.type === "text" && !c.value.trim()));
+  const only = children[0];
+  if (children.length !== 1 || only.type !== "element" || only.tagName !== "cite-slot") return null;
+  const slot = ctx.slots[Number(only.properties?.dataSlot)];
+  if (slot?.kind !== "figure") return null;
+  const figure = ctx.images.get(slot.body);
+  if (!figure) return null;
+  const inner: Element = figure.image
+    ? {
+        type: "element",
+        tagName: "img",
+        properties: {
+          src: `data:${figure.image.mediaType};base64,${Buffer.from(figure.image.data).toString("base64")}`,
+          alt: figure.caption,
+        },
+        children: [],
+      }
+    : el("div", "figure-placeholder", [text(F.figurePlaceholder)]);
+  return { type: "element", tagName: "div", properties: { className: ["figure-image"], dataFigure: slot.body }, children: [inner] };
+}
 
 /** Cite and summary-source slots become plain text; live markers (never stored) are dropped. */
 function slotContent(node: Element, ctx: Context): ElementContent[] {
@@ -91,11 +138,6 @@ function slotContent(node: Element, ctx: Context): ElementContent[] {
 const TABLE_CAPTION_RE = /^\s*Table\s+\d+/i;
 const FIGURE_CAPTION_RE = /^\s*Figure\s+\d+(\.\d+)*\s*[:.\-\u2013]/i;
 const CAPTION_LABEL_RE = /^(\s*)(Table|Figure)\s+(\d+(?:\.\d+)*)\s*[:.\-\u2013\u2014]?\s*/i;
-
-/** The separator after caption numbers in a label style: "Table 4.1:" → ":", "Table 4.1." → ".", "Table 4.1" → "". */
-export function captionSeparator(labelStyle: string): string {
-  return labelStyle.match(/\d+(?:\.\d+)*\s*([:.\-\u2013\u2014])\s*$/)?.[1] ?? "";
-}
 
 /** "Table 1 - Loan sizes" → "Table 1: Loan sizes" in the template's label style; the writer's numbers are kept. */
 function normaliseCaption(children: ElementContent[], separator: string) {
@@ -129,6 +171,13 @@ function transform(parent: Root | Element, ctx: Context) {
       if (alt) out.push(text(alt));
       continue;
     }
+    if (child.tagName === "p" && parent.type === "root") {
+      const figure = figureElement(child, ctx);
+      if (figure) {
+        out.push(figure);
+        continue;
+      }
+    }
     transform(child, ctx);
     if (child.tagName === "p" && parent.type === "root" && FIGURE_CAPTION_RE.test(textOf(child))) {
       normaliseCaption(child.children, ctx.captionSeparator);
@@ -159,10 +208,16 @@ export type BodyTree = { tree: Root; headings: Heading[]; chaptered: boolean; ta
  * numbered with chapter openers. `katex: false` keeps maths as its LaTeX source (`code.math-inline`,
  * `pre > code.math-display`) for formats that cannot show KaTeX.
  */
-export function buildBodyTree(markdown: string, refs: Map<string, StoredReference>, layout: DocumentLayout, options: { katex: boolean }): BodyTree {
-  const { text: prepared, slots } = prepareMarkdown(markdown);
+export function buildBodyTree(
+  markdown: string,
+  refs: Map<string, StoredReference>,
+  layout: DocumentLayout,
+  options: { katex: boolean; figures?: PrintFigure[] },
+): BodyTree {
+  const images = new Map((options.figures ?? []).map((f) => [f.id, f]));
+  const { text: prepared, slots } = prepareMarkdown(numberFigures(markdown, images, figureNumberingOf(layout)));
   const { numbering, tables_and_figures } = layout.formatting;
-  const ctx: Context = { slots, refs, tables: [], figures: [], captionSeparator: captionSeparator(tables_and_figures.caption_label_style) };
+  const ctx: Context = { slots, refs, tables: [], figures: [], captionSeparator: captionSeparator(tables_and_figures.caption_label_style), images };
   const base = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkSlots).use(remarkRehype);
   const processor = options.katex ? base.use(rehypeKatex, KATEX_OPTIONS) : base;
   const tree = processor.runSync(processor.parse(prepared)) as Root;
@@ -172,8 +227,8 @@ export function buildBodyTree(markdown: string, refs: Map<string, StoredReferenc
   return { tree, headings, chaptered, tables: ctx.tables, figures: ctx.figures };
 }
 
-function renderMarkdown(markdown: string, refs: Map<string, StoredReference>, layout: DocumentLayout) {
-  const { tree, ...rest } = buildBodyTree(markdown, refs, layout, { katex: true });
+function renderMarkdown(markdown: string, refs: Map<string, StoredReference>, layout: DocumentLayout, figures?: PrintFigure[]) {
+  const { tree, ...rest } = buildBodyTree(markdown, refs, layout, { katex: true, figures });
   const html = unified().use(rehypeStringify).stringify(tree);
   return { html, ...rest };
 }
@@ -535,6 +590,9 @@ thead { display: table-header-group; }
 tr { break-inside: avoid; page-break-inside: avoid; }
 td p, th p { text-indent: 0; margin: 0; text-align: left; }
 .figure-caption { text-align: center; text-indent: 0; }
+.figure-image { text-align: center; text-indent: 0; margin: 12pt 0 4pt; break-inside: avoid; page-break-inside: avoid; }
+.figure-image img { max-width: 100%; max-height: 18cm; }
+.figure-placeholder { border: 1px dashed #888; padding: 24pt 12pt; color: #555; font-style: italic; }
 .katex { font-size: 1.05em; }
 .katex-display { margin: 6pt 0; break-inside: avoid; text-indent: 0; }
 .source-label { font-style: italic; }
@@ -612,7 +670,7 @@ export function preparePrint(input: PrintInput) {
 export function buildPrintDocument(input: PrintInput, options: { assetCss?: string; sansCss?: string; mathCss?: string } = {}): PrintDocument {
   const { layout, refMap, list, body, docTitle, referencesTitle } = preparePrint(input);
   const f = layout.formatting;
-  const { html, headings, chaptered, tables, figures } = renderMarkdown(body.markdown, refMap, layout);
+  const { html, headings, chaptered, tables, figures } = renderMarkdown(body.markdown, refMap, layout, input.figures);
   const css = [
     options.assetCss ?? "",
     fontStack(f.typography.body_font).sans ? (options.sansCss ?? "") : "",

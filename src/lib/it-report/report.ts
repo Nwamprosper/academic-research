@@ -102,7 +102,10 @@ export function rewritableChapters(markdown: string): ChapterPart[] {
  * marker it does contain must still resolve.
  */
 export function validationOptionsFor(task: string): ValidateOptions {
-  if (task === "it-report") return { requireCitations: false, maxUncitedRatio: 1 };
+  // The student's own facts and figures carry no source labels (figures are checked against the computed results instead).
+  if (task === "it-report" || task === "results-interpretation") return { requireCitations: false, maxUncitedRatio: 1 };
   if (task === "qa") return { requireCitations: false };
+  // Restated findings of the present study are uncited by design; every claim about a study still needs a label.
+  if (task === "discussion") return { maxUncitedRatio: 0.7 };
   return {};
 }

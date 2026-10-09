@@ -3,13 +3,14 @@ import { NIGERIA_STATES } from "./nigeria";
 import { openAlexFetch } from "./openalex-fetch";
 
 /**
- * Sub-national region filter for Nigeria.
+ * Sub-national region filters: Nigerian states, and regions or cities in any other country.
  *
  * OpenAlex cannot filter works by state, so the filter resolves institutions instead: every OpenAlex
  * institution with `country_code:NG` is placed in a state from its `geo.region` (e.g. "Enugu State"),
- * or, when that is empty, from its `geo.city` via the table below. Works are then filtered with
- * `authorships.institutions.lineage:<ids>`, i.e. at least one author is affiliated with an institution
- * in the selected states. Institutions whose state cannot be determined are left out.
+ * or, when that is empty, from its `geo.city` via the table below. Elsewhere, the region or city the
+ * user typed is matched against each institution's `geo.region` and `geo.city`. Works are then filtered
+ * with `authorships.institutions.lineage:<ids>`, i.e. at least one author is affiliated with an
+ * institution in the selected places. Institutions without location data are left out.
  */
 
 /** OpenAlex accepts at most 100 values in one OR filter. */
@@ -77,18 +78,21 @@ export function institutionState(geo: { region?: string | null; city?: string | 
   return stateFromRegion(geo?.region) ?? (geo?.city ? CITY_TO_STATE[geo.city.toLowerCase()] ?? null : null);
 }
 
-type Institution = { id: string; works: number; state: string | null };
+type Geo = { region?: string | null; city?: string | null };
+type Institution = { id: string; works: number; geo: Geo };
 
 type InstitutionsResponse = {
   meta?: { count?: number };
-  results?: { id: string; works_count?: number; geo?: { region?: string | null; city?: string | null } }[];
+  results?: { id: string; works_count?: number; geo?: Geo }[];
 };
 
-async function fetchNigerianInstitutions(): Promise<Institution[]> {
+/** A country's institutions, most published first (the first 1,000, which hold almost all of its papers). */
+async function fetchInstitutions(countryCode: string): Promise<Institution[]> {
   const out: Institution[] = [];
   for (let page = 1; page <= 5; page++) {
     const params = new URLSearchParams({
-      filter: "country_code:NG",
+      filter: `country_code:${countryCode}`,
+      sort: "works_count:desc",
       "per-page": "200",
       page: String(page),
       select: "id,works_count,geo",
@@ -102,11 +106,7 @@ async function fetchNigerianInstitutions(): Promise<Institution[]> {
     if (!response.ok) throw new Error(`OpenAlex institutions returned ${response.status}`);
     const data = (await response.json()) as InstitutionsResponse;
     for (const inst of data.results ?? []) {
-      out.push({
-        id: inst.id.replace(/^https?:\/\/openalex\.org\//, ""),
-        works: inst.works_count ?? 0,
-        state: institutionState(inst.geo),
-      });
+      out.push({ id: inst.id.replace(/^https?:\/\/openalex\.org\//, ""), works: inst.works_count ?? 0, geo: inst.geo ?? {} });
     }
     if ((data.results?.length ?? 0) < 200) break;
   }
@@ -119,11 +119,51 @@ export type ResolvedInstitutions = {
   matched: number;
 };
 
-/** Institution ids in the given states, most published first, capped at the OpenAlex OR limit. */
-export async function resolveNigeriaInstitutions(states: string[]): Promise<ResolvedInstitutions> {
+async function nigeriaMatches(states: string[]): Promise<Institution[]> {
+  if (!states.length) return [];
   const wanted = new Set(states);
-  const matches = (await fetchNigerianInstitutions())
-    .filter((i) => i.state && wanted.has(i.state))
-    .sort((a, b) => b.works - a.works);
-  return { ids: matches.slice(0, MAX_INSTITUTION_IDS).map((i) => i.id), matched: matches.length };
+  return (await fetchInstitutions("NG")).filter((i) => {
+    const state = institutionState(i.geo);
+    return Boolean(state && wanted.has(state));
+  });
+}
+
+function capped(matches: Institution[]): ResolvedInstitutions {
+  const unique = [...new Map(matches.map((i) => [i.id, i])).values()].sort((a, b) => b.works - a.works);
+  return { ids: unique.slice(0, MAX_INSTITUTION_IDS).map((i) => i.id), matched: unique.length };
+}
+
+/**
+ * Comparable form of a region or city name: accents, "State", "Region", "Province" and similar words
+ * removed, so "Ashanti", "Ashanti Region" and "ashanti region" all match.
+ */
+export function placeKey(name: string | null | undefined): string {
+  return (name ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/^(?:state|province|region|county) of\s+/, "")
+    .replace(/\s+(?:state|region|province|county|district|governorate|prefecture|oblast|department|municipality)$/, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Whether an institution lies in the named region or city (matched on OpenAlex `geo.region` and `geo.city`). */
+export function inPlace(geo: Geo, name: string): boolean {
+  const key = placeKey(name);
+  return Boolean(key) && (placeKey(geo.region) === key || placeKey(geo.city) === key);
+}
+
+/**
+ * Institution ids for Nigerian states plus regions or cities in other countries, merged into one list (an
+ * author at any of them matches), most published first and capped at the OpenAlex OR limit.
+ */
+export async function resolvePlaceInstitutions(states: string[], regions: { country: string; name: string }[]): Promise<ResolvedInstitutions> {
+  const byCountry = new Map<string, string[]>();
+  for (const r of regions) byCountry.set(r.country, [...(byCountry.get(r.country) ?? []), r.name]);
+  const groups = await Promise.all([
+    nigeriaMatches(states),
+    ...[...byCountry].map(async ([country, names]) => (await fetchInstitutions(country)).filter((i) => names.some((n) => inPlace(i.geo, n)))),
+  ]);
+  return capped(groups.flat());
 }

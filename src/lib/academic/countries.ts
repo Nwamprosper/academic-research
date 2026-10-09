@@ -288,6 +288,10 @@ export function countryName(code: string) {
   return BY_CODE.get(code)?.name ?? code;
 }
 
+export function isAfricanCountry(code: string) {
+  return BY_CODE.get(code)?.continent === "africa";
+}
+
 export function isCountryCode(code: string) {
   return BY_CODE.has(code);
 }

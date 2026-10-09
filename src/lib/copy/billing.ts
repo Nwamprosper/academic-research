@@ -106,6 +106,7 @@ export const BILLING_COPY = {
     PROCESSOR: "This payment method is not available for this order.",
     UNAVAILABLE: "Payments are not available right now. Please try again later.",
     FAILED: "The payment could not be started. Please try again.",
+    TOO_FAST: "Several payments were started in a short time. Please wait a few minutes and try again.",
   } as Record<string, string>,
 
   page: {
@@ -178,7 +179,7 @@ export const BILLING_COPY = {
     seatPrice: (price: string) => `${price} per seat`,
     mine: "Your groups",
     phases: { open: "Collecting members", ready: "Minimum reached", full: "Full", closed: "Closed", expired: "Ended under the minimum" } as Record<string, string>,
-    seatStatuses: { pending: "Not paid", paid: "Paid", activated: "Activated", converted: "Converted", refunded: "Refunded" } as Record<string, string>,
+    seatStatuses: { pending: "Not paid", paid: "Paid", late: "Paid after the group closed", activated: "Activated", converted: "Converted", refunded: "Refunded" } as Record<string, string>,
     share: "Share this code with classmates",
     copy: "Copy code",
     copied: "Copied",
@@ -191,6 +192,8 @@ export const BILLING_COPY = {
     activated: (coins: string) => `Your seat is active. ${coins} coins have been added.`,
     convertTitle: "Your group did not reach the minimum",
     convertBody: "Pay the difference to get the full package, or ask for a refund within 7 days.",
+    lateTitle: "Your payment arrived after the group closed",
+    lateBody: "The group filled or its time ran out while you were paying, so your seat cannot be activated. Pay the difference to get the full package, or ask for a refund within 7 days.",
     convert: "Pay the difference",
     refund: "Ask for a refund",
     refunded: "Your refund has been requested. It usually arrives within a few working days.",
@@ -217,6 +220,8 @@ export const BILLING_COPY = {
   phone: {
     title: "Verify your phone number",
     body: "Groups need a verified Nigerian phone number. We send a 6-digit code by SMS.",
+    againTitle: "Confirm your phone number again",
+    againBody: (masked: string) => `You signed out of all devices, so please confirm ${masked} again before joining or creating a group. We send a 6-digit code by SMS.`,
     label: "Phone number",
     placeholder: "0803 123 4567",
     send: "Send code",
@@ -258,7 +263,7 @@ export const BILLING_COPY = {
     lastSeen: (date: string) => `Last used ${date}`,
     signOutDevice: "Sign out",
     signOutAll: "Sign out of all devices",
-    signOutAllConfirm: "You will be signed out everywhere, including here. Before your next purchase or piece of writing, you will confirm your email address again. Continue?",
+    signOutAllConfirm: "You will be signed out everywhere, including here. Before your next purchase or piece of writing, you will confirm your email address again, and before joining a group, your phone number. Continue?",
     signOutAllYes: "Yes, sign out everywhere",
     keepSignedIn: "Cancel",
   },
@@ -273,10 +278,10 @@ export const BILLING_COPY = {
   emails: {
     retentionSubject: (days: number) => `Your uploaded files will be deleted in ${days} days`,
     retentionBody: (days: number, date: string, url: string) =>
-      `Your Academic Research monthly plan has ended, so your projects are view only.\n\nYour uploaded files will be deleted in ${days} days, on ${date}. Your projects, saved papers and documents are kept.\n\nTo keep your files, choose a package or plan before then:\n${url}\n\nIf you no longer need them, you can ignore this email.`,
+      `Your Libresci monthly plan has ended, so your projects are view only.\n\nYour uploaded files will be deleted in ${days} days, on ${date}. Your projects, saved papers and documents are kept.\n\nTo keep your files, choose a package or plan before then:\n${url}\n\nIf you no longer need them, you can ignore this email.`,
     expirySubject: "Your coins will expire in 30 days",
     expiryBody: (coins: number, date: string, url: string) =>
-      `You have ${coins.toLocaleString("en-GB")} coins in your Academic Research coin bag.\n\nCoins expire after 18 months without any activity. Yours will expire on ${date}. Any piece of writing or purchase before then keeps them.\n\n${url}`,
+      `You have ${coins.toLocaleString("en-GB")} coins in your Libresci coin bag.\n\nCoins expire after 18 months without any activity. Yours will expire on ${date}. Any piece of writing or purchase before then keeps them.\n\n${url}`,
   },
 };
 

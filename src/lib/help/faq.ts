@@ -1,6 +1,6 @@
 /** Starter FAQ, seeded into `FaqItem`. `{key}` placeholders are filled from the live config when shown. */
 export const FAQ_SEED: { question: string; answer: string }[] = [
-  { question: "What is Academic Research?", answer: "A platform that searches real academic sources and writes academic documents, from SIWES reports to theses, in a structured format with matching slides." },
+  { question: "What is Libresci?", answer: "A platform that searches real academic sources and writes academic documents, from SIWES reports to theses, in a structured format with matching slides." },
   { question: "Is it free?", answer: "A free account gives {freeCoins} coins once, a watermark, a Chapter 1 preview and one {freeSlides}-slide deck. Research always works, even at 0 coins." },
   { question: "What do the packages cost?", answer: "SIWES {price.siwes} for {coins.siwes} coins; Seminar {price.seminar} for {coins.seminar}; Project {price.project} for {coins.project}. Bundles get {bundlePct}% off. VAT of {vatPct}% is added to naira prices." },
   { question: "Do you charge in dollars?", answer: "Yes. International plans are {price.intl_student} for {coins.intl_student} coins a month and {price.intl_pro} for {coins.intl_pro} coins a month, with no VAT." },

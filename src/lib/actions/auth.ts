@@ -18,6 +18,8 @@ import { formatName } from "@/lib/format-name";
 import { isProviderConfigured } from "@/lib/oauth";
 import { isOAuthProviderId } from "@/lib/oauth-providers";
 import { attachReferralFromCookie } from "@/lib/referrals/cookie";
+import { isRateLimited, takeRateHit } from "@/lib/security/rate-limit";
+import { requestIpHash } from "@/lib/security/request";
 import { createResetToken, hashToken } from "@/lib/tokens";
 import type { FormState } from "./state";
 
@@ -61,6 +63,7 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
 
   const existing = await db.user.findUnique({ where: { email: parsed.data.email } });
   if (existing) return { error: ERR.emailTaken };
+  if (!(await takeRateHit("register", await requestIpHash()))) return { error: ERR.tooManySignups };
 
   const user = await db.user.create({
     data: {
@@ -100,6 +103,10 @@ async function makeSessionCookieEphemeral() {
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const remember = formData.get("remember") === "on";
   const destination = safeCallback(formData.get("callbackUrl"));
+  const typed = email.safeParse(formData.get("email"));
+  if ((typed.success && (await isRateLimited("loginEmail", typed.data))) || (await isRateLimited("loginIp", await requestIpHash()))) {
+    return { error: ERR.tooManyAttempts };
+  }
   try {
     await signIn("credentials", {
       email: formData.get("email"),
@@ -125,6 +132,9 @@ export async function forgotPasswordAction(_prev: FormState, formData: FormData)
   if (!parsed.success) return { error: firstIssue(parsed.error) };
 
   const generic: FormState = { message: ERR.resetSent };
+  if (!(await takeRateHit("resetIp", await requestIpHash()))) return { error: ERR.tooManyResets };
+  // Over the per-address limit the answer stays the generic one, so it reveals nothing about the account.
+  if (!(await takeRateHit("resetEmail", parsed.data))) return generic;
 
   const user = await db.user.findUnique({ where: { email: parsed.data } });
   if (!user) return generic;

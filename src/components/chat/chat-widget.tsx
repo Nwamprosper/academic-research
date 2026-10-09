@@ -330,7 +330,7 @@ export function ChatWidget({ userName }: { userName: string | null }) {
         <div className="animate-fade-up fixed bottom-22 right-4 z-40 w-72 rounded-2xl border border-line bg-surface p-4 shadow-pop" role="dialog" aria-label={C.name}>
           <p className="text-sm text-ink">{C.proactive[nudge]}</p>
           <div className="mt-3 flex gap-2">
-            <button type="button" onClick={openChat} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-white">
+            <button type="button" onClick={openChat} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent">
               {C.proactive.open}
             </button>
             <button type="button" onClick={dismissNudge} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-sunken">
@@ -345,7 +345,7 @@ export function ChatWidget({ userName }: { userName: string | null }) {
           type="button"
           onClick={openChat}
           aria-label={C.launcher}
-          className="fixed bottom-4 right-4 z-40 grid size-14 place-items-center rounded-full bg-accent text-white shadow-pop transition-transform hover:scale-105 focus:outline-none focus-visible:ring-4 focus-visible:ring-accent/30 print:hidden"
+          className="fixed bottom-4 right-4 z-40 grid size-14 place-items-center rounded-full bg-accent text-on-accent shadow-pop transition-transform hover:scale-105 focus:outline-none focus-visible:ring-4 focus-visible:ring-accent/30 print:hidden"
         >
           <ChatIcon className="size-6" />
           {unread && <span className="absolute right-0.5 top-0.5 size-3.5 rounded-full bg-danger ring-2 ring-canvas" aria-hidden="true" />}
@@ -473,7 +473,7 @@ export function ChatWidget({ userName }: { userName: string | null }) {
             {offer && !ticket && !handoverOpen && (
               <div className="rounded-xl border border-line bg-surface p-3 text-sm">
                 <p className="text-ink">{C.handover.offer}</p>
-                <button type="button" onClick={() => startHandover(offer.reason)} className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-white">
+                <button type="button" onClick={() => startHandover(offer.reason)} className="mt-2 rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent">
                   {C.handover.confirm}
                 </button>
               </div>
@@ -513,7 +513,7 @@ export function ChatWidget({ userName }: { userName: string | null }) {
                   </p>
                 )}
                 <div className="flex gap-2">
-                  <button type="submit" disabled={handoverBusy} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60">
+                  <button type="submit" disabled={handoverBusy} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent disabled:opacity-60">
                     {handoverBusy ? C.handover.sending : C.handover.confirm}
                   </button>
                   <button type="button" onClick={() => setHandoverOpen(false)} className="rounded-lg px-3 py-1.5 text-sm text-muted hover:bg-sunken">
@@ -577,7 +577,7 @@ export function ChatWidget({ userName }: { userName: string | null }) {
                 type="submit"
                 disabled={busy || !input.trim() || !online}
                 aria-label={C.send}
-                className={cx("grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-white transition-opacity", (busy || !input.trim() || !online) && "opacity-50")}
+                className={cx("grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-on-accent transition-opacity", (busy || !input.trim() || !online) && "opacity-50")}
               >
                 <SendIcon className="size-4" />
               </button>

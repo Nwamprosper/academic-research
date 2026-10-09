@@ -1,8 +1,8 @@
 import "server-only";
 import { normalizeDoi, paperKey } from "./doi";
-import { nigeriaStatesFor, studyLocationPlaces, type SearchFilters, type SortId } from "./filters";
+import { nigeriaStatesFor, parseRegionKey, studyLocationPlaces, type SearchFilters, type SortId } from "./filters";
 import { openAlexFetch } from "./openalex-fetch";
-import { resolveNigeriaInstitutions } from "./regions";
+import { resolvePlaceInstitutions } from "./regions";
 import { AcademicSearchError, type PaperDraft, type SearchInput, type SearchResult } from "./types";
 
 const OPENALEX_WORKS = "https://api.openalex.org/works";
@@ -18,6 +18,7 @@ const SELECT_FIELDS = [
   "open_access",
   "abstract_inverted_index",
   "cited_by_count",
+  "is_retracted",
 ].join(",");
 
 type OpenAlexLocation = {
@@ -31,13 +32,24 @@ type OpenAlexWork = {
   doi?: string | null;
   display_name?: string | null;
   publication_year?: number | null;
-  authorships?: { author?: { display_name?: string | null; orcid?: string | null } }[];
+  authorships?: OpenAlexAuthorship[];
   primary_location?: OpenAlexLocation;
   best_oa_location?: OpenAlexLocation;
   open_access?: { is_oa?: boolean; oa_url?: string | null } | null;
   abstract_inverted_index?: Record<string, number[]> | null;
   cited_by_count?: number | null;
+  is_retracted?: boolean | null;
 };
+
+type OpenAlexAuthorship = {
+  author?: { display_name?: string | null; orcid?: string | null };
+  countries?: string[] | null;
+};
+
+/** Distinct ISO country codes of the authors' institutions, in first-author order. */
+export function authorCountriesOf(authorships: OpenAlexAuthorship[] | null | undefined): string[] {
+  return Array.from(new Set((authorships ?? []).flatMap((a) => a.countries ?? []).filter((c) => /^[A-Z]{2}$/.test(c))));
+}
 
 type OpenAlexResponse = {
   meta?: { count?: number };
@@ -77,10 +89,11 @@ export async function buildFilter(f: SearchFilters): Promise<string | null> {
   if (f.countries.length) parts.push(`authorships.institutions.country_code:${f.countries.join("|")}`);
 
   const states = nigeriaStatesFor(f);
-  if (states.length) {
+  const regions = f.regions.flatMap((key) => parseRegionKey(key) ?? []);
+  if (states.length || regions.length) {
     let ids: string[];
     try {
-      ({ ids } = await resolveNigeriaInstitutions(states));
+      ({ ids } = await resolvePlaceInstitutions(states, regions));
     } catch (error) {
       throw new AcademicSearchError(`OpenAlex institutions could not be loaded: ${(error as Error).message}`);
     }
@@ -134,8 +147,37 @@ function toDraft(work: OpenAlexWork): PaperDraft | null {
     isOpenAccess,
     oaPdfUrl,
     citedByCount: work.cited_by_count ?? null,
+    isRetracted: Boolean(work.is_retracted),
+    authorCountries: authorCountriesOf(work.authorships),
     sources: ["openalex"],
   };
+}
+
+export type PaperFacts = { openalexId: string; isRetracted: boolean; authorCountries: string[] };
+
+/**
+ * Retraction status and author countries for stored papers, fetched fresh so papers saved before these
+ * fields existed (or retracted since) are judged correctly. Up to 50 works per request.
+ */
+export async function fetchPaperFacts(openalexIds: string[]): Promise<PaperFacts[]> {
+  const out: PaperFacts[] = [];
+  for (let i = 0; i < openalexIds.length; i += 50) {
+    const batch = openalexIds.slice(i, i + 50);
+    const params = new URLSearchParams({
+      filter: `openalex:${batch.join("|")}`,
+      "per-page": "50",
+      select: "id,is_retracted,authorships",
+    });
+    if (process.env.OPENALEX_MAILTO) params.set("mailto", process.env.OPENALEX_MAILTO);
+    if (process.env.OPENALEX_API_KEY) params.set("api_key", process.env.OPENALEX_API_KEY);
+    const response = await openAlexFetch(`${OPENALEX_WORKS}?${params}`, { lane: "user", cache: "no-store" });
+    if (!response.ok) throw new AcademicSearchError(`OpenAlex returned ${response.status} ${response.statusText}`);
+    const data = (await response.json()) as OpenAlexResponse;
+    for (const work of data.results ?? []) {
+      out.push({ openalexId: shortId(work.id), isRetracted: Boolean(work.is_retracted), authorCountries: authorCountriesOf(work.authorships) });
+    }
+  }
+  return out;
 }
 
 export async function searchOpenAlex(input: SearchInput): Promise<SearchResult> {

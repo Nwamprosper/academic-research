@@ -35,8 +35,11 @@ export const CLEANUP_TASKS: CleanupTask[] = [
   { name: "coin-expiry", run: async (now) => (await import("./billing-tasks")).expireInactiveCoins(now) },
   { name: "group-close", run: async (now) => (await import("./billing-tasks")).closeGroups(now) },
   { name: "referral-credit", run: async (now) => (await import("./billing-tasks")).creditReferrals(now) },
+  { name: "rate-limit-hits", run: async (now) => ({ deleted: await (await import("@/lib/security/rate-limit")).deleteOldRateHits(now) }) },
   { name: "ledger-check", run: async () => (await import("./billing-tasks")).checkLedger() },
   { name: "chat-retention", run: async (now) => (await import("@/lib/chat/retention")).anonymiseOldChats(now) },
+  { name: "legal-activate", run: async (now) => (await import("@/lib/legal/notice")).activateScheduledLegal(now) },
+  { name: "legal-notices", run: async (now) => (await import("@/lib/legal/notice")).sendLegalNotices(now) },
 ];
 
 export type CleanupReport = Record<string, { ok: true; result: Record<string, number> } | { ok: false; error: string }>;

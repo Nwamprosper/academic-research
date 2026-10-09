@@ -69,7 +69,7 @@ export function verifyCode(secret: string, code: string, opts: { now?: number; l
   return null;
 }
 
-export function otpauthUrl(secret: string, account: string, issuer = "Academic Research"): string {
+export function otpauthUrl(secret: string, account: string, issuer = "Libresci"): string {
   const label = encodeURIComponent(`${issuer}:${account}`);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=${DIGITS}&period=${TOTP_STEP_SECONDS}`;
 }

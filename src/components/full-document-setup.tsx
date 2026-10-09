@@ -291,7 +291,7 @@ function StepNumber({ n, done }: { n: number; done: boolean }) {
       aria-hidden="true"
       className={cx(
         "inline-flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-        done ? "bg-accent text-white" : "border border-line-strong text-muted",
+        done ? "bg-accent text-on-accent" : "border border-line-strong text-muted",
       )}
     >
       {done ? <CheckIcon className="size-3.5" /> : n}

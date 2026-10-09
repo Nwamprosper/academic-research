@@ -18,7 +18,7 @@ export const VERIFY_EMAIL_COPY = {
   continue: "Continue to your workspace",
   signIn: "Sign in",
   disposable: "Please use a permanent email address, such as your university or personal email.",
-  emailSubject: "Verify your Academic Research email address",
+  emailSubject: "Verify your Libresci email address",
   emailBody: (url: string) =>
     `Please confirm your email address to start writing. This link expires in 24 hours.\n\n${url}\n\nIf you did not create an account, you can ignore this email.`,
 };

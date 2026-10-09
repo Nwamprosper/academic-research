@@ -563,7 +563,7 @@ export const ADMIN_COPY = {
     setupBody: "The admin area needs a code from an authenticator app, such as Google Authenticator or Microsoft Authenticator. Scan this code with the app, then enter the six-digit code it shows.",
     manual: "Cannot scan? Enter this key in the app:",
     verifyTitle: "Enter your code",
-    verifyBody: "Open your authenticator app and enter the six-digit code for Academic Research. You can also use one of your recovery codes.",
+    verifyBody: "Open your authenticator app and enter the six-digit code for Libresci. You can also use one of your recovery codes.",
     code: "Six-digit code or recovery code",
     confirm: "Confirm",
     verify: "Continue",
@@ -579,7 +579,7 @@ export const ADMIN_COPY = {
     body: "Terms and Privacy versions, consent records, help guides, the FAQ, and what people ask the chat assistant.",
     tabs: { legal: "Terms and Privacy", consents: "Consent report", articles: "Help guides", faq: "FAQ", chats: "Chat transcripts", unanswered: "Unanswered questions" } as Record<string, string>,
     bannerLink: "Site banner (in Settings)",
-    legalStatus: { draft: "Unpublished", active: "Live", retired: "Retired" } as Record<string, string>,
+    legalStatus: { draft: "Unpublished", scheduled: "Scheduled", active: "Live", retired: "Retired" } as Record<string, string>,
     legalTypes: { terms: "Terms and Conditions", privacy: "Privacy Policy" } as Record<string, string>,
     newVersion: "New version",
     copyFrom: (version: string) => `Start from version ${version}`,
@@ -591,18 +591,20 @@ export const ADMIN_COPY = {
     summary: "Summary in plain words",
     bodyLabel: "Full text (## headings, - lists, **bold**; {placeholders} are filled from prices and rules)",
     changeLog: "Change log",
-    material: "Material change: everyone must accept it again",
+    material: "Material change: everyone must accept it again (date it at least 14 days ahead; users are emailed when it is published)",
     save: "Save",
     publish: "Publish",
     publishSummary: (material: boolean) =>
       material
-        ? "This version goes live now and the current version retires. Every user sees the acceptance screen on their next visit."
-        : "This version goes live now and the current version retires. Users who accepted an earlier version are not asked again.",
+        ? "Dated today or earlier, this version goes live now; dated later, it is scheduled and goes live on its date. A material change to a live document must be dated at least 14 days ahead: every user is emailed about it now, and sees the acceptance screen once it takes effect."
+        : "Dated today or earlier, this version goes live now; dated later, it goes live on its date. Users who accepted an earlier version are not asked again.",
     retire: "Withdraw",
-    retireSummary: "This unpublished version is withdrawn. It stays in the list for the record.",
-    locked: "Live and retired versions cannot be edited. Start a new version instead.",
+    retireSummary: "This version is withdrawn before it takes effect. It stays in the list for the record.",
+    locked: "Published and retired versions cannot be edited. Start a new version instead.",
     legalSaved: "Saved. Preview it, then publish when ready.",
     published: "Published. The new version is live.",
+    scheduled: "Published. The new version takes effect on its date; users are being emailed now.",
+    legalNotice: (date: string) => `A material change needs 14 days' notice. Set the effective date to ${date} or later, save, then publish.`,
     retired: "Withdrawn.",
     legalErrors: {
       INVALID: "Fill in the document, version, effective date, summary and full text.",

@@ -7,6 +7,7 @@ import { getActionCost, getPackage, getPlanConfig, getPricing } from "./config";
 import { capBlocks, spendState } from "./spend-cap";
 import { DOCUMENT_ACTIONS, FREE_ONE_DOCUMENT_KINDS, type ActionId } from "./defaults";
 import { GateError } from "./errors";
+import { takeRateHit } from "@/lib/security/rate-limit";
 import {
   addCoins,
   applyCharge,
@@ -283,12 +284,18 @@ export async function canPerform(userId: string, action: ActionId, opts: { coins
   return { ok: false, reason: decision.reason, message: reasonMessage(decision.reason, { paid: isPaidPlan(loaded.plan), main: context.main }), cost, wallet };
 }
 
+/** Every piece of writing counts towards the `writing` rate limit; over it, `GateError` "TOO_FAST". */
+export async function assertWritingPace(userId: string): Promise<void> {
+  if (!(await takeRateHit("writing", userId))) throw new GateError("TOO_FAST", reasonMessage("TOO_FAST", { paid: true }));
+}
+
 /**
  * Checks and reserves in one locked transaction, then runs `create` (e.g. inserting a Generation that
  * records the reserved coins). Two concurrent requests on a low balance: the second sees the first
  * reservation and fails cleanly. Throws `GateError` when blocked.
  */
 export async function reserveAction<T>(userId: string, action: ActionId, create: (tx: Prisma.TransactionClient, cost: number) => Promise<T>): Promise<T> {
+  await assertWritingPace(userId);
   return db.$transaction(async (tx) => {
     await lockWallet(tx, userId);
     const check = await canPerform(userId, action, { client: tx });

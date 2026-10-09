@@ -1,7 +1,8 @@
 /*
- * Page-turn loader: an open book (the logo mark's motif) whose leaves turn from right to left.
- * Sizes are em-based so the glyph follows the surrounding text and the text-size setting.
- * Kept in the components layer so Tailwind utilities (size, radius, colour) can override it.
+ * Libresci loader, "the mini open book": one page keeps turning, small and quiet. It fades in only once a
+ * wait passes 300 ms, so quick actions never flash it. Sizes: 20 px in buttons, 24 px inline, 40 px for a
+ * page (`.loader-size-*`); otherwise em-based so it follows the text-size setting.
+ * Kept in the components layer so Tailwind utilities (size, colour) can override it.
  */
 @layer components {
   .loader-glyph {
@@ -11,6 +12,22 @@
     height: 1em;
     overflow: visible;
     vertical-align: -0.14em;
+    animation: loader-appear 150ms ease-out 300ms both;
+  }
+
+  .loader-size-button {
+    width: 20px;
+    height: 15px;
+  }
+
+  .loader-size-inline {
+    width: 24px;
+    height: 18px;
+  }
+
+  .loader-size-page {
+    width: 40px;
+    height: 30px;
   }
 
   .loader-book {
@@ -33,11 +50,7 @@
     stroke-linejoin: round;
     transform-box: view-box;
     transform-origin: 12px 50%;
-    animation: loader-turn 1.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
-  }
-
-  .loader-leaf + .loader-leaf {
-    animation-delay: -0.8s;
+    animation: loader-turn 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
   }
 
   @keyframes loader-turn {
@@ -49,10 +62,10 @@
       transform: scaleX(1);
       opacity: 1;
     }
-    38% {
+    40% {
       transform: scaleX(0.08) translateY(-0.9px) skewY(-6deg);
     }
-    64% {
+    68% {
       transform: scaleX(-1);
       opacity: 1;
     }
@@ -86,9 +99,9 @@
     }
   }
 
-  /* Quick navigations finish before the page loader is noticed, so it fades in after a short delay. */
+  /* Quick navigations finish before the page loader is noticed, so it fades in after 300 ms. */
   .loader-page {
-    animation: loader-appear 220ms ease-out 120ms both;
+    animation: loader-appear 220ms ease-out 300ms both;
   }
 
   @keyframes loader-appear {
@@ -114,11 +127,8 @@
     .loader-leaf {
       animation: none;
     }
-    .loader-leaf + .loader-leaf {
-      display: none;
-    }
     .loader-glyph {
-      animation: loader-pulse 1.8s ease-in-out infinite;
+      animation: loader-pulse 1.8s ease-in-out 300ms infinite;
     }
     .skeleton {
       background-image: none;

@@ -4,7 +4,9 @@
  * No slang and no emojis.
  */
 
-export const APP_NAME = "Academic Research";
+export const APP_NAME = "Libresci";
+export const SUPPORT_EMAIL = "support@libresci.com";
+export const PRIVACY_EMAIL = "privacy@libresci.com";
 export const APP_DESCRIPTION = "Discover verified academic papers and organise your research in one workspace.";
 
 export const HOME_COPY = {
@@ -22,6 +24,7 @@ export const HOME_COPY = {
 
 export const SEARCH_COPY = {
   topicTooShort: "Enter at least 3 characters.",
+  tooFast: "Many searches have been run in the last minute. Please wait a moment and try again.",
   topicTooLong: "Keep the topic under 300 characters.",
   guidedTooLong: "Please keep this under 200 characters.",
   yearRange: (min: number, max: number) => `Years must be between ${min} and ${max}.`,
@@ -117,6 +120,17 @@ export const NEXT_STEP_COPY = {
   askTitle: "Or ask a question about the selected papers",
   addMaterials: "Add materials",
   openSheet: "Choose what to create",
+  /** Cards for the user's own data (with uploads, on paid plans). */
+  dataCards: {
+    analyse: "Analyse my results",
+    analyseMeta: (coins: number) => `Tests are free · write-up ${coins.toLocaleString("en-GB")} coins`,
+    discuss: "Discuss my findings",
+    needsData: "Upload a CSV or Excel file of your data first.",
+    needsRun: "Run an analysis of your data first, then discuss it against the selected papers.",
+    needsPaper: "needs 1+ selected paper",
+    tooFewPapers: "Select at least one paper to discuss your findings against.",
+    latestRun: (name: string) => `Latest results: ${name}`,
+  },
 };
 
 export const OUTPUT_COPY = {
@@ -127,7 +141,11 @@ export const OUTPUT_COPY = {
     qa: "Answer from the selected papers",
     "it-report": "Industrial training report",
     presentation: "Presentation",
+    results: "Results analysis",
+    discussion: "Discussion of findings",
   },
+  /** Heading above the computed tables in a results analysis. */
+  resultsHeading: "Results",
   formatLabel: { basic: "Basic", detailed: "Detailed", academic: "Academic", ink: "Ink", studio: "Studio" } as Record<string, string>,
   metaTitle: "Output",
   backToProject: "Back to project",
@@ -150,6 +168,7 @@ export const OUTPUT_COPY = {
   summarisingDetail: (index: number, total: number) => `Summarising source ${index} of ${total}`,
   regenerating: "Some citations could not be verified, so the document is being revised once.",
   liveCitation: "source",
+  theFigure: "the figure",
   inProgress: "This document is still being written. The page will update when it is ready.",
   documentLabel: "Document",
   /** Required: the one disclosure on finished documents, shown on the output page and appended to copied text. */
@@ -163,6 +182,7 @@ export const OUTPUT_COPY = {
   styles: { apa: "APA", harvard: "Harvard" },
   styleFailed: "The reference style could not be changed. Please try again.",
   abstractOnly: "Based on abstract only",
+  ownWork: "Cited in your chapter",
   fullText: "Full text (open-access PDF)",
   noText: "No abstract or full text available",
   unsupported: "Unsupported citation",
@@ -191,6 +211,8 @@ export const OUTPUT_COPY = {
     noText: (count: number) =>
       `${count} selected ${count === 1 ? "paper has" : "papers have"} no abstract or open-access text, so ${count === 1 ? "it" : "they"} could not be used as evidence.`,
     lowRelevance: "The selected papers appear to contain little that is directly relevant to this request.",
+    unmatchedNumbers: (values: string[]) =>
+      `Some figures in the text do not match the computed results (${values.slice(0, 6).join(", ")}). Check them against the tables before use.`,
     /** Short forms shown beside a number ("18/25", "1") in the review box. */
     short: {
       invalid: (count: number) =>
@@ -214,6 +236,8 @@ export const OUTPUT_COPY = {
     truncated: "The output was too long to complete. Please try again with fewer papers.",
     refused: "This request could not be completed. Please rephrase it and try again.",
     failed: "The output could not be completed. Please try again shortly.",
+    noResults: "Compute the results first, then write them up.",
+    noDiscussionPapers: "Select at least one paper with an abstract or full text to discuss your findings against.",
     noText:
       "None of the selected papers has an abstract or open-access text to work from. Please select papers with abstracts.",
     notFound: "This output could not be found.",
@@ -296,6 +320,22 @@ export const FILTER_COPY = {
   citationsPlaceholder: "For example: 10",
   openAccess: "Open access only",
   openAccessNote: "Only papers with a legitimate open-access version.",
+  describe: "Describe the papers you need",
+  describePlaceholder: "For example: open-access reviews from Lagos State or Ghana since 2018, in English",
+  describeApply: "Set filters",
+  describeUnderstood: "Added:",
+  describeNone: "No filters were recognised. Try naming a year, place, document type, language or subject.",
+  describeNote: "Adds to the filters below; check them before applying.",
+  otherRegions: "Regions or cities in other countries",
+  otherRegionsNote:
+    "Matches authors at institutions whose recorded region or city has this name, such as Ashanti in Ghana or Nairobi in Kenya. Institutions without location data are not included.",
+  otherRegionCountry: "Country",
+  otherRegionChoose: "Choose a country",
+  otherRegionName: "Region or city",
+  otherRegionPlaceholder: "For example: Ashanti",
+  otherRegionAdd: "Add",
+  otherRegionMax: (max: number) => `Up to ${max} regions or cities.`,
+  removeRegion: (label: string) => `Remove ${label}`,
 };
 
 export const AUTH_COPY = {
@@ -349,6 +389,9 @@ export const AUTH_COPY = {
     providerUnavailable: "This sign-in option is not available yet. Please use your email address.",
     emailTaken: "An account with this email address already exists.",
     invalidCredentials: "The email address or password is incorrect.",
+    tooManyAttempts: "Too many sign-in attempts. Please wait 15 minutes and try again, or reset your password.",
+    tooManySignups: "Too many accounts have been created from this network recently. Please try again later.",
+    tooManyResets: "Too many reset requests from this network. Please wait an hour and try again.",
     resetSent: "If an account exists for that email address, a reset link has been sent.",
     resetSendFailed: "The reset email could not be sent. Please try again shortly.",
     resetInvalid: "This reset link is invalid.",

@@ -10,14 +10,15 @@ const PAGE = "M12 4.6C14.4 3.1 17.4 2.8 21 3.5V15.1C17.4 14.4 14.4 14.7 12 16.2"
 const PAGE_LEFT = "M12 4.6C9.6 3.1 6.6 2.8 3 3.5V15.1C6.6 14.4 9.6 14.7 12 16.2";
 const LEAF = "M12 4.6C14.2 3.4 16.9 3.1 20 3.7V14.7C16.9 14.1 14.2 14.5 12 15.6Z";
 
-/** The page-turn mark on its own (decorative). Sized in em, coloured with currentColor. */
-export function LoaderGlyph({ className }: { className?: string }) {
+export type LoaderSize = "button" | "inline" | "page";
+
+/** The mini open book on its own (decorative): one page turning. Sized in em unless `size` is given; coloured with currentColor. */
+export function LoaderGlyph({ className, size }: { className?: string; size?: LoaderSize }) {
   return (
-    <svg viewBox="0 0 24 19" className={cx("loader-glyph", className)} aria-hidden="true" focusable="false">
+    <svg viewBox="0 0 24 19" className={cx("loader-glyph", size && `loader-size-${size}`, className)} aria-hidden="true" focusable="false">
       <path d={PAGE_LEFT} className="loader-book" />
       <path d={PAGE} className="loader-book" />
       <path d="M12 4.6V16.2" className="loader-book loader-spine" />
-      <path d={LEAF} className="loader-leaf" />
       <path d={LEAF} className="loader-leaf" />
     </svg>
   );
@@ -48,7 +49,7 @@ export function Loader({
   if (variant === "block") {
     return (
       <div {...live} className={cx("flex flex-col items-center justify-center gap-2.5 py-8 text-sm text-muted", className)}>
-        <LoaderGlyph className="text-[1.5rem] text-accent" />
+        <LoaderGlyph size="page" className="text-accent" />
         {text}
       </div>
     );

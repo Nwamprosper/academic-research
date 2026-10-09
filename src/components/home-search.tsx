@@ -131,7 +131,7 @@ export function HomeSearch({
             type="submit"
             disabled={busy}
             aria-busy={busy}
-            className="order-3 inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100 sm:mr-2 sm:h-10 sm:px-4"
+            className="order-3 inline-flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-accent px-5 text-sm font-semibold text-on-accent shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100 sm:mr-2 sm:h-10 sm:px-4"
           >
             {busy ? <Loader silent /> : input.submit}
           </button>
@@ -142,7 +142,7 @@ export function HomeSearch({
             aria-busy={busy}
             aria-label={input.submit}
             title={input.submit}
-            className="order-3 grid h-12 w-16 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100 sm:mr-2 sm:size-10"
+            className="order-3 grid h-12 w-16 shrink-0 place-items-center rounded-xl bg-accent text-on-accent shadow-sm transition hover:bg-accent-hover active:scale-95 disabled:opacity-80 motion-reduce:active:scale-100 sm:mr-2 sm:size-10"
           >
             {busy ? <Loader silent /> : <ArrowRightIcon className="size-5 sm:size-4.5" strokeWidth={2.2} />}
           </button>

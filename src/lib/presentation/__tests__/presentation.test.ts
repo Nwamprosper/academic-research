@@ -84,6 +84,21 @@ describe("PowerPoint file", () => {
     expect(second).toContain("Malaria remains common");
   });
 
+  it("adds a slide per uploaded figure, with its caption, before the sources slide", async () => {
+    const deck = assembleDeck(OUTPUT, { presenter: "Ada Obi", sources: ["clinic-study.docx"] });
+    const png = new Uint8Array(
+      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64"),
+    );
+    const buffer = await buildPptx(deck, {}, [{ caption: "Figure 1: Clinic entrance. Source: Ada Obi, 2026.", data: png, mediaType: "image/png", width: 1, height: 1 }]);
+    const zip = await JSZip.loadAsync(buffer);
+    const slides = Object.keys(zip.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
+    expect(slides).toHaveLength(deck.slides.length + 1);
+    const sourceAt = deck.slides.findIndex((s) => s.kind === "source");
+    const figureSlide = await zip.file(`ppt/slides/slide${sourceAt + 1}.xml`)!.async("string");
+    expect(figureSlide).toContain("Figure 1: Clinic entrance. Source: Ada Obi, 2026.");
+    expect(Object.keys(zip.files).some((name) => /^ppt\/media\/image/.test(name))).toBe(true);
+  });
+
   it("draws Ink in black, white and grey only, and Studio with a tone per part of the talk", async () => {
     const many = { ...OUTPUT, slides: Array.from({ length: 9 }, (_, i) => ({ title: `Point ${i + 1}`, bullets: ["Text"], notes: "" })) };
     const colours = async (style: "ink" | "studio") => {

@@ -1,7 +1,7 @@
 /** Client-safe types and constants shared by the generation routes, actions and output UI. */
 import type { ReasonCode, WalletSummary } from "@/lib/billing/types";
 
-export const OUTPUT_KINDS = ["lit-review", "background", "summary", "qa", "it-report", "presentation"] as const;
+export const OUTPUT_KINDS = ["lit-review", "background", "summary", "qa", "it-report", "presentation", "results", "discussion"] as const;
 export type OutputKind = (typeof OUTPUT_KINDS)[number];
 export type SummaryFormat = "basic" | "detailed" | "academic";
 
@@ -17,12 +17,20 @@ export const MIN_SOURCES: Record<OutputKind, number> = {
   "it-report": 0,
   /** Checked separately: at least one ready uploaded file. */
   presentation: 0,
+  /** Built from computed statistics; selected papers are optional context. */
+  results: 0,
+  /** Computed statistics compared with at least one selected paper (uploaded files do not count). */
+  discussion: 1,
 };
 
 /** Whether `papers` selected papers plus `files` ready uploads meet the minimum for `kind`. */
 export function hasEnoughSources(kind: OutputKind, papers: number, files: number): boolean {
+  if (kind === "discussion") return papers >= MIN_SOURCES.discussion;
   return papers + files >= MIN_SOURCES[kind];
 }
+
+/** Output kinds written from a computed analysis run. */
+export const ANALYSIS_KINDS: ReadonlySet<OutputKind> = new Set<OutputKind>(["results", "discussion"]);
 
 /** Keeps ingestion and prompt size bounded; users are asked to narrow larger selections. */
 export const MAX_PAPERS = 20;
@@ -69,7 +77,14 @@ export const MAX_REWRITE_INSTRUCTIONS_LENGTH = 1000;
 export function outputKindOf(task: string): OutputKind {
   if (task.startsWith("paper-summary-")) return "summary";
   if (task === "lit-review" || task === "background" || task === "it-report" || task === "presentation") return task;
+  if (task === "results-interpretation") return "results";
+  if (task === "discussion") return "discussion";
   return "qa";
+}
+
+/** The name shown for an output: the user's own name, else the Q&A question, else the kind's name (`titles`). */
+export function outputTitle(output: { title?: string | null; question?: string | null }, kind: OutputKind, titles: Record<OutputKind, string>): string {
+  return output.title || (kind === "qa" && output.question ? output.question : titles[kind]);
 }
 
 export type GenerationStatus = "pending" | "streaming" | "validating" | "complete" | "flagged" | "failed";
@@ -91,8 +106,8 @@ export type StreamEvent =
   /** `reason` is set when the plan or coins did not allow the request. */
   | { type: "error"; message: string; reason?: ReasonCode };
 
-/** "upload": a file the user uploaded into the project. */
-export type SourceBasis = "pdf" | "abstract" | "upload" | "none";
+/** "upload": a file the user uploaded into the project. "own": a work listed in the student's own uploaded chapter. */
+export type SourceBasis = "pdf" | "abstract" | "upload" | "own" | "none";
 
 /** Reference key of an uploaded file (`StoredReference.paperId` and cite tokens use it). */
 export function fileRefKey(fileId: string): string {
@@ -140,6 +155,8 @@ export type StoredValidation = {
   /** Papers with no retrievable text (cited only for metadata, never for findings). */
   papersWithoutText: string[];
   lowRelevance: boolean;
+  /** Results analysis: figures in the text that match no computed value. */
+  unmatchedNumbers?: string[];
 };
 
 /**

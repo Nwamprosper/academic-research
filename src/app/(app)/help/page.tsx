@@ -63,7 +63,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
               <p className="text-sm font-semibold text-ink">{H.search.none(q)}</p>
               <p className="mt-1 text-sm text-muted">{H.search.noneBody}</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <Link href="/help?chat=1" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white">
+                <Link href="/help?chat=1" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-on-accent">
                   {H.chat}
                 </Link>
                 <Link href="/help/contact" className="rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink">
@@ -150,7 +150,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
             <ol className="grid gap-3 sm:grid-cols-5">
               {H.steps.map((s, i) => (
                 <li key={s.title} className="rounded-xl border border-line bg-surface p-3">
-                  <span className="grid size-6 place-items-center rounded-full bg-accent text-xs font-bold text-white">{i + 1}</span>
+                  <span className="grid size-6 place-items-center rounded-full bg-accent text-xs font-bold text-on-accent">{i + 1}</span>
                   <span className="mt-2 block text-sm font-semibold text-ink">{s.title}</span>
                   <span className="block text-xs text-muted">{s.body}</span>
                 </li>
@@ -224,7 +224,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
         <div className="rounded-xl border border-line bg-surface p-5">
           <p className="text-sm text-muted">{f(H.stillBody)}</p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/help?chat=1" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-white">
+            <Link href="/help?chat=1" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-on-accent">
               {H.chat}
             </Link>
             <Link href="/help/contact" className="rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink">

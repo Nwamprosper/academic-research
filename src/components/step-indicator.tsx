@@ -16,7 +16,7 @@ export function StepIndicator({ current, className }: { current: 1 | 2 | 3; clas
             <span
               className={cx(
                 "grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold tabular-nums transition-colors",
-                done ? "bg-accent text-white" : active ? "bg-accent text-white ring-4 ring-accent/20" : "bg-sunken text-faint",
+                done ? "bg-accent text-on-accent" : active ? "bg-accent text-on-accent ring-4 ring-accent/20" : "bg-sunken text-faint",
               )}
               aria-hidden="true"
             >

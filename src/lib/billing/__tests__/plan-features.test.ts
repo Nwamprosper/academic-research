@@ -18,7 +18,7 @@ describe("planRows", () => {
     const rows = planRows(free, plans);
     expect(texts(rows, true)).toEqual(
       expect.arrayContaining([
-        "150 coins once, when you join",
+        "1,050 coins once, when you join",
         "Full projects: preliminary pages and Chapter One",
         "IT (SIWES) reports: preliminary pages and Chapter One",
         "One PowerPoint presentation of up to 5 slides",

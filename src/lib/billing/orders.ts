@@ -76,7 +76,7 @@ export async function priceCheckout(userId: string, request: CheckoutRequest): P
       if (seat.status !== "pending" || !acceptsSeats(phase)) return { ok: false, error: "SEAT" };
       return { ok: true, quote: quoteGroupSeat(pkg, pricing), creditAvailable: creditBalance, processors: processorsFor("NGN"), groupSeatId: seat.id, groupId: seat.groupId };
     }
-    if (seat.status !== "paid" || phase !== "expired") return { ok: false, error: "SEAT" };
+    if (seat.status !== "late" && (seat.status !== "paid" || phase !== "expired")) return { ok: false, error: "SEAT" };
     return { ok: true, quote: quoteConversion(pkg, pricing, credit), creditAvailable: creditBalance, processors: processorsFor("NGN"), groupSeatId: seat.id, groupId: seat.groupId };
   }
 
@@ -173,7 +173,7 @@ export async function startCheckout(userId: string, request: CheckoutRequest & {
       name: user.name,
       paymentPlan: pkg?.processorPlanId ?? null,
       meta,
-      title: "Academic Research",
+      title: "Libresci",
     });
     return { ok: true, url: data.link };
   } catch (error) {

@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { INSTRUCTION_RULES } from "@/lib/ai/prompts/brief";
 import { STYLE_RULES, systemPrompt } from "@/lib/ai/prompts/shared";
+import { figuresBlock, figuresForChapter, type PromptFigure } from "@/lib/figures/prompt";
 import { CHECKS_MARKER } from "./fit";
 import { memoryBlock, type ProjectMemory } from "./memory";
 import type { PlannedSection, PlannedSegment } from "./plan";
@@ -27,7 +28,7 @@ Format:
 - Markdown. Start with the chapter heading line exactly as given in <chapter>, then one ### heading per section with the titles given, in the order given, and #### headings for sub-sections. Do not number headings (numbers are added when the document is laid out). No title page, contents, abstract, reference list or other chapter headings.
 - When <chapter> asks for only some of the chapter's sections, write only those sections, starting with the first of their ### headings, without the chapter heading unless told to include it.
 - Keep within the word range given. Write full academic paragraphs, not bullet lists, except for objectives, research questions and hypotheses.
-- Write a table caption on its own line just before its table (Table 2.1: …). Describe a figure only when it is in <student_chapters>, with its caption line (Figure 4.1: …).
+- Write a table caption on its own line just before its table (Table 2.1: …). Describe a figure only when it is in <student_chapters>, with its caption line (Figure 4.1: …), or when it is listed in <figures>, following the rules there.
 - Citations carry no page numbers beyond the labels; never write author names, years or a reference list yourself.`;
 
 const FULL_PRELIMS = `You write two preliminary pages of a student's academic document: the dedication and the acknowledgements, in formal British English.
@@ -172,7 +173,14 @@ export type ChapterRequest = {
   /** Higher degrees: the student's revision request and the version it replaces. */
   revision?: { instructions: string; previous: string };
   sources: { papers: number; files: number };
+  /** The project's usable figures (confirmed caption and rights). */
+  figures?: PromptFigure[];
 };
+
+function chapterFigures(figures: PromptFigure[], chapter: number | null | undefined): string {
+  const { assigned, optional } = figuresForChapter(figures, chapter ?? null);
+  return figuresBlock(assigned, optional);
+}
 
 export function chapterRequest(input: ChapterRequest): string {
   const { segment, batch } = input;
@@ -210,6 +218,7 @@ export function chapterRequest(input: ChapterRequest): string {
       ? tag("revision_request", `Rewrite the chapter following the student's request below, keeping every rule above.\nRequest: ${clean(input.revision.instructions) || "Improve the clarity, flow and academic tone without changing the facts."}\nVersion to replace:\n${input.revision.previous}`)
       : "",
     `Available sources: ${papers} selected ${papers === 1 ? "paper" : "papers"} and ${files} uploaded ${files === 1 ? "file" : "files"} with text.`,
+    chapterFigures(input.figures ?? [], input.chaptered ? segment.number : null),
     instructionsBlock(input.setup.instructions),
   ]
     .filter(Boolean)

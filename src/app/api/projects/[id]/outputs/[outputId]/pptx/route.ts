@@ -4,6 +4,7 @@ import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { db } from "@/lib/db";
 import { contentDisposition } from "@/lib/export/download";
 import { ensurePublicCode, newWatermarkId, traceText } from "@/lib/export/trace";
+import { deckFigures } from "@/lib/figures/service";
 import { buildPptx } from "@/lib/presentation/pptx";
 import { parseDeck, pptxFileName } from "@/lib/presentation/schema";
 import { getCurrentUser } from "@/lib/session";
@@ -39,7 +40,8 @@ export async function GET(_request: Request, { params }: Context): Promise<Respo
   try {
     const watermarkId = newWatermarkId();
     const trace = traceText(await ensurePublicCode(user.id), watermarkId);
-    const buffer = await buildPptx(deck, { author: user.name ?? undefined, trace, ...(plan.exportWatermark ? { watermark: EXPORT_COPY.watermark } : {}) });
+    const figures = await deckFigures(user.id, projectId);
+    const buffer = await buildPptx(deck, { author: user.name ?? undefined, trace, ...(plan.exportWatermark ? { watermark: EXPORT_COPY.watermark } : {}) }, figures);
     await db.export.create({
       data: {
         userId: user.id,

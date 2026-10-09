@@ -12,6 +12,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // Image and Word export tests take a few seconds alone and can pass 5 s when the whole suite runs at once.
+    testTimeout: 15_000,
     restoreMocks: true,
     unstubEnvs: true,
     env: {

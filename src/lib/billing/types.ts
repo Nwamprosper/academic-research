@@ -13,6 +13,7 @@ export const REASON_CODES = [
   "TYPE_NOT_ALLOWED",
   "EMAIL_UNVERIFIED",
   "PAUSED",
+  "TOO_FAST",
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];
@@ -78,4 +79,6 @@ export type NextStepPricing = {
   qa: ActionPrice;
   "it-report": ActionPrice;
   presentation: ActionPrice;
+  results: ActionPrice;
+  discussion: ActionPrice;
 };

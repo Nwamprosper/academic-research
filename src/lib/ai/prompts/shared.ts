@@ -24,7 +24,8 @@ export const STYLE_RULES = `Style:
 - Formal academic register in British English (for example "summarise", "analyse", "behaviour", "organisation", "programme").
 - Third person, precise and neutral. Use appropriate hedging ("suggests", "indicates", "is associated with") and do not overstate causality.
 - No marketing language, no emojis, no rhetorical questions.
-- Write as a neutral academic document. Never refer to yourself or to how the text was produced: do not mention being an AI, a language model, an assistant or a chatbot, and do not use phrases such as "as an AI", "I", "this response" or "I hope this helps".`;
+- Write as a neutral academic document. Never refer to yourself or to how the text was produced: do not mention being an AI, a language model, an assistant or a chatbot, and do not use phrases such as "as an AI", "I", "this response" or "I hope this helps".
+- Figure tokens ([[figure:…]] alone on a line, [[figref:…]] in a sentence) mark the student's uploaded figures: keep each one exactly as written when revising text, and never write one that was not given.`;
 
 export const MATH_RULES = `Mathematics and calculations:
 - Write every mathematical expression, formula, statistic with symbols, equation and calculation in LaTeX. Use $...$ for inline mathematics (for example $\\beta = 0.42$, $p < 0.05$, $\\chi^2(2) = 7.81$, $r = 0.61$) and $$...$$ on lines of their own for display equations. Do not use \\( \\), \\[ \\] or code blocks for mathematics.

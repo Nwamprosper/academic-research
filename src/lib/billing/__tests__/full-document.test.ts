@@ -94,6 +94,7 @@ const fakeDb = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/db", () => ({ db: fakeDb }));
+vi.mock("@/lib/security/rate-limit", () => ({ takeRateHit: async () => true }));
 vi.mock("../config", () => ({
   getPlanConfig: async (plan: string) => ({ ...(PLAN_DEFAULTS[plan as keyof typeof PLAN_DEFAULTS] ?? PLAN_DEFAULTS.free) }),
   getActionCost: async (action: ActionId) => ACTION_COST_DEFAULTS[action] ?? 0,

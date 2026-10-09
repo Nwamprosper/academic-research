@@ -37,7 +37,7 @@ export async function groupBoard(tab: GroupTab) {
     take: 100,
     include: {
       seats: {
-        where: { status: { in: ["paid", "activated", "converted", "refunded"] } },
+        where: { status: { in: ["paid", "late", "activated", "converted", "refunded"] } },
         select: { id: true, deviceId: true, ipHash: true, payerFingerprint: true, paidAt: true, status: true, user: { select: { createdAt: true } } },
       },
       _count: { select: { seats: true } },

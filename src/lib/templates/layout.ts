@@ -7,6 +7,7 @@
  * gets a title page only, and every other output (literature review, background, summary, answer) has
  * none — just the content and References. Client-safe and pure.
  */
+import { captionSeparator, type FigureNumbering } from "@/lib/figures/markdown";
 import { OUTPUT_KINDS, type OutputKind } from "@/lib/generation/types";
 import { normaliseWorkType } from "@/lib/work-types";
 import { formatGuideTemplate } from "./format-guide";
@@ -138,7 +139,14 @@ export type ScreenLayout = {
   justified: boolean;
   chapterStyle: Formatting["numbering"]["chapter_style"];
   sectionStyle: Formatting["numbering"]["section_style"];
+  figures: FigureNumbering;
 };
+
+/** Figure numbering and caption placement from the template. */
+export function figureNumberingOf(layout: DocumentLayout): FigureNumbering {
+  const t = layout.formatting.tables_and_figures;
+  return { numbering: t.caption_numbering, position: t.figure_caption_position, separator: captionSeparator(t.caption_label_style) || ":" };
+}
 
 export function screenLayout(layout: DocumentLayout): ScreenLayout {
   const f = layout.formatting;
@@ -148,6 +156,7 @@ export function screenLayout(layout: DocumentLayout): ScreenLayout {
     justified: f.typography.alignment === "justified",
     chapterStyle: f.numbering.chapter_style,
     sectionStyle: f.numbering.section_style,
+    figures: figureNumberingOf(layout),
   };
 }
 

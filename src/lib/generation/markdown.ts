@@ -7,13 +7,13 @@ import { RAW_MARKER_RE } from "./plain";
  * so both are swapped for private-use placeholders before Markdown parsing and restored as
  * `<cite-slot>` elements afterwards.
  */
-export type Slot = { kind: "cite" | "raw" | "paper"; body: string };
+export type Slot = { kind: "cite" | "raw" | "paper" | "figure"; body: string };
 
 const OPEN = "\uE000";
 const CLOSE = "\uE001";
 const SLOT_RE = /\uE000(\d+)\uE001/g;
 const TOKEN_RE = new RegExp(
-  [String.raw`\[\[cite:([^\]]*)\]\]`, String.raw`\[\[paper:([^\]]+)\]\]`, RAW_MARKER_RE.source].join("|"),
+  [String.raw`\[\[cite:([^\]]*)\]\]`, String.raw`\[\[paper:([^\]]+)\]\]`, String.raw`\[\[figure:([A-Za-z0-9_-]{1,40})\]\]`, RAW_MARKER_RE.source].join("|"),
   "g",
 );
 
@@ -61,9 +61,15 @@ export function prepareMarkdown(markdown: string, live = false): { text: string;
   let text = normaliseMathDelimiters(markdown.replace(/\r\n/g, "\n"));
   if (live) text = completeMathPrefix(text);
   const slots: Slot[] = [];
-  text = text.replace(TOKEN_RE, (raw, cite: string | undefined, paper: string | undefined) => {
+  text = text.replace(TOKEN_RE, (raw, cite: string | undefined, paper: string | undefined, figure: string | undefined) => {
     slots.push(
-      cite !== undefined ? { kind: "cite", body: cite } : paper !== undefined ? { kind: "paper", body: paper } : { kind: "raw", body: raw },
+      cite !== undefined
+        ? { kind: "cite", body: cite }
+        : paper !== undefined
+          ? { kind: "paper", body: paper }
+          : figure !== undefined
+            ? { kind: "figure", body: figure }
+            : { kind: "raw", body: raw },
     );
     return `${OPEN}${slots.length - 1}${CLOSE}`;
   });

@@ -50,7 +50,7 @@ export default async function CorrectionsChooserPage({ params }: Params) {
                     {relativeDay(o.createdAt)}, {o.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
                   </span>
                 </span>
-                <span className="shrink-0 rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent group-hover:bg-accent group-hover:text-white">
+                <span className="shrink-0 rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent group-hover:bg-accent group-hover:text-on-accent">
                   {C.open}
                 </span>
               </Link>

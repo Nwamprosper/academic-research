@@ -327,7 +327,7 @@ function ItemCard({
             onClick={() => onChange({ by: tab })}
             className={cx(
               "rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors",
-              draft.by === tab ? "bg-accent text-white" : "bg-sunken text-muted hover:text-ink",
+              draft.by === tab ? "bg-accent text-on-accent" : "bg-sunken text-muted hover:text-ink",
             )}
           >
             {C.screen.tabs[tab]}

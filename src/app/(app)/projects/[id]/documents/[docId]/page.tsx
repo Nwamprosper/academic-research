@@ -34,6 +34,7 @@ import type { StoredReference } from "@/lib/generation/types";
 import { chapterVersions } from "@/lib/it-report/rewrite";
 import { requireUser } from "@/lib/session";
 import { screenLayout } from "@/lib/templates/layout";
+import { figureViews } from "@/lib/figures/service";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import { isUploadKind, type UploadKind } from "@/lib/uploads/kinds";
 
@@ -127,6 +128,7 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
     words: v.words,
   }));
   const screen = layout ? screenLayout(layout) : undefined;
+  const figures = output?.content?.includes("[[figure:") ? await figureViews(user.id, projectId) : undefined;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-4 sm:px-6">
@@ -206,9 +208,10 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
                   layout={screen}
                   lockedChapters={storedRefs?.ownChapters ?? []}
                   rewrites={view.status !== "preview"}
+                  figures={figures}
                 />
               ) : (
-                <OutputDocument markdown={output.content} references={refs} layout={screen} />
+                <OutputDocument markdown={output.content} references={refs} layout={screen} figures={figures} />
               )}
             </article>
             <p className="border-t border-line px-5 py-3 text-xs text-faint sm:px-8">{OUTPUT_COPY.disclosure}</p>
@@ -234,7 +237,7 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
                 </h2>
               </div>
               <article className="px-5 py-6 sm:px-8">
-                <OutputDocument markdown={viewing.content} references={refs} layout={screen} />
+                <OutputDocument markdown={viewing.content} references={refs} layout={screen} figures={figures} />
               </article>
             </section>
           )}

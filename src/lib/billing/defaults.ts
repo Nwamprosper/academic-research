@@ -16,7 +16,7 @@ export type PlanId = (typeof PLAN_IDS)[number];
  * "full-document": a whole project, proposal, paper or general document written in segments;
  * "full-higher-degree": a whole Masters dissertation or PhD thesis.
  */
-export const DOCUMENT_KINDS = ["lit-review", "background", "it-report", "presentation", "full-document", "full-higher-degree"] as const;
+export const DOCUMENT_KINDS = ["lit-review", "background", "it-report", "presentation", "full-document", "full-higher-degree", "results"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 /** Export formats a tier may include: PDF, Word (.docx) and the reference list as BibTeX / RIS. */
@@ -61,7 +61,8 @@ export const VERSION_LIMIT = 10;
 export const PLAN_DEFAULTS: Record<PlanId, PlanDefaults> = {
   free: {
     id: "free",
-    freeWallet: 150,
+    // Enough for one Chapter One preview of any free document (an undergraduate project's is about 1,028).
+    freeWallet: 1050,
     slideCap: 5,
     documentKinds: ["lit-review", "background", "it-report", "presentation", "full-document"],
     documentPreview: true,
@@ -83,7 +84,7 @@ export const PLAN_DEFAULTS: Record<PlanId, PlanDefaults> = {
     id: "paid",
     freeWallet: null,
     slideCap: null,
-    documentKinds: ["lit-review", "background", "it-report", "presentation", "full-document", "full-higher-degree"],
+    documentKinds: ["lit-review", "background", "it-report", "presentation", "full-document", "full-higher-degree", "results"],
     documentPreview: false,
     uploadKinds: ["pdf", "image", "docx", "pptx", "txt", "md", "csv", "xlsx"],
     pdfPerMonth: 60,
@@ -103,7 +104,7 @@ export const PLAN_DEFAULTS: Record<PlanId, PlanDefaults> = {
 
 /** Plan values replaced by a later default (moved by the non-reset seed only while unedited). */
 export const SUPERSEDED_PLAN_VALUES: Partial<Record<PlanId, Partial<Record<keyof PlanDefaults, unknown[]>>>> = {
-  free: { freeWallet: [60] },
+  free: { freeWallet: [60, 150] },
 };
 
 export const ACTION_IDS = [
@@ -134,6 +135,8 @@ export const ACTION_IDS = [
   "full-document",
   "full-dissertation",
   "full-thesis",
+  "results-analysis",
+  "discussion",
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
@@ -175,6 +178,11 @@ export const ACTION_COST_DEFAULTS: Record<ActionId, number> = {
   "full-document": 2000,
   "full-dissertation": 6000,
   "full-thesis": 9000,
+  // Interpretation of computed results (Opus, about 15k tokens in and 3k out: about USD 0.12). The
+  // statistics themselves are computed in code and cost nothing.
+  "results-analysis": 200,
+  // Discussion of findings (Opus with the picked papers' passages, about 25k tokens in and 4k out: about USD 0.18).
+  discussion: 300,
 };
 
 /** Earlier defaults per action, moved to the current default by the non-reset seed only while unedited. */
@@ -218,11 +226,14 @@ export const DOCUMENT_ACTIONS: Partial<Record<ActionId, DocumentKind>> = {
   "full-document": "full-document",
   "full-dissertation": "full-higher-degree",
   "full-thesis": "full-higher-degree",
+  "results-analysis": "results",
+  discussion: "results",
 };
 
 /** Document kinds added to a tier after its row was first seeded (appended by the non-reset seed). */
 export const ADDED_DOCUMENT_KINDS: Partial<Record<PlanId, DocumentKind[]>> = {
   free: ["presentation"],
+  paid: ["results"],
 };
 
 /** Upload kinds added to a tier after its row was first seeded. */

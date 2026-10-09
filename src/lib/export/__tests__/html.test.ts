@@ -248,6 +248,27 @@ describe("buildPrintHtml", () => {
     expect(html).toContain('<p class="figure-caption">Figure 1.1: Loan trend</p>');
   });
 
+  it("places uploaded figures as inline images with numbered captions in the List of Figures, and a placeholder without an image", () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const markdown = "## Chapter 3: Methodology\n\nThe area is shown in [[figref:map]].\n\n[[figure:map]]\n\n[[figure:gone]]\n\n[[figure:lost]]";
+    const html = buildPrintHtml(
+      input(markdown, {
+        layout: FULL,
+        figures: [
+          { id: "map", caption: "Map of the study area", credit: "Field survey, 2026", hasImage: true, image: { data: png, mediaType: "image/png", width: 800, height: 600 } },
+          { id: "lost", caption: "Removed photograph", credit: null, hasImage: false, image: null },
+        ],
+      }),
+    );
+    expect(html).toContain("The area is shown in Figure 3.1.");
+    expect(html).toContain(`src="data:image/png;base64,${Buffer.from(png).toString("base64")}"`);
+    expect(html).toContain('<p class="figure-caption">Figure 3.1: Map of the study area. Source: Field survey, 2026.</p>');
+    expect(html).toContain("<li>Figure 3.1: Map of the study area. Source: Field survey, 2026.</li>");
+    expect(html).toContain("figure-placeholder");
+    expect(html).toContain("Figure 3.2: Removed photograph.");
+    expect(html).not.toContain("gone");
+  });
+
   it("does not renumber chapters that are already numbered, and replaces the IT report references chapter", () => {
     const report = [
       "## Chapter 1: Introduction and objectives of the training",

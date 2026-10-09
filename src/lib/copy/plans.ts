@@ -41,7 +41,7 @@ export const PLANS_COPY = {
     extras: "Extras",
   },
   features: {
-    freeJoin: (n: number) => `${n} coins once, when you join`,
+    freeJoin: (n: number) => `${n.toLocaleString("en-GB")} coins once, when you join`,
     paidCoins: "Coins from your packages, plans and top-ups",
     shortDocument: "One short literature review or background of the study",
     reviews: "Literature reviews and backgrounds of the study",

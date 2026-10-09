@@ -40,6 +40,8 @@ import { AlertIcon, ArrowRightIcon, ChevronDownIcon, FileTextIcon, LockIcon, Plu
 import { Loader } from "./loader";
 import { closesOnKey } from "./panel-dismiss";
 import { ProjectBrief, type BriefFlush } from "./project-brief";
+import { FiguresPanel, type FiguresConfig } from "./figures-panel";
+import { ResultsPanel, type ResultsConfig } from "./results-panel";
 import { ProjectFiles, type FilesConfig, type ProjectUploads } from "./project-files";
 import { cx } from "./ui";
 import { useDictation } from "./use-dictation";
@@ -50,13 +52,17 @@ import { VoiceInputButton } from "./voice-input-button";
 type Reply = { text: string; tone: "info" | "error"; upgrade?: boolean };
 
 /** Sections of the optional area inside the panel. */
-export type PanelSection = "instructions" | "details" | "files";
+export type PanelSection = "instructions" | "details" | "files" | "results";
 export type PanelState = { open: boolean; focus: PanelSection | null };
 
 /** Server data for the optional area: the project brief and the plan's uploads. */
 export type ProjectPanelData = {
   brief: { initial: Brief | null; raw: string | null; price: ActionPrice; analysisAvailable: boolean };
   uploads: { state: LockState; config: FilesConfig | null };
+  /** Uploaded images placed in the documents (with uploads, on Student and Pro). */
+  figures?: FiguresConfig | null;
+  /** Data files analysed with statistical tests (with uploads, on Student and Pro). */
+  results?: ResultsConfig | null;
   /** "Full project" (or dissertation, thesis…) when the work type offers it. */
   fullDocument?: FullDocumentOffer | null;
 };
@@ -65,7 +71,10 @@ const SECTION_ID: Record<PanelSection, string> = {
   instructions: "next-step-instructions",
   details: "next-step-details",
   files: "next-step-files",
+  results: "next-step-results",
 };
+
+const D = NEXT_STEP_COPY.dataCards;
 
 /** Cards in the order of the picture: the quickest first, the full document last. */
 const CARD_ORDER: NextStepId[] = ["summary", "background", "lit-review"];
@@ -118,7 +127,7 @@ export function NextStepBar({
   const [format, setFormat] = useState<SummaryFormat>("basic");
   const [reply, setReply] = useState<Reply | null>(null);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState<NextStepId | "qa" | null>(null);
+  const [busy, setBusy] = useState<NextStepId | "qa" | "discuss" | null>(null);
   const [instructions, setInstructions] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -154,7 +163,7 @@ export function NextStepBar({
     if (opensUpgradeScreen(reason)) openUpgrade({ reason });
   }
 
-  function start(kind: OutputKind, id: NextStepId | "qa", options: { format?: SummaryFormat; question?: string } = {}) {
+  function start(kind: OutputKind, id: NextStepId | "qa" | "discuss", options: { format?: SummaryFormat; question?: string; analysisRunId?: string } = {}) {
     if (busy) return;
     if (!hasEnoughSources(kind, count, readyFiles)) {
       const label = kind === "qa" ? NEXT_STEP_COPY.askTask : OUTPUT_COPY.titles[kind];
@@ -231,6 +240,35 @@ export function NextStepBar({
     start("qa", "qa", { question });
   }
 
+  /** Opens the Results data panel; plans without uploads or results analysis see the upgrade screen. */
+  function analyse() {
+    if (!uploads.enabled || !data.results) {
+      openUpgrade({ reason: "NEED_UPGRADE" });
+      return;
+    }
+    setReply(null);
+    openPanel("results");
+  }
+
+  /** Discusses the latest computed results against the selected papers. */
+  function discuss() {
+    if (!uploads.enabled || !data.results) {
+      openUpgrade({ reason: "NEED_UPGRADE" });
+      return;
+    }
+    const latest = data.results.recent[0];
+    if (!latest) {
+      setReply({ text: D.needsRun, tone: "info" });
+      openPanel("results");
+      return;
+    }
+    if (count < MIN_SOURCES.discussion) {
+      setReply({ text: D.tooFewPapers, tone: "info" });
+      return;
+    }
+    start("discussion", "discuss", { analysisRunId: latest.id });
+  }
+
   /** Plans without uploads see the upgrade screen; others get the add-materials dialog. */
   function addMaterials() {
     if (!uploads.enabled) {
@@ -274,6 +312,9 @@ export function NextStepBar({
 
   const hasInstructions = instructions.trim().length > 0;
   const titleId = "step2-title";
+  const dataLocked = !uploads.enabled || !data.results;
+  const latestRun = data.results?.recent[0];
+  const discussBlocked = Boolean(pricing.discussion.blocked);
 
   const body = (
     <>
@@ -350,6 +391,30 @@ export function NextStepBar({
             onUpgrade={() => openUpgrade({ reason: "NEED_UPGRADE", message: data.fullDocument?.upgradeMessage })}
           />
         )}
+        <OptionCard
+          title={D.analyse}
+          meta={D.analyseMeta(pricing.results.coins)}
+          note={dataLocked ? NEXT_STEP_COPY.locked : null}
+          short={false}
+          active={false}
+          locked={dataLocked}
+          blocked={dataLocked}
+          busy={false}
+          disabled={busy !== null}
+          onClick={analyse}
+        />
+        <OptionCard
+          title={D.discuss}
+          meta={`${NEXT_STEP_COPY.coins(pricing.discussion.coins)} · ${D.needsPaper}`}
+          note={dataLocked ? NEXT_STEP_COPY.locked : discussBlocked ? COINS_COPY.reasonShort : latestRun ? D.latestRun(latestRun.datasetName) : D.needsData}
+          short={!dataLocked && (count < MIN_SOURCES.discussion || !latestRun)}
+          active={false}
+          locked={dataLocked}
+          blocked={dataLocked || discussBlocked}
+          busy={busy === "discuss"}
+          disabled={busy !== null}
+          onClick={discuss}
+        />
       </div>
 
       {selected === "summary" && (
@@ -384,7 +449,7 @@ export function NextStepBar({
               type="button"
               onClick={() => start("summary", "summary", { format })}
               disabled={busy !== null}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-hover active:scale-[0.98] disabled:opacity-60 motion-reduce:active:scale-100"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-on-accent shadow-sm transition hover:bg-accent-hover active:scale-[0.98] disabled:opacity-60 motion-reduce:active:scale-100"
             >
               {busy === "summary" ? <Loader label={NEXT_STEP_COPY.starting} showLabel /> : NEXT_STEP_COPY.summarise}
             </button>
@@ -415,7 +480,7 @@ export function NextStepBar({
             aria-label={NEXT_STEP_COPY.send}
             title={NEXT_STEP_COPY.send}
             disabled={busy !== null}
-            className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-white transition hover:bg-accent-hover active:scale-95 disabled:opacity-60 motion-reduce:active:scale-100"
+            className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-on-accent transition hover:bg-accent-hover active:scale-95 disabled:opacity-60 motion-reduce:active:scale-100"
           >
             {busy === "qa" ? <Loader label={NEXT_STEP_COPY.starting} /> : <ArrowRightIcon className="size-4" strokeWidth={2.2} />}
           </button>
@@ -490,11 +555,11 @@ export function NextStepBar({
             type="button"
             onClick={() => setSheetOpen(true)}
             aria-haspopup="dialog"
-            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-accent px-4 py-3.5 text-left text-white shadow-pop transition active:scale-[0.99] motion-reduce:active:scale-100"
+            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-accent px-4 py-3.5 text-left text-on-accent shadow-pop transition active:scale-[0.99] motion-reduce:active:scale-100"
           >
             <span className="min-w-0">
               <span className="block text-sm font-bold">{NEXT_STEP_COPY.openSheet}</span>
-              <span className="block truncate text-xs text-white/80">{NEXT_STEP_COPY.step2Title(sources)}</span>
+              <span className="block truncate text-xs text-on-accent/80">{NEXT_STEP_COPY.step2Title(sources)}</span>
             </span>
             <ChevronDownIcon className="size-5 shrink-0 rotate-180" />
           </button>
@@ -745,6 +810,12 @@ function OptionsPanel({
 
       <div id={SECTION_ID.files} className="scroll-mt-4 pt-4">
         {uploads.enabled ? <ProjectFiles uploads={uploads} /> : <UploadEntry projectId={projectId} state={data.uploads.state} />}
+        {uploads.enabled && data.figures && <FiguresPanel projectId={projectId} uploads={uploads} config={data.figures} className="mt-6 border-t border-line pt-4" />}
+        {uploads.enabled && data.results && (
+          <div id={SECTION_ID.results} className="scroll-mt-4">
+            <ResultsPanel projectId={projectId} uploads={uploads} config={data.results} className="mt-6 border-t border-line pt-4" />
+          </div>
+        )}
       </div>
     </div>
   );

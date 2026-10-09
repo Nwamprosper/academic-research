@@ -9,6 +9,8 @@ import { isProviderConfigured, linkOAuthAccount, userIdForAccount } from "@/lib/
 import { DEVICE_CHECK_MS, deviceLabel, registerDevice, sessionStillValid } from "@/lib/security/devices";
 import { browserId } from "@/lib/security/browser";
 import { saltedHash } from "@/lib/security/hash";
+import { clearRateHits, isRateLimited, recordRateHit } from "@/lib/security/rate-limit";
+import { requestIpHash } from "@/lib/security/request";
 
 const credentialsSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -40,12 +42,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       async authorize(raw) {
         const parsed = credentialsSchema.safeParse(raw);
         if (!parsed.success) return null;
+        const { email } = parsed.data;
+        const ipHash = await requestIpHash();
+        if ((await isRateLimited("loginEmail", email)) || (await isRateLimited("loginIp", ipHash))) {
+          console.warn(JSON.stringify({ event: "security.rate_limited", limit: "login" }));
+          return null;
+        }
+        const failed = async () => {
+          await Promise.all([recordRateHit("loginEmail", email), recordRateHit("loginIp", ipHash)]);
+          return null;
+        };
 
-        const user = await db.user.findUnique({ where: { email: parsed.data.email } });
-        if (!user?.passwordHash || user.suspendedAt) return null;
+        const user = await db.user.findUnique({ where: { email } });
+        if (!user?.passwordHash || user.suspendedAt) return failed();
 
         const ok = await bcrypt.compare(parsed.data.password, user.passwordHash);
-        if (!ok) return null;
+        if (!ok) return failed();
+        await clearRateHits("loginEmail", email);
 
         return { id: user.id, email: user.email, name: user.name, remember: parsed.data.remember !== "false" };
       },

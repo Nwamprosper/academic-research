@@ -13,13 +13,13 @@ export const LEGAL_DRAFTS: Record<LegalType, { version: string; summary: string;
   terms: {
     version: "1.0",
     summary:
-      "Academic Research helps you research and write your own academic work. You are responsible for what you submit. Coins pay for writing, and research stays free. Please read the full terms below.",
+      "Libresci helps you research and write your own academic work. You are responsible for what you submit. Coins pay for writing, and research stays free. Please read the full terms below.",
     changeLog: "1.0: first version (awaiting legal review).",
     body: `Operated by [Company legal name], [registered address], Nigeria ("we", "us"). Contact: [support email].
 
 ## 1. About the service
 
-Academic Research is a web platform that searches academic sources (including OpenAlex, Semantic Scholar and Unpaywall), and uses artificial intelligence to help you draft, edit, format and present academic documents, including project briefs, literature reviews, full documents, corrections, IT reports and presentations, and to export them as PDF, Word and PowerPoint files.
+Libresci is a web platform that searches academic sources (including OpenAlex, Semantic Scholar and Unpaywall), and uses artificial intelligence to help you draft, edit, format and present academic documents, including project briefs, literature reviews, full documents, corrections, IT reports and presentations, and to export them as PDF, Word and PowerPoint files.
 
 ## 2. Eligibility and accounts
 

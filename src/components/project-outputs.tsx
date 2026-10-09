@@ -77,7 +77,7 @@ export function OutputList({ projectId, outputs }: { projectId: string; outputs:
                 </span>
               </span>
             </span>
-            <span className="shrink-0 self-center rounded-full bg-accent-soft px-2.5 py-1 text-[0.6875rem] font-semibold text-accent transition-colors group-hover:bg-accent group-hover:text-white">
+            <span className="shrink-0 self-center rounded-full bg-accent-soft px-2.5 py-1 text-[0.6875rem] font-semibold text-accent transition-colors group-hover:bg-accent group-hover:text-on-accent">
               {DONE.has(output.status) ? OUTPUT_COPY.open : OUTPUT_COPY.resume}
             </span>
           </Link>

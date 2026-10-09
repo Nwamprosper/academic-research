@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/admin/access";
 import { deleteFaq, publishLegal, retireLegal, saveArticle, saveFaq, saveLegal } from "@/lib/admin/content";
 import { back, int, returnTo, text } from "@/lib/admin/form";
+import { formatResetDate } from "@/lib/billing/format";
 import { ADMIN_COPY } from "@/lib/copy/admin";
 
 const K = ADMIN_COPY.content;
@@ -27,9 +28,10 @@ export async function saveLegalAction(form: FormData) {
 
 export async function publishLegalAction(form: FormData) {
   const admin = await requireAdmin({ permission: "settings" });
-  const ok = await publishLegal(admin, text(form, "id"), text(form, "reason", 300));
+  const result = await publishLegal(admin, text(form, "id"), text(form, "reason", 300));
   revalidatePath("/", "layout");
-  back(`${BASE}?tab=legal`, ok ? K.published : K.legalErrors.LOCKED, !ok);
+  if (!result.ok) back(`${BASE}?tab=legal`, result.error === "NOTICE" ? K.legalNotice(formatResetDate(result.earliest.toISOString())) : K.legalErrors.LOCKED, true);
+  back(`${BASE}?tab=legal`, result.status === "scheduled" ? K.scheduled : K.published);
 }
 
 export async function retireLegalAction(form: FormData) {

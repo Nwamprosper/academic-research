@@ -24,6 +24,7 @@ import { refreshCitedFlags, rewriteContext, rewriteVerified, usageCost, usageRow
 import { keepsVersions, snapshotOutput } from "@/lib/versions/history";
 import { normaliseRewrittenUnit, outlineUnits, replaceUnit, unitLabel, type Unit } from "./outline";
 import { readPageMap, type PageMap } from "./page-map";
+import { citedReserve, reservePapers, withAddedEntries, withReserve } from "./reserve";
 import { placeItems, sectionInstruction } from "./place";
 import {
   CORRECTABLE_TASKS,
@@ -293,10 +294,13 @@ async function correctSection(userId: string, target: CorrectionTarget, section:
   const startedAt = Date.now();
   try {
     const refs = target.references as StoredRefs;
-    const order: SourceOrder = refs?.sourceOrder ?? { paperIds: target.inputPaperIds, fileIds: [] };
+    const base: SourceOrder = refs?.sourceOrder ?? { paperIds: target.inputPaperIds, fileIds: [] };
+    const reserve = await reservePapers(target.projectId, base.paperIds, usage);
+    const reserveIds = reserve.map((p) => p.id);
+    const order = withReserve(base, reserveIds);
     const chapter: ChapterPart = { id: section.id, number: null, title: rawUnit.title, heading: rawUnit.heading ?? "", text: rawUnit.text, body: rawUnit.text };
     const query = `${rawUnit.title} ${items.map((i) => i.change).join(" ")}`.slice(0, 1_000);
-    const ctx = await rewriteContext(userId, order, refs?.entries ?? [], chapter, query, target.topic, usage);
+    const ctx = await rewriteContext(userId, order, refs?.entries ?? [], chapter, query, target.topic, usage, reserveIds);
     const brief = storedBrief(target.project);
     const instruction = sectionInstruction(rawUnit, items);
 
@@ -322,7 +326,8 @@ async function correctSection(userId: string, target: CorrectionTarget, section:
       { input: 0, output: 0, read: 0, write: 0 },
     );
     const allowed = new Set(order.paperIds);
-    const before = await spliceSection(target.id, section, text, display, ownChapters, async (tx, previous) => {
+    const added = citedReserve(report, reserveIds, order, ctx.papers);
+    const before = await spliceSection(target.id, section, text, display, ownChapters, added, async (tx, previous) => {
       await tx.generation.update({
         where: { id: edit.id },
         data: {
@@ -384,6 +389,7 @@ async function spliceSection(
   raw: string,
   display: string,
   ownChapters: string[] | undefined,
+  added: { sourceOrder: SourceOrder; entries: StoredReference[] } | undefined,
   extra: (tx: Prisma.TransactionClient, previous: { content: string; rawContent: string }) => Promise<void>,
 ): Promise<string> {
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -397,7 +403,8 @@ async function spliceSection(
     const nextRaw = replaceUnit(rawContent, section.id, raw);
     if (nextContent == null || nextRaw == null) throw new GenerationInputError(E.changed);
     const refs = (current.references as StoredRefs) ?? {};
-    const references = { ...refs, entries: refreshCitedFlags(refs.entries ?? [], nextContent) };
+    const references = { ...refs, entries: refreshCitedFlags(withAddedEntries(refs.entries ?? [], added?.entries ?? []), nextContent) };
+    if (added) references.sourceOrder = added.sourceOrder;
     const done = await db.$transaction(async (tx) => {
       const updated = await tx.generation.updateMany({
         where: { id: outputId, updatedAt: current.updatedAt },
@@ -417,7 +424,7 @@ export async function correctableOutputs(userId: string, projectId: string) {
   const rows = await db.generation.findMany({
     where: { userId, projectId, task: { in: [...CORRECTABLE_TASKS] }, status: { in: ["complete", "flagged"] }, parentGenerationId: null },
     orderBy: { createdAt: "desc" },
-    select: { id: true, task: true, question: true, createdAt: true, content: true, references: true },
+    select: { id: true, task: true, question: true, title: true, createdAt: true, content: true, references: true },
     take: 50,
   });
   const fullDocs = await db.fullDocument.findMany({
@@ -430,7 +437,7 @@ export async function correctableOutputs(userId: string, projectId: string) {
     if (r.task === FULL_DOCUMENT_TASK && (!doc || doc.status === "preview")) return [];
     const units = outlineUnits(r.content ?? "", { ownChapters: ownChaptersOf(r.references) });
     if (!units.some((u) => !u.locked)) return [];
-    const title = doc ? FULL_DOCUMENT_COPY.listTitle(documentNounFor(doc.coinAction as FullDocumentAction)) : OUTPUT_COPY.titles[outputKindOf(r.task)];
+    const title = doc ? FULL_DOCUMENT_COPY.listTitle(documentNounFor(doc.coinAction as FullDocumentAction)) : r.title || OUTPUT_COPY.titles[outputKindOf(r.task)];
     return [{ id: r.id, title, createdAt: r.createdAt, sections: units.filter((u) => !u.locked).length, href: correctionsHref(projectId, r.id) }];
   });
 }

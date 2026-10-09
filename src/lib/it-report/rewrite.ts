@@ -294,6 +294,8 @@ export async function rewriteContext(
   query: string,
   topic: string,
   usage: UsageRecord[],
+  /** Reserve papers (already in `order`) searched first, so new evidence comes from them before the rest. */
+  preferIds: string[] = [],
 ) {
   const paperRows = order.paperIds.length ? await db.paper.findMany({ where: { id: { in: order.paperIds } } }) : [];
   const byId = new Map(paperRows.map((p) => [p.id, p]));
@@ -311,10 +313,15 @@ export async function rewriteContext(
 
   const cited = await citedChunks(chapter.text, papers.map((p) => p.id), files.map((f) => f.id));
   const sourceKeys = [...papers.map((p) => p.id), ...fileRows.map((f) => fileSourceKey(f.id))];
+  const focus = [query.trim(), topic].filter(Boolean).join(" — ");
+  const preferred = preferIds.filter((id) => byId.has(id));
+  const reserve = preferred.length
+    ? (await retrieveChunks({ query: { focus }, paperIds: preferred, backend: retrievalBackend(usage), topK: 6, perPaperCap: 2, minPerPaper: 0 })).chunks
+    : [];
   const retrieved = sourceKeys.length
     ? (
         await retrieveChunks({
-          query: { focus: [query.trim(), topic].filter(Boolean).join(" — ") },
+          query: { focus },
           paperIds: sourceKeys,
           backend: retrievalBackend(usage),
           topK: 12,
@@ -323,7 +330,7 @@ export async function rewriteContext(
         })
       ).chunks
     : [];
-  return buildContext({ papers, files, chunks: [...cited, ...retrieved], maxTokens: resolveRoute(EDIT_TASK).contextTokens });
+  return buildContext({ papers, files, chunks: [...cited, ...reserve, ...retrieved], maxTokens: resolveRoute(EDIT_TASK).contextTokens });
 }
 
 /** The stored chunks behind the labels a chapter already carries, scored to be kept first. */

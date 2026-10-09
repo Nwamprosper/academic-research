@@ -55,7 +55,7 @@ describe("robotsAllows", () => {
     expect(robotsAllows(robots, "/private/open/a.pdf")).toBe(true);
   });
   it("prefers a group naming our agent", () => {
-    expect(robotsAllows("User-agent: academic-research\nDisallow: /pdf\n\nUser-agent: *\nDisallow:", "/pdf/1")).toBe(false);
+    expect(robotsAllows("User-agent: libresci\nDisallow: /pdf\n\nUser-agent: *\nDisallow:", "/pdf/1")).toBe(false);
   });
   it("supports * and $ patterns", () => {
     expect(robotsAllows("User-agent: *\nDisallow: /*.pdf$", "/a/b.pdf")).toBe(false);

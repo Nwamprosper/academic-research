@@ -96,6 +96,7 @@ export const COINS_COPY = {
     TYPE_NOT_ALLOWED: "This file type needs a paid package.",
     EMAIL_UNVERIFIED: "Please verify your email address to start writing.",
     PAUSED: "Writing is paused for a short while. Your coins are safe; please try again later.",
+    TOO_FAST: "A lot of work has been started in a short time. Please wait a few minutes and try again.",
   } satisfies Record<ReasonCode, string>,
   /** Free tier out of coins: a package is the next step (top-ups need a package first). */
   outOfCoinsFree: "You have used your free coins. Buy a package to continue writing.",

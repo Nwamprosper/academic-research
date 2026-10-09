@@ -40,6 +40,8 @@ export async function upsertPapers(drafts: PaperDraft[]): Promise<string[]> {
         year: d.year,
         venue: d.venue,
         citedByCount: d.citedByCount,
+        isRetracted: d.isRetracted,
+        authorCountries: d.authorCountries,
         sources,
       };
       return db.paper.upsert({

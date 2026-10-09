@@ -57,12 +57,17 @@ export async function refundOrder(orderId: string, note: string): Promise<Refund
   return { ok: true, coinsRemoved: removed };
 }
 
-/** A paid seat in a group that expired under the minimum: refunded on request within the refund window. */
+/**
+ * Refunded on request within the refund window: a paid seat in a group that expired under the minimum
+ * (window from the group's end), or a seat paid after its group closed (window from the payment).
+ */
 export async function requestSeatRefund(userId: string, seatRowId: string): Promise<RefundOutcome> {
   const seat = await db.groupSeat.findUnique({ where: { id: seatRowId }, include: { group: true } });
   if (!seat || seat.userId !== userId || !seat.orderId) return { ok: false, error: "NOT_FOUND" };
-  if (seat.status !== "paid" || seat.group.status !== "expired") return { ok: false, error: "NOT_PAID" };
+  const late = seat.status === "late";
+  if (!late && (seat.status !== "paid" || seat.group.status !== "expired")) return { ok: false, error: "NOT_PAID" };
   const { refundWindowDays } = await getPricing();
-  if (Date.now() > seat.group.expiresAt.getTime() + refundWindowDays * DAY_MS) return { ok: false, error: "WINDOW" };
-  return refundOrder(seat.orderId, "group_expired");
+  const from = late ? (seat.paidAt ?? seat.updatedAt) : seat.group.expiresAt;
+  if (Date.now() > from.getTime() + refundWindowDays * DAY_MS) return { ok: false, error: "WINDOW" };
+  return refundOrder(seat.orderId, late ? "group_late" : "group_expired");
 }

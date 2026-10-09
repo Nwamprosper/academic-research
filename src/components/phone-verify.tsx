@@ -10,8 +10,11 @@ import { useSafeTransition } from "./use-safe-transition";
 
 const P = BILLING_COPY.phone;
 
-/** Phone number, then the 6-digit SMS code; refreshes the page once the number is verified. */
-export function PhoneVerify() {
+/**
+ * Phone number, then the 6-digit SMS code; refreshes the page once the number is verified. `again` is the
+ * masked number of an account whose verification ended with "Sign out of all devices".
+ */
+export function PhoneVerify({ again }: { again?: string | null }) {
   const router = useRouter();
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -50,8 +53,8 @@ export function PhoneVerify() {
 
   return (
     <Card>
-      <h2 className="text-base font-semibold text-ink">{P.title}</h2>
-      <p className="mt-1 text-sm text-muted">{P.body}</p>
+      <h2 className="text-base font-semibold text-ink">{again ? P.againTitle : P.title}</h2>
+      <p className="mt-1 text-sm text-muted">{again ? P.againBody(again) : P.body}</p>
       <form onSubmit={send} className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="flex-1">
           <Label htmlFor="phone-number">{P.label}</Label>

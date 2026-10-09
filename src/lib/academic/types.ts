@@ -22,6 +22,9 @@ export type PaperDraft = {
   isOpenAccess: boolean;
   oaPdfUrl: string | null;
   citedByCount: number | null;
+  isRetracted: boolean;
+  /** ISO country codes of the authors' institutions. */
+  authorCountries: string[];
   sources: PaperSource[];
 };
 

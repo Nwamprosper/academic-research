@@ -9,6 +9,8 @@ import { estimateCostUsd } from "@/lib/billing/cost";
 import type { Brief } from "@/lib/brief/schema";
 import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
 import { db } from "@/lib/db";
+import { placedFigureIds } from "@/lib/figures/markdown";
+import { figuresForWriting, promptFigure } from "@/lib/figures/service";
 import { GenerationInputError } from "@/lib/generation/config";
 import { buildReferences, toDisplayContent } from "@/lib/generation/render";
 import { ensureIngested, retrievalBackend, type UsageRecord } from "@/lib/generation/store";
@@ -23,6 +25,7 @@ import type { ResolvedTemplate } from "@/lib/templates/schema";
 import { loadDerivedText, ensureFilesIndexed } from "@/lib/uploads/index-file";
 import { plainOf } from "@/lib/uploads/derived";
 import { mergeReferences, numberingOk, outlineOf, placeholdersIn } from "./assemble";
+import { ownReferenceEntries, splitOwnReferences } from "./own-references";
 import { finishFit } from "./fit";
 import { memoryBlock, mergeMemory, parseMemoryOutput, memorySchema, type ProjectMemory } from "./memory";
 import { sectionBatches, type PlannedSegment } from "./plan";
@@ -173,8 +176,12 @@ export async function writeChapter(
   const studentChapters = studentChaptersFor(segment, input.done, ctx.plan);
   const options = validationFor(segment);
   let model = resolveRoute(task).model;
+  const placedElsewhere = new Set(input.done.filter((d) => d.key !== segment.key).flatMap((d) => placedFigureIds(d.rawContent)));
+  const allFigures = (await figuresForWriting(ctx.userId, ctx.projectId)).filter((f) => !placedElsewhere.has(f.id));
 
   for (let index = parts.length; index < batches.length; index++) {
+    const placedHere = new Set(parts.flatMap((p) => placedFigureIds(p.raw)));
+    const figures = allFigures.filter((f) => !placedHere.has(f.id)).map(promptFigure);
     const batch = batches[index];
     const focus = `${segment.title}: ${batch.sections.map((s) => s.title).join(", ")}`;
     const context = await retrieveFor(ctx, sources, focus, task, topKFor(segment, batch.sections.length));
@@ -190,6 +197,7 @@ export async function writeChapter(
       previous: index > 0 ? shorten(parts.map((p) => p.raw).join("\n\n"), 12_000) : undefined,
       revision: input.revision,
       sources: { papers: context.papers.filter((p) => p.chunkCount > 0).length, files: context.files.filter((f) => f.chunkCount > 0).length },
+      figures,
     });
     let text = "";
     let report: CitationReport | null = null;
@@ -257,7 +265,9 @@ async function uploadText(ctx: WriteContext, fileIds: string[]): Promise<string>
  * under the template headings.
  */
 export async function fitUpload(ctx: WriteContext, segment: PlannedSegment, input: { fileIds: string[]; memory: ProjectMemory }): Promise<SegmentOutput> {
-  const original = await uploadText(ctx, input.fileIds);
+  const uploaded = await uploadText(ctx, input.fileIds);
+  if (!uploaded) throw new GenerationInputError(FULL_DOCUMENT_COPY.errors.noUpload);
+  const { body: original, entries } = splitOwnReferences(uploaded);
   if (!original) throw new GenerationInputError(FULL_DOCUMENT_COPY.errors.noUpload);
   const heading = chapterHeading(segment, ctx.chaptered);
   const hasObjectives = input.memory.objectives.length > 0 || input.memory.research_questions.length > 0;
@@ -279,7 +289,7 @@ export async function fitUpload(ctx: WriteContext, segment: PlannedSegment, inpu
   if (fitted.checks.kept_original) {
     console.info(JSON.stringify({ event: "full_document.fit_kept_original", documentId: ctx.documentId, key: segment.key, added: fitted.added.length }));
   }
-  return { content: fitted.markdown, rawContent: fitted.markdown, checks: fitted.checks, model };
+  return { content: fitted.markdown, rawContent: fitted.markdown, checks: fitted.checks, model, references: ownReferenceEntries(entries) };
 }
 
 /* ---------------------------------------------------------------- prelims and abstract */

@@ -1,18 +1,28 @@
-import type { Metadata } from "next";
-import { Inter, Manrope, Source_Serif_4 } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { DM_Sans, Fraunces, Source_Serif_4 } from "next/font/google";
 import { ThemeSync } from "@/components/theme-toggle";
 import { APP_DESCRIPTION, APP_NAME } from "@/lib/copy";
 import { displayScript } from "@/lib/display";
 import "./globals.css";
 
 // The typeface follows the text size (globals.css); only the default size's font is preloaded.
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const manrope = Manrope({ subsets: ["latin"], variable: "--font-manrope", display: "swap", preload: false });
+const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap" });
+const fraunces = Fraunces({ subsets: ["latin"], variable: "--font-fraunces", display: "swap", axes: ["opsz"] });
 const sourceSerif = Source_Serif_4({ subsets: ["latin"], variable: "--font-source-serif", display: "swap", preload: false });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.APP_URL || "https://libresci.com"),
   title: { default: APP_NAME, template: `%s · ${APP_NAME}` },
   description: APP_DESCRIPTION,
+  applicationName: APP_NAME,
+  openGraph: { siteName: APP_NAME, type: "website", locale: "en_GB" },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f6f8fa" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a1b2b" },
+  ],
 };
 
 /** Runs before first paint: stored choice wins, otherwise follow the OS. */
@@ -24,7 +34,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       lang="en"
       data-theme="light"
       data-size="md"
-      className={`${inter.variable} ${manrope.variable} ${sourceSerif.variable}`}
+      className={`${dmSans.variable} ${fraunces.variable} ${sourceSerif.variable}`}
       suppressHydrationWarning
     >
       <head>

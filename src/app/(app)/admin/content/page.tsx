@@ -159,11 +159,13 @@ async function LegalTab({ params }: { params: Params }) {
 
           {opened && (
             <>
-              {opened.status === "draft" && (
+              {(opened.status === "draft" || opened.status === "scheduled") && (
                 <div className="flex flex-wrap gap-2">
-                  <ConfirmForm action={publishLegalAction} label={K.publish} variant="primary" summary={K.publishSummary(opened.material)}>
-                    <input type="hidden" name="id" value={opened.id} />
-                  </ConfirmForm>
+                  {opened.status === "draft" && (
+                    <ConfirmForm action={publishLegalAction} label={K.publish} variant="primary" summary={K.publishSummary(opened.material)}>
+                      <input type="hidden" name="id" value={opened.id} />
+                    </ConfirmForm>
+                  )}
                   <ConfirmForm action={retireLegalAction} label={K.retire} variant="danger" summary={K.retireSummary}>
                     <input type="hidden" name="id" value={opened.id} />
                   </ConfirmForm>

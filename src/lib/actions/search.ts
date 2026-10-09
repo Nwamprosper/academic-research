@@ -14,6 +14,7 @@ import { SEARCH_COPY } from "@/lib/copy";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import { db } from "@/lib/db";
 import { guidedProjectFields } from "@/lib/projects/guided";
+import { takeRateHit } from "@/lib/security/rate-limit";
 import { requireUser } from "@/lib/session";
 import { cleanTopic, normalizeTopic } from "@/lib/topic";
 import { homeRouteFor, isGuidedWorkType, isMaterialsFirst, normaliseWorkType, resolveProjectType, type MaterialsFirstType } from "@/lib/work-types";
@@ -174,6 +175,7 @@ export async function startResearchAction(_prev: FormState, formData: FormData):
     redirect(`/projects/${existing.id}`);
   }
   const run = { query: existing?.topic ?? topic, filters };
+  if (!(await takeRateHit("search", user.id))) return { error: SEARCH_COPY.tooFast };
   const fetched = await fetchPapers(run);
   if (fetched.failure) return fetched.failure;
   const { result } = fetched;
@@ -202,6 +204,7 @@ export async function refineSearchAction(projectId: string, _prev: FormState, fo
   if (read.error !== undefined) return { error: read.error };
 
   const run = { query: project.topic, filters: read.filters };
+  if (!(await takeRateHit("search", user.id))) return { error: SEARCH_COPY.tooFast };
   const fetched = await fetchPapers(run);
   if (fetched.failure) return fetched.failure;
   const { result } = fetched;
@@ -229,6 +232,7 @@ export async function findPapersForMaterialsAction(projectId: string, _prev: For
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
 
   const run = { query: cleanTopic(parsed.data), filters: { ...EMPTY_FILTERS } };
+  if (!(await takeRateHit("search", user.id))) return { error: SEARCH_COPY.tooFast };
   const fetched = await fetchPapers(run);
   if (fetched.failure) return fetched.failure;
 

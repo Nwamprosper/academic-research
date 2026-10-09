@@ -7,6 +7,7 @@ import { groupSeatPrice } from "@/lib/billing/quote";
 import { BILLING_COPY, packageName } from "@/lib/copy/billing";
 import { db } from "@/lib/db";
 import { myGroups, poolGroups } from "@/lib/groups/service";
+import { maskPhone } from "@/lib/phone/format";
 import { requireUser } from "@/lib/session";
 
 export const metadata = { title: BILLING_COPY.groups.title };
@@ -21,10 +22,11 @@ export default async function GroupsPage() {
     getPricing(),
     poolGroups(),
     myGroups(user.id),
-    db.user.findUnique({ where: { id: user.id }, select: { phoneVerifiedAt: true } }),
+    db.user.findUnique({ where: { id: user.id }, select: { phoneVerifiedAt: true, phone: true } }),
   ]);
   const seatPrice = new Map(packages.map((p) => [p.id, formatMoney(groupSeatPrice(p.priceMinor, pricing), p.currency)]));
   const phoneVerified = Boolean(account?.phoneVerifiedAt);
+  const again = account?.phone ? maskPhone(account.phone) : null;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-6 sm:px-6">
@@ -35,7 +37,7 @@ export default async function GroupsPage() {
       <p className="mt-2 text-sm text-muted">{G.subtitle}</p>
       {!phoneVerified && (
         <div className="mt-6">
-          <PhoneVerify />
+          <PhoneVerify again={again} />
         </div>
       )}
       <div className="mt-6">

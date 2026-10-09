@@ -83,7 +83,7 @@ describe("defaults", () => {
   });
 
   it("defines the Free tier and the paid tier", () => {
-    expect(PLAN_DEFAULTS.free).toMatchObject({ freeWallet: 150, slideCap: 5, uploadKinds: ["pdf"], exportFormats: ["pdf"], exportWatermark: true, documentPreview: true });
+    expect(PLAN_DEFAULTS.free).toMatchObject({ freeWallet: 1050, slideCap: 5, uploadKinds: ["pdf"], exportFormats: ["pdf"], exportWatermark: true, documentPreview: true });
     expect(PLAN_DEFAULTS.free.documentKinds).toContain("presentation");
     expect(PLAN_DEFAULTS.free.documentKinds).not.toContain("full-higher-degree");
     expect(PLAN_DEFAULTS.paid).toMatchObject({ exportFormats: ["pdf", "docx", "citations"], exportWatermark: false, versionHistory: true, documentPreview: false });

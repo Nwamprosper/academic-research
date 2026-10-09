@@ -77,7 +77,7 @@ export function CoinMeter({ initial }: { initial: WalletSummary }) {
         <span
           key={drop.key}
           aria-hidden="true"
-          className="animate-coin-drop pointer-events-none absolute left-1/2 top-full z-40 mt-1 -translate-x-1/2 rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] font-semibold tabular-nums text-white shadow-pop"
+          className="animate-coin-drop pointer-events-none absolute left-1/2 top-full z-40 mt-1 -translate-x-1/2 rounded-full bg-accent px-2 py-0.5 text-[0.6875rem] font-semibold tabular-nums text-on-accent shadow-pop"
         >
           −{drop.amount}
         </span>
@@ -134,7 +134,7 @@ export function CoinMeter({ initial }: { initial: WalletSummary }) {
             <Link
               href={actionHref}
               onClick={() => setOpen(false)}
-              className="flex h-8 items-center justify-center rounded-lg bg-accent text-xs font-semibold text-white transition-colors hover:bg-accent/90"
+              className="flex h-8 items-center justify-center rounded-lg bg-accent text-xs font-semibold text-on-accent transition-colors hover:bg-accent/90"
             >
               {summary.canTopUp ? COINS_COPY.topUp : COINS_COPY.upgrade}
             </Link>

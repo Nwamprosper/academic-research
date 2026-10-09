@@ -56,6 +56,7 @@ vi.mock("../image", () => ({ IMAGE_TASK: "image-read", readImage: mocks.readImag
 vi.mock("../index-file", () => ({ indexProjectFile: mocks.indexProjectFile }));
 vi.mock("@/lib/templates/format-guide-ai", () => ({ analyseFormatGuide: mocks.analyseFormatGuide }));
 vi.mock("@/lib/full-document/runner", () => ({ chapterUploadReady: mocks.chapterUploadReady }));
+vi.mock("@/lib/analysis/service", () => ({ deleteDatasetBlobs: async () => {} }));
 
 import {
   authoriseUploadToken,

@@ -1,11 +1,17 @@
 import "server-only";
+import { raiseAlert } from "@/lib/admin/alerts";
 import { db } from "@/lib/db";
 import { renewSubscription, settlePayment, type SettleResult } from "../fulfil";
 import { graceEnd } from "../payment-state";
 import { cardFingerprint, listSubscriptions, toMinor, verifyTransaction, type FlutterwaveTransaction } from "./client";
+import { matchRenewal } from "./match";
 
 function log(event: string, detail: Record<string, unknown> = {}) {
   console.info(JSON.stringify({ event: `flutterwave.${event}`, ...detail }));
+}
+
+async function alert(input: Parameters<typeof raiseAlert>[0]) {
+  await raiseAlert(input).catch((error) => log("alert_failed", { error: error instanceof Error ? error.message : "UnknownError" }));
 }
 
 function normalise(status: string): "success" | "failed" | "abandoned" | "pending" {
@@ -18,7 +24,7 @@ function normalise(status: string): "success" | "failed" | "abandoned" | "pendin
 
 /**
  * A verified Flutterwave transaction. Our checkouts are matched by tx_ref; anything else with a payment
- * plan is a monthly renewal, matched by the customer's email and the plan.
+ * plan is a monthly renewal, matched by the customer's email and the payment plan (see `matchRenewal`).
  */
 export async function applyFlutterwaveTransaction(tx: FlutterwaveTransaction): Promise<SettleResult> {
   const ours = await db.payment.findUnique({ where: { reference: tx.tx_ref }, select: { id: true, order: { select: { kind: true, userId: true } } } });
@@ -55,17 +61,32 @@ async function linkSubscription(userId: string) {
 
 async function applyRenewal(tx: FlutterwaveTransaction): Promise<SettleResult> {
   const email = tx.customer?.email?.toLowerCase();
-  const planId = tx.payment_plan ?? tx.plan;
-  if (!email || planId == null) return { status: "ignored" };
-  const subscription = await db.subscription.findFirst({
-    where: { customerEmail: { equals: email, mode: "insensitive" }, processor: "flutterwave", status: { in: ["active", "attention", "cancelled"] } },
-    orderBy: { startsAt: "desc" },
-  });
-  if (!subscription) {
-    log("renewal_unmatched", { tx: tx.id });
+  const rawPlan = tx.payment_plan ?? tx.plan;
+  if (!email || rawPlan == null) return { status: "ignored" };
+  const planId = String(rawPlan);
+  const status = normalise(tx.status);
+  const [candidates, planPackages] = await Promise.all([
+    db.subscription.findMany({
+      where: { customerEmail: { equals: email, mode: "insensitive" }, processor: "flutterwave", status: { in: ["active", "attention", "cancelled"] } },
+      orderBy: { startsAt: "desc" },
+      select: { id: true, userId: true, packageId: true, processorPlanId: true },
+    }),
+    db.packageConfig.findMany({ where: { processorPlanId: planId }, select: { id: true } }),
+  ]);
+  const match = matchRenewal(candidates, planId, planPackages.map((p) => p.id));
+  const detail = { txId: tx.id, planId, email, amount: tx.amount, currency: tx.currency };
+  if (!match) {
+    log("renewal_unmatched", { tx: tx.id, candidates: candidates.length });
+    if (status === "success") {
+      await alert({ type: "payment", severity: "critical", title: `A Flutterwave renewal (transaction ${tx.id}) could not be matched to a plan`, dedupeKey: `renewal-unmatched:${tx.id}`, data: detail });
+    }
     return { status: "ignored" };
   }
-  const status = normalise(tx.status);
+  const subscription = candidates.find((c) => c.id === match.subscriptionId)!;
+  if (!match.exact && status === "success") {
+    log("renewal_inexact", { tx: tx.id, subscriptionId: subscription.id });
+    await alert({ type: "payment", severity: "warning", title: `A Flutterwave renewal (transaction ${tx.id}) was matched by email only`, dedupeKey: `renewal-inexact:${tx.id}`, data: { ...detail, subscriptionId: subscription.id } });
+  }
   if (status === "failed") {
     await db.subscription.update({ where: { id: subscription.id }, data: { status: "attention" } });
     await db.user.updateMany({ where: { id: subscription.userId, planStatus: "active" }, data: { planStatus: "grace", graceUntil: graceEnd(new Date()) } });

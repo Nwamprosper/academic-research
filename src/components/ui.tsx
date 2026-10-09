@@ -6,10 +6,10 @@ export function cx(...classes: (string | false | null | undefined)[]) {
 }
 
 const buttonVariants = {
-  primary: "bg-accent text-white shadow-sm hover:bg-accent-hover",
+  primary: "bg-accent text-on-accent shadow-sm hover:bg-accent-hover enabled:active:bg-accent-pressed",
   inverse: "bg-ink text-canvas shadow-sm hover:opacity-90",
-  secondary: "border border-line bg-surface text-ink hover:bg-sunken",
-  ghost: "text-muted hover:bg-sunken hover:text-ink",
+  secondary: "border border-line bg-surface text-ink hover:border-line-strong hover:bg-sunken enabled:active:bg-line",
+  ghost: "text-muted hover:bg-sunken hover:text-ink enabled:active:bg-line",
   danger: "text-danger hover:bg-danger-bg",
 };
 
@@ -25,7 +25,7 @@ export type ButtonSize = keyof typeof buttonSizes;
 
 export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize = "md", className?: string) {
   return cx(
-    "inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-1 enabled:active:scale-[0.98] motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-60",
+    "inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas enabled:active:scale-[0.98] motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress",
     buttonVariants[variant],
     buttonSizes[size],
     className,
@@ -36,9 +36,17 @@ export function Button({
   variant = "primary",
   size = "md",
   className,
+  loading = false,
+  disabled,
+  children,
   ...props
-}: ComponentProps<"button"> & { variant?: ButtonVariant; size?: ButtonSize }) {
-  return <button className={buttonClass(variant, size, className)} {...props} />;
+}: ComponentProps<"button"> & { variant?: ButtonVariant; size?: ButtonSize; loading?: boolean }) {
+  return (
+    <button className={buttonClass(variant, size, className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
+      {loading && <LoaderGlyph size="button" />}
+      {children}
+    </button>
+  );
 }
 
 const fieldClass =

@@ -113,17 +113,23 @@ export async function joinGroup(userId: string, code: string, ctx: RequestContex
 
 /**
  * A seat was paid (inside fulfilment). The seat is bound to the payer, the group's distinct payers and
- * flags are recounted, and a pending group-seat entitlement waits for activation. Returns false: the tier
+ * flags are recounted, and a pending group-seat entitlement waits for activation. A payment that arrives
+ * after the group filled or its window ended makes the seat "late": not counted, never activated, and
+ * offered the same conversion or refund as a group that missed its minimum. Returns false: the tier
  * changes only when the seat is activated.
  */
 export async function seatPaid(tx: Prisma.TransactionClient, order: Order): Promise<boolean> {
   if (!order.groupSeatId || !order.userId) return false;
   const seat = await tx.groupSeat.findUnique({ where: { id: order.groupSeatId } });
   if (!seat) return false;
+  // Two payments for the last place are settled one after the other.
+  await tx.$queryRaw`SELECT "id" FROM "Group" WHERE "id" = ${seat.groupId} FOR UPDATE`;
+  const group = await tx.group.findUniqueOrThrow({ where: { id: seat.groupId } });
+  const late = !acceptsSeats(groupPhase(group, await getPricing(), new Date()));
   const payment = await tx.payment.findFirst({ where: { orderId: order.id, status: "success" }, select: { payerFingerprint: true } });
   await tx.groupSeat.update({
     where: { id: seat.id },
-    data: { status: "paid", paidAt: new Date(), orderId: order.id, payerFingerprint: payment?.payerFingerprint ?? null },
+    data: { status: late ? "late" : "paid", paidAt: new Date(), orderId: order.id, payerFingerprint: payment?.payerFingerprint ?? null },
   });
   const items = order.items as unknown as { packageId: string; coins: number }[];
   await tx.entitlement.upsert({
@@ -131,7 +137,8 @@ export async function seatPaid(tx: Prisma.TransactionClient, order: Order): Prom
     create: { userId: order.userId, type: "group_seat", packageId: items[0].packageId, coinsGranted: items[0].coins, orderId: order.id, groupSeatId: seat.id, status: "pending" },
     update: {},
   });
-  await refreshGroup(tx, seat.groupId);
+  if (late) log("late_seat", { groupId: seat.groupId });
+  else await refreshGroup(tx, seat.groupId);
   return false;
 }
 
@@ -269,7 +276,7 @@ export async function groupForMember(userId: string, code: string) {
     flagged: group.flagged,
     seat: seat ? { id: seat.id, seatId: seat.status === "pending" ? null : seat.seatId, status: seat.status } : null,
     canActivate: canActivate(phase, group.flagged),
-    canConvert: phase === "expired" && seat?.status === "paid",
+    canConvert: seat?.status === "late" || (phase === "expired" && seat?.status === "paid"),
   };
 }
 

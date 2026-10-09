@@ -7,7 +7,7 @@ import { resolveLayout } from "@/lib/templates/layout";
 import { getActionCost } from "./config";
 import { GateError } from "./errors";
 import { fullDocumentActionFor, type FullDocumentAction } from "./full-document-pricing";
-import { FULL_DOCUMENT_TERMINAL, gateContext, getWallet, getWalletSummary, lockWallet, writeLedger } from "./gate";
+import { assertWritingPace, FULL_DOCUMENT_TERMINAL, gateContext, getWallet, getWalletSummary, lockWallet, writeLedger } from "./gate";
 import { applyCharge, evaluateAction, isPaidPlan } from "./logic";
 import type { ReasonCode, WalletSummary } from "./types";
 
@@ -145,6 +145,7 @@ export async function reserveFullDocument(
   action: FullDocumentAction,
   options: { previewOf?: PreviewPricer; partOf?: PreviewPricer } = {},
 ): Promise<ReserveResult> {
+  await assertWritingPace(userId);
   return db.$transaction(async (tx) => {
     await lockWallet(tx, userId);
     const doc = await tx.fullDocument.findFirst({ where: { id: documentId, userId }, select: { status: true, coinsReserved: true } });
@@ -231,6 +232,7 @@ export async function reholdFullDocument(
   options: { from?: "failed" | "preview"; onHeld?: (tx: Prisma.TransactionClient) => Promise<void> } = {},
 ): Promise<ReserveResult> {
   const from = options.from ?? "failed";
+  await assertWritingPace(userId);
   return db.$transaction(async (tx) => {
     await lockWallet(tx, userId);
     const doc = await tx.fullDocument.findFirst({ where: { id: documentId, userId }, select: { status: true, coinAction: true, coinsCharged: true } });

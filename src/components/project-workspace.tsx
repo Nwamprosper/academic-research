@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { type ReactNode, useMemo, useState } from "react";
 import { hasFilters as filtersActive, type SearchFilters } from "@/lib/academic/filters";
+import { setPaperTierAction } from "@/lib/actions/best-papers";
 import { setPaperPickedAction } from "@/lib/actions/papers";
 import { deleteFileAction } from "@/lib/actions/uploads";
 import type { NextStepPricing } from "@/lib/billing/types";
 import { OUTPUT_COPY, PICKS_COPY, PROJECT_COPY } from "@/lib/copy";
 import { ERROR_COPY, LOADING_COPY } from "@/lib/copy/loading";
+import { BEST_PAPERS_COPY } from "@/lib/copy/best-papers";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import { MAX_PAPERS } from "@/lib/generation/types";
+import type { PaperTier } from "@/lib/papers/best";
 import type { FileItem } from "@/lib/uploads/kinds";
+import { BestPapersButton, type ApprovedPaper } from "./best-papers-dialog";
 import { BookmarkIcon, ChevronDownIcon, FileTextIcon, XIcon } from "./icons";
 import { Loader } from "./loader";
 import { NextStepBar, type PanelState, type ProjectPanelData } from "./next-step-bar";
@@ -33,7 +37,7 @@ export type PaperItem = {
   oaPdfUrl: string | null;
 };
 
-export type PickItem = { id: string; title: string; authors: string; year: number | null };
+export type PickItem = { id: string; title: string; authors: string; year: number | null; tier: PaperTier };
 
 type SortKey = keyof typeof PICKS_COPY.sorts;
 
@@ -45,7 +49,7 @@ const IDEAL_MAX = 15;
 function toPick(paper: PaperItem): PickItem {
   const names = paper.authors.split(", ");
   const authors = names.length > 2 ? `${names.slice(0, 2).join(", ")} et al.` : paper.authors;
-  return { id: paper.id, title: paper.title, authors, year: paper.year };
+  return { id: paper.id, title: paper.title, authors, year: paper.year, tier: "core" };
 }
 
 function sortPapers(papers: PaperItem[], sort: SortKey): PaperItem[] {
@@ -79,6 +83,7 @@ export function ProjectWorkspace({
   const filtered = Boolean(filters && filtersActive(filters));
   const [picks, setPicks] = useState(initialPicks);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [panel, setPanel] = useState<PanelState>({ open: false, focus: null });
   const [savingIds, setSavingIds] = useState<ReadonlySet<string>>(new Set());
   const [sort, setSort] = useState<SortKey>("relevant");
@@ -116,7 +121,34 @@ export function ProjectWorkspace({
     }
   }
 
-  const room = Math.max(0, MAX_PAPERS - picks.length);
+  async function moveTier(item: PickItem, tier: PaperTier) {
+    if (savingIds.has(item.id)) return;
+    const apply = (t: PaperTier) => setPicks((prev) => prev.map((p) => (p.id === item.id ? { ...p, tier: t } : p)));
+    apply(tier);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await setPaperTierAction(projectId, item.id, tier);
+      if (!result.ok) {
+        apply(item.tier);
+        setError(result.message);
+      }
+    } catch {
+      apply(item.tier);
+      setError(PICKS_COPY.failed);
+    }
+  }
+
+  function approved(list: ApprovedPaper[], message: string) {
+    const ids = new Set(list.map((p) => p.id));
+    setPicks((prev) => [...list, ...prev.filter((p) => !ids.has(p.id))]);
+    setError(null);
+    setNotice(message);
+  }
+
+  const corePicks = picks.filter((p) => p.tier === "core");
+  const reservePicks = picks.filter((p) => p.tier === "reserve");
+  const room = Math.max(0, MAX_PAPERS - corePicks.length);
   const topCandidates = sorted.filter((p) => !pickedIds.has(p.id)).slice(0, Math.min(TOP_PICK, room));
 
   async function selectTop() {
@@ -155,13 +187,14 @@ export function ProjectWorkspace({
                       ))}
                     </select>
                   </label>
+                  <span className="ml-auto" />
+                  <BestPapersButton projectId={projectId} onApproved={approved} />
                   <Button
                     variant="secondary"
                     size="sm"
                     onClick={selectTop}
                     disabled={selectingTop || topCandidates.length === 0}
                     aria-busy={selectingTop}
-                    className="ml-auto"
                   >
                     {selectingTop ? <Loader silent className="text-xs" /> : null}
                     {selectingTop ? PICKS_COPY.selectingTop : PICKS_COPY.selectTop(TOP_PICK)}
@@ -174,6 +207,11 @@ export function ProjectWorkspace({
           {error && (
             <p role="alert" className="mb-4 rounded-xl bg-danger-bg px-4 py-3 text-sm text-danger">
               {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="mb-4 rounded-xl bg-oa-bg px-4 py-3 text-sm text-oa">
+              {notice}
             </p>
           )}
 
@@ -213,10 +251,33 @@ export function ProjectWorkspace({
         </section>
 
         <aside className="space-y-5 @4xl:sticky @4xl:top-20 @4xl:self-start" aria-label={PICKS_COPY.title}>
-          <SideCard title={PICKS_COPY.cardTitle} count={PICKS_COPY.papersCount(picks.length)} defaultOpen>
-            <SelectionMeter count={picks.length} />
+          <SideCard title={PICKS_COPY.cardTitle} count={PICKS_COPY.papersCount(corePicks.length)} defaultOpen>
+            <SelectionMeter count={corePicks.length} />
             <div className="mt-3 max-h-[calc(50dvh-6rem)] overflow-y-auto">
-              <PicksList picks={picks} hrefFor={paperHref} savingIds={savingIds} onRemove={(item) => setPicked(item, false)} />
+              {reservePicks.length > 0 && <p className="mb-1 px-1 text-xs font-semibold text-ink">{BEST_PAPERS_COPY.picksCore}</p>}
+              <PicksList
+                picks={corePicks}
+                hrefFor={paperHref}
+                savingIds={savingIds}
+                onRemove={(item) => setPicked(item, false)}
+                onMove={reservePicks.length > 0 ? (item) => moveTier(item, "reserve") : undefined}
+              />
+              {reservePicks.length > 0 && (
+                <div className="mt-3 border-t border-line pt-3">
+                  <p className="flex items-baseline justify-between px-1 text-xs font-semibold text-ink">
+                    {BEST_PAPERS_COPY.picksReserve}
+                    <span className="font-normal tabular-nums text-faint">{reservePicks.length}</span>
+                  </p>
+                  <p className="mb-2 px-1 text-[0.6875rem] text-muted">{BEST_PAPERS_COPY.reserveHint}</p>
+                  <PicksList
+                    picks={reservePicks}
+                    hrefFor={paperHref}
+                    savingIds={savingIds}
+                    onRemove={(item) => setPicked(item, false)}
+                    onMove={(item) => moveTier(item, "core")}
+                  />
+                </div>
+              )}
               {readyFiles.length > 0 && <MaterialsList files={readyFiles} uploads={uploads} />}
             </div>
           </SideCard>
@@ -230,7 +291,7 @@ export function ProjectWorkspace({
 
       <NextStepBar
         projectId={projectId}
-        count={picks.length}
+        count={corePicks.length}
         pricing={pricing}
         data={panelData}
         uploads={uploads}
@@ -291,11 +352,14 @@ function PicksList({
   hrefFor,
   savingIds,
   onRemove,
+  onMove,
 }: {
   picks: PickItem[];
   hrefFor: (id: string) => string;
   savingIds: ReadonlySet<string>;
   onRemove: (item: PickItem) => void;
+  /** Moves a paper to the other tier (Core to Reserve, or Reserve to Core). */
+  onMove?: (item: PickItem) => void;
 }) {
   if (picks.length === 0) {
     return (
@@ -320,6 +384,17 @@ function PicksList({
               {[pick.authors, pick.year].filter(Boolean).join(" · ")}
             </span>
           </Link>
+          {onMove && (
+            <button
+              type="button"
+              onClick={() => onMove(pick)}
+              disabled={savingIds.has(pick.id)}
+              className="shrink-0 pt-0.5 text-[0.6875rem] font-semibold text-muted hover:text-accent-ink"
+              aria-label={pick.tier === "core" ? BEST_PAPERS_COPY.moveToReserveLabel(pick.title) : BEST_PAPERS_COPY.moveToCoreLabel(pick.title)}
+            >
+              {pick.tier === "core" ? BEST_PAPERS_COPY.moveToReserve : BEST_PAPERS_COPY.moveToCore}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onRemove(pick)}
