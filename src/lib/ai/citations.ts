@@ -119,7 +119,7 @@ export type ValidateOptions = {
   requireCitations?: boolean;
 };
 
-const HEDGE_RE =
+export const HEDGE_RE =
   /not reported in the source|not reported|do(?:es)? not (?:report|address|provide|state|mention)|insufficient|cannot be determined|no (?:information|evidence) (?:is|was) (?:provided|available)|based on (?:the )?abstract only|beyond the scope/i;
 
 function checkRef(ref: ParsedRef, ctx: BuiltContext, repairPages: boolean): CheckedRef {
@@ -166,7 +166,7 @@ function normaliseDoi(doi: string): string {
 }
 
 /** Moves a marker written after the full stop back before it, so it stays with its sentence. */
-function attachTrailingMarkers(text: string): string {
+export function attachTrailingMarkers(text: string): string {
   return text.replace(/([.!?])\s*((?:\[\s*[PF]\d[^\]\n]*\]\s*)+)/g, (_, stop: string, markers: string) => ` ${markers.trim()}${stop} `);
 }
 
@@ -373,13 +373,19 @@ export function formatReference(p: ContextPaper, inText: string): string {
 /** Stored Paper metadata a reference entry is built from (never model text). */
 export type ReferencePaper = Pick<ContextPaper["paper"], "authors" | "year" | "title" | "venue" | "doi" | "landingUrl">;
 
-export type CitationStyleId = "harvard" | "apa";
+export type CitationStyleId = "harvard" | "apa" | "mla" | "chicago" | "vancouver" | "ieee";
 
 /** A formatted reference split around the venue, so a renderer can set the venue in italics. */
-export type ReferenceParts = { lead: string; venue: string | null; tail: string };
+export type ReferenceParts = {
+  lead: string;
+  venue: string | null;
+  tail: string;
+  /** Punctuation after the venue (default "."). */
+  venueEnd?: string;
+};
 
 export function joinReferenceParts(parts: ReferenceParts): string {
-  return `${parts.lead}${parts.venue ? ` ${parts.venue}.` : ""}${parts.tail}`.trim();
+  return `${parts.lead}${parts.venue ? ` ${parts.venue}${parts.venueEnd ?? "."}` : ""}${parts.tail}`.trim();
 }
 
 /** The a/b suffix of an in-text label such as "Smith, 2021a". */

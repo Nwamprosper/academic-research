@@ -79,18 +79,19 @@ function Cite({ body, refs }: { body: string; refs: RefMap }) {
   const ids = [...new Set(token.refs.map((r) => r.paperId))];
   const known = ids.filter((id) => refs.has(id));
   const invalid = token.invalid + ids.length - known.length;
+  const numeric = known.length > 0 && known.every((id) => /^[d+]$/.test(refs.get(id)!.inText));
   return (
     <>
       {known.length > 0 && (
         <span className="whitespace-normal">
-          (
+          {numeric ? "" : "("}
           {known.map((id, i) => (
             <Fragment key={id}>
-              {i > 0 && "; "}
+              {i > 0 && (numeric ? ", " : "; ")}
               <CitePart reference={refs.get(id)!} />
             </Fragment>
           ))}
-          )
+          {numeric ? "" : ")"}
         </span>
       )}
       {invalid > 0 && (

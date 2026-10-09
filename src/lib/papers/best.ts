@@ -51,6 +51,7 @@ const SIZES: Partial<Record<WorkType, { core: number; reserve: number }>> = {
   "literature-review": { core: 20, reserve: 8 },
   "journal-article": { core: 15, reserve: 6 },
   "research-proposal": { core: 12, reserve: 5 },
+  "grant-proposal": { core: 12, reserve: 5 },
   "seminar-paper": { core: 12, reserve: 5 },
   "conference-paper": { core: 12, reserve: 5 },
   "term-paper": { core: 10, reserve: 5 },

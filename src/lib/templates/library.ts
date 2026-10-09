@@ -47,6 +47,7 @@ export const DOCUMENT_TYPE_BY_WORK_TYPE: Record<WorkType, DocumentType> = {
   "masters-dissertation": "dissertation",
   "phd-thesis": "thesis",
   "research-proposal": "research_proposal",
+  "grant-proposal": "research_proposal",
   "seminar-paper": "seminar_paper",
   "term-paper": "essay",
   "literature-review": "literature_review",

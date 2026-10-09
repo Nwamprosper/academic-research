@@ -480,6 +480,7 @@ export const ADMIN_COPY = {
       account: "Account",
       data_request: "Data request",
       feedback: "Private feedback",
+      accuracy: "Accuracy problem",
       other: "Other",
     } as Record<string, string>,
     cols: { subject: "Subject", from: "From", topic: "Topic", status: "Status", due: "Reply due", activity: "Last activity" },

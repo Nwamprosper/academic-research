@@ -20,6 +20,7 @@ export const WORK_TYPE_COPY = {
     "literature-review": "Literature review",
     "journal-article": "Journal article",
     "conference-paper": "Conference paper",
+    "grant-proposal": "Grant proposal",
     "technical-report": "Technical report",
     "case-study": "Case study report",
     "capstone-project": "Capstone project",

@@ -153,7 +153,7 @@ export type AttentionItem = { id: string; label: string; count: number; href: st
 export async function attentionItems(): Promise<AttentionItem[]> {
   const rules = await getPricing();
   const now = Date.now();
-  const [alerts, critical, groups, newTickets, overdue, stuckPayments, scheduled] = await Promise.all([
+  const [alerts, critical, groups, newTickets, overdue, stuckPayments, scheduled, accuracy] = await Promise.all([
     db.adminAlert.count({ where: { status: "open" } }),
     db.adminAlert.count({ where: { status: "open", severity: "critical" } }),
     db.group.count({ where: { flagged: true, reviewedAt: null, status: { not: "expired" } } }),
@@ -170,12 +170,14 @@ export async function attentionItems(): Promise<AttentionItem[]> {
     }),
     db.payment.count({ where: { status: "pending", createdAt: { lt: new Date(now - 30 * 60_000), gt: new Date(now - 2 * 86_400_000) } } }),
     db.configChange.count({ where: { status: "scheduled" } }),
+    db.supportTicket.count({ where: { category: "accuracy", status: { not: "resolved" } } }),
   ]);
   const items: AttentionItem[] = [
     { id: "critical", label: "Critical alerts", count: critical, href: "/admin/alerts", tone: "bad" },
     { id: "alerts", label: "Open alerts", count: alerts - critical, href: "/admin/alerts", tone: "warn" },
     { id: "groups", label: "Groups waiting for review", count: groups, href: "/admin/groups?tab=review", tone: "warn" },
     { id: "overdue", label: "Tickets past their response target", count: overdue, href: "/admin/support?status=overdue", tone: "bad" },
+    { id: "accuracy", label: "Open accuracy problem reports", count: accuracy, href: "/admin/support?category=accuracy", tone: "bad" },
     { id: "tickets", label: "New support tickets", count: newTickets, href: "/admin/support", tone: "warn" },
     { id: "payments", label: "Payments pending for over 30 minutes", count: stuckPayments, href: "/admin/orders?tab=reconcile", tone: "warn" },
     { id: "scheduled", label: "Scheduled price changes", count: scheduled, href: "/admin/config", tone: "warn" },

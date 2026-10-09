@@ -6,7 +6,7 @@ import { attachReferral, normaliseReferralCode } from "./service";
 export const REFERRAL_COOKIE = "ar_ref";
 export const REFERRAL_COOKIE_MAX_AGE = 30 * 24 * 60 * 60;
 
-/** The referral code from a link opened in this browser (`/r/CODE`), if any. */
+/** The referral code from a link opened in this browser (`/join/CODE`, or the older `/r/CODE`), if any. */
 export async function referralCookie(): Promise<string | null> {
   const store = await cookies().catch(() => null);
   return normaliseReferralCode(store?.get(REFERRAL_COOKIE)?.value);

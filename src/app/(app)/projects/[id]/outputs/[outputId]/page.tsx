@@ -1,3 +1,4 @@
+import { QualityPanel } from "@/components/quality-panel";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -16,6 +17,7 @@ import { EXPORT_COPY } from "@/lib/copy/export";
 import { outlineUnits } from "@/lib/corrections/outline";
 import { CORRECTABLE_TASKS, correctionsHref } from "@/lib/corrections/types";
 import { listExports, loadReferencePapers } from "@/lib/export/queries";
+import { appearanceOrder } from "@/lib/export/html";
 import { citationStyleOf, styleReferences } from "@/lib/export/references";
 import { getPlanConfig } from "@/lib/billing/config";
 import { previewActions } from "@/lib/billing/gate";
@@ -130,7 +132,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
   };
   const style = citationStyleOf(output.project.citationStyle);
   const storedRefs = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
-  const refs = style === "harvard" ? storedRefs : styleReferences(storedRefs, await loadReferencePapers(storedRefs), style);
+  const refs = style === "harvard" ? storedRefs : styleReferences(storedRefs, await loadReferencePapers(storedRefs), style, appearanceOrder(output.content ?? ""));
   const validation = output.validation as StoredValidation | null;
   const finished = (output.status === "complete" || output.status === "flagged") && output.content;
   const chaptered = CHAPTER_KINDS.has(kind);
@@ -419,7 +421,8 @@ export default async function OutputPage({ params, searchParams }: Params) {
               </section>
             )}
             {qaPrice && <FollowUpQuestion projectId={projectId} outputId={output.id} coins={qaPrice.coins} />}
-            {!itPreview && <RatingPrompt trigger={kind === "summary" ? "summary" : "task"} workType={output.project.projectType ?? undefined} graceSeconds={(await getFeedbackConfig()).promptRules.sessionGraceSeconds} />}
+            {validation?.quality && finished && <QualityPanel quality={validation.quality} outputId={output.id} />}
+            {!itPreview && <RatingPrompt outputId={output.id} trigger={kind === "summary" ? "summary" : "task"} workType={output.project.projectType ?? undefined} graceSeconds={(await getFeedbackConfig()).promptRules.sessionGraceSeconds} />}
           </div>
         )}
       </div>

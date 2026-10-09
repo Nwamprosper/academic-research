@@ -1,3 +1,5 @@
+import { documentQuality } from "@/lib/quality/document";
+import { effectiveTier } from "@/lib/quality/tier";
 import "server-only";
 import type { FullDocument, DocumentSegment } from "@/generated/prisma/client";
 import { AIConfigError } from "@/lib/ai/errors";
@@ -70,7 +72,7 @@ const FINISHED = [...FINISHED_STATUSES];
 
 type DocRow = FullDocument & {
   segments: DocumentSegment[];
-  project: { id: string; topic: string; title: string | null; projectType: string | null; briefJson: unknown; briefConfirmedAt: Date | null };
+  project: { id: string; topic: string; title: string | null; projectType: string | null; qualityTier: string | null; briefJson: unknown; briefConfirmedAt: Date | null };
 };
 
 /** What a segment row keeps besides its checks: rewrite count, revision request and finished batches. */
@@ -106,7 +108,7 @@ async function loadDocument(documentId: string): Promise<DocRow | null> {
     where: { id: documentId },
     include: {
       segments: { orderBy: { order: "asc" } },
-      project: { select: { id: true, topic: true, title: true, projectType: true, briefJson: true, briefConfirmedAt: true } },
+      project: { select: { id: true, topic: true, title: true, projectType: true, qualityTier: true, briefJson: true, briefConfirmedAt: true } },
     },
   });
 }
@@ -120,6 +122,8 @@ function promptBrief(brief: Brief | null, setup: DocumentSetup, workType: string
   if (!brief) return null;
   return { ...brief, project_type: workType as Brief["project_type"], supervisor: setup.supervisor || brief.supervisor };
 }
+
+const priorityDocument = (doc: DocRow) => effectiveTier(doc.project) === "priority";
 
 function contextFor(doc: DocRow, plan: PlannedSegment[], usage: UsageRecord[]): WriteContext {
   const setup = readSetup(doc.setup);
@@ -137,6 +141,7 @@ function contextFor(doc: DocRow, plan: PlannedSegment[], usage: UsageRecord[]): 
     chaptered: isChapteredWorkType(doc.workType),
     documentLabel: FULL_DOCUMENT_COPY.documentTypes[action] ?? FULL_DOCUMENT_COPY.documentTypes["full-document"],
     usage,
+    strict: effectiveTier(doc.project) === "priority",
   };
 }
 
@@ -597,6 +602,7 @@ async function finishDocument(doc: DocRow, options: { preview?: boolean } = {}) 
     select: { inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, costEstimateUsd: true },
   });
   const route = resolveRoute("full-chapter");
+  const quality = priorityDocument(doc) ? documentQuality(doc.segments.map((s) => s.checks), entries) : null;
   await db.$transaction(async (tx) => {
     const fresh = await tx.fullDocument.findUnique({ where: { id: doc.id }, select: { status: true, outputId: true } });
     if (!fresh || fresh.outputId || isSettled(fresh.status)) return;
@@ -612,6 +618,7 @@ async function finishDocument(doc: DocRow, options: { preview?: boolean } = {}) 
         content,
         rawContent,
         references: { entries, sourceOrder: readSetup(doc.setup).sourceOrder, ownChapters } as object,
+        ...(quality ? { validation: { quality } as object } : {}),
         inputPaperIds: readSetup(doc.setup).sourceOrder.paperIds,
         inputTokens: generations.reduce((s, g) => s + g.inputTokens, 0),
         outputTokens: generations.reduce((s, g) => s + g.outputTokens, 0),

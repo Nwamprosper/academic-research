@@ -23,7 +23,7 @@ export const EXPORT_COPY = {
   downloadMenu: "Download",
   downloadMenuLabel: "Choose a file type and reference style",
   locked: "Included in every package",
-  styles: { apa: "APA (7th edition)", harvard: "Harvard" },
+  styles: { apa: "APA (7th edition)", harvard: "Harvard", mla: "MLA (9th edition)", chicago: "Chicago (author-date)", vancouver: "Vancouver", ieee: "IEEE" },
   currentStyle: "Used on this page",
   preparing: "Preparing your PDF…",
   downloading: "Your PDF is downloading.",

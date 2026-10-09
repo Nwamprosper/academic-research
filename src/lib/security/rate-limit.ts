@@ -28,6 +28,8 @@ export const RATE_LIMITS = {
   analysis: { limit: 30, windowMs: 10 * MINUTE },
   /** Private comments from the Help Centre, per account or network. */
   privateComment: { limit: 5, windowMs: 60 * MINUTE },
+  /** Accuracy problem reports, per account. */
+  accuracyReport: { limit: 5, windowMs: 60 * MINUTE },
   /** Ratings and prompt answers, per account. */
   rating: { limit: 10, windowMs: 60 * MINUTE },
   /** Product events sent by the browser, per account or network. */

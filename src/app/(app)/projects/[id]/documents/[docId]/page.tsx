@@ -1,3 +1,4 @@
+import { QualityPanel } from "@/components/quality-panel";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -26,11 +27,12 @@ import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { db } from "@/lib/db";
 import { listExports, loadReferencePapers } from "@/lib/export/queries";
+import { appearanceOrder } from "@/lib/export/html";
 import { citationStyleOf, styleReferences } from "@/lib/export/references";
 import { frontContentOf } from "@/lib/full-document/print";
 import { getDocumentView, planOf } from "@/lib/full-document/runner";
 import { documentNounFor, isChapteredWorkType } from "@/lib/full-document/types";
-import type { StoredReference } from "@/lib/generation/types";
+import type { StoredReference, StoredValidation } from "@/lib/generation/types";
 import { chapterVersions } from "@/lib/it-report/rewrite";
 import { requireUser } from "@/lib/session";
 import { screenLayout } from "@/lib/templates/layout";
@@ -92,12 +94,12 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
   };
 
   const output = view.outputId
-    ? await db.generation.findFirst({ where: { id: view.outputId, userId: user.id }, select: { id: true, content: true, references: true } })
+    ? await db.generation.findFirst({ where: { id: view.outputId, userId: user.id }, select: { id: true, content: true, references: true, validation: true } })
     : null;
   const style = citationStyleOf(doc.project.citationStyle);
   const storedRefs = (output?.references as { entries?: StoredReference[]; ownChapters?: string[] } | null) ?? null;
   const entries = storedRefs?.entries ?? [];
-  const refs = output ? (style === "harvard" ? entries : styleReferences(entries, await loadReferencePapers(entries), style)) : [];
+  const refs = output ? (style === "harvard" ? entries : styleReferences(entries, await loadReferencePapers(entries), style, appearanceOrder(output.content ?? ""))) : [];
   const cited = refs.filter((r) => r.cited);
   const exportLock = exportFormatState(plan, "pdf", user.planStatus);
   const lapsedMessage = plan.canExport && user.planStatus === "lapsed" ? EXPORT_COPY.lapsed : undefined;
@@ -183,6 +185,10 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
           canContinue={!plan.documentPreview && plan.documentKinds.includes(view.higherDegree ? "full-higher-degree" : "full-document")}
         />
       </div>
+
+      {output?.content && view.status === "complete" && (output.validation as StoredValidation | null)?.quality && (
+        <QualityPanel quality={(output.validation as StoredValidation).quality!} outputId={output.id} />
+      )}
 
       {output?.content && prices && (
         <div className="mt-8 space-y-6">

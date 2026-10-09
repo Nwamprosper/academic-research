@@ -1,3 +1,4 @@
+import { joinCitationLabels } from "@/lib/ai/citation-styles";
 import { CITE_TOKEN_RE, parseCiteToken, type CiteToken, type StoredReference } from "./types";
 
 export const UNSUPPORTED_FLAG = "[unsupported citation]";
@@ -14,7 +15,7 @@ export function citeText(token: CiteToken, refs: Map<string, StoredReference>): 
   const ids = [...new Set(token.refs.map((r) => r.paperId))];
   const parts = ids.filter((id) => refs.has(id)).map((id) => refs.get(id)!.inText);
   const pieces: string[] = [];
-  if (parts.length) pieces.push(`(${parts.join("; ")})`);
+  if (parts.length) pieces.push(joinCitationLabels(parts));
   if (token.invalid || parts.length < ids.length) pieces.push(UNSUPPORTED_FLAG);
   return pieces.join(" ");
 }

@@ -116,7 +116,7 @@ describe("coins appear only in the header meter", () => {
 
   it("offers APA first and labels the export default by the page's style", () => {
     expect(Object.keys(EXPORT_COPY.styles)[0]).toBe("apa");
-    expect(OUTPUT_COPY.styles).toEqual({ apa: "APA", harvard: "Harvard" });
+    expect(OUTPUT_COPY.styles).toEqual({ apa: "APA", harvard: "Harvard", mla: "MLA", chicago: "Chicago", vancouver: "Vancouver", ieee: "IEEE" });
     expect(IT_REPORT_COPY.detailsButton).toBe("Project details");
   });
 });

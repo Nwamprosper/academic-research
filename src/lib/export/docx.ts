@@ -439,7 +439,7 @@ function blocks(nodes: RootContent[], ctx: Ctx, paragraphStyle: "BodyText" | "Qu
 function referenceParagraphs(list: PrintReference[]): Paragraph[] {
   return list.map((r) => {
     const children = [new TextRun(r.parts.lead)];
-    if (r.parts.venue) children.push(new TextRun(" "), new TextRun({ text: r.parts.venue, italics: true }), new TextRun("."));
+    if (r.parts.venue) children.push(new TextRun(" "), new TextRun({ text: r.parts.venue, italics: true }), new TextRun(r.parts.venueEnd ?? "."));
     if (r.parts.tail) children.push(new TextRun(r.parts.tail));
     return new Paragraph({ style: "Reference", children });
   });

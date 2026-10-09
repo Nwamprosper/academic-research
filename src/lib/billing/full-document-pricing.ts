@@ -19,6 +19,7 @@ const ACTION_BY_WORK_TYPE: Record<WorkType, FullDocumentAction | null> = {
   "masters-dissertation": "full-dissertation",
   "phd-thesis": "full-thesis",
   "research-proposal": "full-proposal",
+  "grant-proposal": "full-proposal",
   "seminar-paper": "full-paper",
   "term-paper": "full-paper",
   "journal-article": "full-paper",

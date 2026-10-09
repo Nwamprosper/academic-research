@@ -15,7 +15,7 @@ import { isHigherDegree } from "@/lib/work-types";
 
 const S = FULL_DOCUMENT_COPY.setup;
 
-const GUIDE_STYLES: Record<string, CitationStyleId> = { apa: "apa", harvard: "harvard" };
+const GUIDE_STYLES: Record<string, CitationStyleId> = { apa: "apa", harvard: "harvard", mla: "mla", chicago: "chicago", vancouver: "vancouver", ieee: "ieee" };
 
 /** `locked`: beyond a Free-plan preview. */
 export type SetupStep = { key: string; text: string; upload: boolean; locked: boolean };

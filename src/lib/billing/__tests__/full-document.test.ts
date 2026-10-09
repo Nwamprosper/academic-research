@@ -176,6 +176,7 @@ describe("fullDocumentActionFor", () => {
       "literature-review": null,
       "journal-article": "full-paper",
       "conference-paper": "full-paper",
+      "grant-proposal": "full-proposal",
       "technical-report": "full-paper",
       "case-study": "full-paper",
       "capstone-project": "full-project",

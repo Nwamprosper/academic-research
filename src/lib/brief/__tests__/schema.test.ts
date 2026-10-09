@@ -58,7 +58,9 @@ describe("normaliseBrief", () => {
     expect(normaliseBrief({ project_type: "" }).project_type).toBe("");
     expect(normaliseBrief({ citation_style: "APA 7" }).citation_style).toBe("apa");
     expect(normaliseBrief({ citation_style: "Harvard referencing" }).citation_style).toBe("harvard");
-    expect(normaliseBrief({ citation_style: "MLA" }).citation_style).toBe("apa");
+    expect(normaliseBrief({ citation_style: "MLA" }).citation_style).toBe("mla");
+    expect(normaliseBrief({ citation_style: "IEEE" }).citation_style).toBe("ieee");
+    expect(normaliseBrief({ citation_style: "Turabian" }).citation_style).toBe("apa");
     expect(normaliseBrief({ citation_style: "" }).citation_style).toBe("apa");
   });
 

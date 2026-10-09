@@ -44,7 +44,7 @@ describe("setCitationStyleAction", () => {
   });
 
   it("rejects unknown styles, other people's projects and signed-out callers without writing", async () => {
-    await expect(setCitationStyleAction("p1", "mla")).resolves.toEqual({ ok: false, message: OUTPUT_COPY.styleFailed });
+    await expect(setCitationStyleAction("p1", "turabian")).resolves.toEqual({ ok: false, message: OUTPUT_COPY.styleFailed });
     await expect(setCitationStyleAction("p2", "apa")).resolves.toEqual({ ok: false, message: OUTPUT_COPY.errors.projectNotFound });
     mocks.getCurrentUser.mockResolvedValue(null);
     await expect(setCitationStyleAction("p1", "apa")).resolves.toMatchObject({ ok: false });

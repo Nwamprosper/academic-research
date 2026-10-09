@@ -21,6 +21,7 @@ export async function loadSelectedPapers(userId: string, projectId: string, only
       topic: true,
       title: true,
       projectType: true,
+      qualityTier: true,
       briefJson: true,
       briefConfirmedAt: true,
       savedPapers: {

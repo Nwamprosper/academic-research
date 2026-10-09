@@ -19,7 +19,7 @@ import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import { printAssets } from "./assets";
 import { buildDocx } from "./docx";
 import { EXPORT_MIME, isDocumentFormat, type DocumentFormat } from "./formats";
-import { buildPrintDocument, type PrintInput } from "./html";
+import { appearanceOrder, buildPrintDocument, type PrintInput } from "./html";
 import { BrowserUnavailableError, renderPdf, type RenderTimings } from "./pdf";
 import { coverFor, exportFileName, loadReferencePapers } from "./queries";
 import { buildPrintReferences, citationStyleOf, isCitationStyle } from "./references";
@@ -129,7 +129,7 @@ export async function createExport(
     cover,
     kind,
     markdown: output.content,
-    references: buildPrintReferences(stored, paperMap, style),
+    references: buildPrintReferences(stored, paperMap, style, appearanceOrder(output.content)),
     style,
     layout,
     ...(full ? { frontContent: full.frontContent, appendices: full.appendices } : {}),

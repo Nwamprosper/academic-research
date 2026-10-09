@@ -96,7 +96,7 @@ export const BRIEF_COPY = {
     own_work: "Description of the work",
   } satisfies Record<BriefField, string>,
   projectTypes: WORK_TYPE_COPY.labels satisfies Record<ProjectType, string>,
-  citationStyles: { apa: "APA 7th edition", harvard: "Harvard" } as Record<string, string>,
+  citationStyles: { apa: "APA 7th edition", harvard: "Harvard", mla: "MLA 9th edition", chicago: "Chicago (author-date)", vancouver: "Vancouver", ieee: "IEEE" } as Record<string, string>,
   groups: {
     project: "Project",
     institution: "Institution",

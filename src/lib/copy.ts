@@ -184,7 +184,7 @@ export const OUTPUT_COPY = {
   referencesHeading: "References",
   notCited: "Selected but not cited",
   styleLabel: "Reference style",
-  styles: { apa: "APA", harvard: "Harvard" },
+  styles: { apa: "APA", harvard: "Harvard", mla: "MLA", chicago: "Chicago", vancouver: "Vancouver", ieee: "IEEE" },
   styleFailed: "The reference style could not be changed. Please try again.",
   abstractOnly: "Based on abstract only",
   ownWork: "Cited in your chapter",

@@ -17,6 +17,7 @@ export const WORK_TYPES = [
   "literature-review",
   "journal-article",
   "conference-paper",
+  "grant-proposal",
   "technical-report",
   "case-study",
   "capstone-project",
@@ -41,6 +42,7 @@ export const WORK_TYPE_MENU: readonly WorkType[] = [
   "research-proposal",
   "journal-article",
   "conference-paper",
+  "grant-proposal",
   "technical-report",
   "case-study",
   "it-report",
@@ -112,6 +114,7 @@ export function normaliseWorkType(value: string | null | undefined): WorkType {
   if (/(master|msc|mba|ma-|dissertation)/.test(v)) return "masters-dissertation";
   if (/(^nd|ordinary-national-diploma)/.test(v)) return "nd-project";
   if (/(bsc|hnd|undergraduate|final-year|ba-|beng)/.test(v)) return "undergraduate-project";
+  if (/(grant|funding)/.test(v)) return "grant-proposal";
   if (/proposal/.test(v)) return "research-proposal";
   if (/seminar/.test(v)) return "seminar-paper";
   if (/(term-paper|essay|assignment)/.test(v)) return "term-paper";

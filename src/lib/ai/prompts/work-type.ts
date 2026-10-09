@@ -36,6 +36,8 @@ export const WORK_TYPE_GUIDANCE: Record<WorkType, string> = {
     "Purpose: standalone literature review. Give a thorough, thematic synthesis with explicit comparison of studies, methodological appraisal and clearly stated gaps.",
   "journal-article":
     "Purpose: journal article or manuscript. Write concisely in a publication register: tight paragraphs, precise claims, careful hedging and no padding; follow the conventions of a peer-reviewed article.",
+  "grant-proposal":
+    "Purpose: grant proposal. Make the case to a funder: the problem and need, aims and objectives, approach, expected outcomes and why the team can deliver. Persuasive but evidence-based; cite supplied sources for every claim of need or impact, and never invent budgets, timelines or preliminary results.",
   "conference-paper":
     "Purpose: conference paper. Lead with the contribution, keep every section short and within a tight page limit, and close with clear implications; publication register, no padding.",
   "technical-report":

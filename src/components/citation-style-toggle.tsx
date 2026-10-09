@@ -10,7 +10,7 @@ import { Loader } from "./loader";
 import { cx } from "./ui";
 import { useSafeTransition } from "./use-safe-transition";
 
-const STYLES: CitationStyleId[] = ["apa", "harvard"];
+const STYLES: CitationStyleId[] = ["apa", "harvard", "mla", "chicago", "vancouver", "ieee"];
 
 /** "Reference style: APA / Harvard" on the output page; saved per project, then citations re-render. */
 export function CitationStyleToggle({ projectId, style }: { projectId: string; style: CitationStyleId }) {

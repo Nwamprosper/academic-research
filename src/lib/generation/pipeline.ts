@@ -1,3 +1,8 @@
+import { QUALITY_COPY } from "@/lib/copy/quality";
+import { buildQualityReport, verifyEstimate } from "@/lib/quality/checks";
+import { applyStrictMode, STRICT_TASKS } from "@/lib/quality/strict";
+import { effectiveTier } from "@/lib/quality/tier";
+import type { QualityReport } from "@/lib/quality/types";
 import { recordSuccess } from "@/lib/feedback/rating";
 import "server-only";
 import type { Paper } from "@/generated/prisma/client";
@@ -219,7 +224,7 @@ type Emit = (event: StreamEvent) => void;
 
 type Totals = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; latencyMs: number };
 
-type Written = { text: string; report: CitationReport; regenerated: boolean; model: string };
+type Written = { text: string; report: CitationReport; regenerated: boolean; model: string; quality?: QualityReport };
 
 /** Milliseconds per stage of one run, logged as `generation.timing` (summaries add up across papers). */
 type StageTimings = {
@@ -239,6 +244,9 @@ const SAVE_TX = { timeout: 60_000, maxWait: 15_000 };
 const REGENERATE_NOTE =
   "\n\nNote: the previous answer could not be verified. Copy each cite label exactly as given in the sources, cite every sentence that reports a source, and do not write author names, years or DOIs.";
 
+const STRICT_NOTE =
+  "\n\nStrict sourcing: write only claims that a supplied source supports, and cite every such sentence with its exact label. If the sources do not support a point, leave it out rather than stating it from memory. Never state a number, quotation or finding that is not in the cited passage.";
+
 function toMarkdown(task: GenerationTask, data: unknown, text: string): string {
   if (task === "paper-summary-detailed") return detailedSummaryToMarkdown(data as DetailedSummary);
   if (task === "paper-summary-academic") return academicSummaryToMarkdown(data as AcademicSummary);
@@ -253,6 +261,8 @@ async function writeValidated(
   usage: UsageRecord[],
   totals: Totals,
   timings: StageTimings,
+  /** Priority tier: drop claims no source backs, then run the extra verification pass. */
+  strict = false,
 ): Promise<Written> {
   const validateOptions = validationOptionsFor(task);
   for (let attempt = 0; ; attempt++) {
@@ -264,7 +274,7 @@ async function writeValidated(
     }
     const prompt = buildPrompt(task, input);
     const messages = prompt.messages.map((m, i) =>
-      attempt > 0 && i === prompt.messages.length - 1 ? { ...m, content: m.content + REGENERATE_NOTE } : m,
+      i === prompt.messages.length - 1 ? { ...m, content: m.content + (strict ? STRICT_NOTE : "") + (attempt > 0 ? REGENERATE_NOTE : "") } : m,
     );
     const stream = generate({
       task,
@@ -296,7 +306,12 @@ async function writeValidated(
     const report = validateCitations(text, input.context, validateOptions);
     timings.validateMs += Math.round(performance.now() - validateStart);
     if (!report.shouldRegenerate || attempt >= 1) {
-      return { text, report, regenerated: attempt > 0, model: result.model };
+      if (!strict) return { text, report, regenerated: attempt > 0, model: result.model };
+      emit({ type: "stage", stage: "checking", detail: QUALITY_COPY.progress(verifyEstimate(report.sentenceCount, input.context.papers.length)) });
+      const strictResult = applyStrictMode(text, input.context);
+      const finalReport = validateCitations(strictResult.text, input.context, validateOptions);
+      const quality = buildQualityReport({ text: strictResult.text, ctx: input.context, report: finalReport, removed: strictResult.removed, removedCount: strictResult.removedCount });
+      return { text: strictResult.text, report: finalReport, regenerated: attempt > 0, model: result.model, quality };
     }
   }
 }
@@ -558,6 +573,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
     const { project } = loaded;
     let papers = loaded.papers;
     const workType = normaliseWorkType(project.projectType) || "general";
+    const strictTier = effectiveTier(project) === "priority";
     const missing = missingConfig(task);
     if (missing) throw missing;
     timings.prepareMs = Date.now() - startedAt;
@@ -867,6 +883,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
         usage,
         totals,
         timings,
+        strictTier && STRICT_TASKS.has(task),
       );
       model = written.model;
       regenerated = written.regenerated;
@@ -879,6 +896,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
         // Papers are optional background for an IT report, so weak relevance is not a warning there.
         lowRelevance: itReport ? false : retrieval.lowRelevance,
       });
+      if (written.quality) validation = { ...validation, quality: written.quality };
       references.entries = buildReferences(ctx.papers, written.report.citedPaperIds, ctx.files, written.report.citedFileIds);
     }
 

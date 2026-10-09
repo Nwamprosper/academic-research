@@ -7,6 +7,7 @@ import { sendEvent } from "@/lib/analytics/client";
 import { FEEDBACK_COPY } from "@/lib/copy/feedback";
 import type { ReviewSite } from "@/lib/feedback/config-schema";
 import { isLowRating } from "@/lib/feedback/prompt";
+import { AccuracyReport } from "./accuracy-report";
 import { Button, Textarea } from "./ui";
 
 const R = FEEDBACK_COPY.rating;
@@ -17,7 +18,7 @@ type Phase = "hidden" | "asking" | "comment" | "thanks";
  * A small, optional rating card shown under finished work. It waits out the session grace period, asks the
  * server whether the account is due a prompt (Quiet mode and the admin rules decide), and never blocks anything.
  */
-export function RatingPrompt({ trigger, workType, graceSeconds }: { trigger: "export" | "summary" | "task" | "manual"; workType?: string; graceSeconds: number }) {
+export function RatingPrompt({ trigger, workType, graceSeconds, outputId }: { trigger: "export" | "summary" | "task" | "manual"; workType?: string; graceSeconds: number; outputId?: string }) {
   const [phase, setPhase] = useState<Phase>("hidden");
   const [stars, setStars] = useState(0);
   const [comment, setComment] = useState("");
@@ -78,9 +79,14 @@ export function RatingPrompt({ trigger, workType, graceSeconds }: { trigger: "ex
         <div role="status" className="space-y-2">
           <p className="text-ink">{isLowRating(stars) ? R.thanksLow : R.thanks}</p>
           {isLowRating(stars) && (
-            <Link href="/help/contact" className="font-medium text-accent underline">
-              {R.support}
-            </Link>
+            <div className="space-y-2">
+              <Link href="/help/contact" className="font-medium text-accent underline">
+                {R.support}
+              </Link>
+              <div>
+                <AccuracyReport outputId={outputId} />
+              </div>
+            </div>
           )}
           {sites.length > 0 && (
             <div>

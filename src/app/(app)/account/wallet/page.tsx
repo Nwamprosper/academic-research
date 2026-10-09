@@ -48,7 +48,7 @@ export default async function WalletPage() {
 
       <Card className="mt-6 space-y-4">
         <CopyField id="referral-code" label={W.code} value={summary.code} copyLabel={W.copy} copiedLabel={W.copied} mono />
-        <CopyField id="referral-link" label={W.link} value={`${appUrl()}/r/${summary.code}`} copyLabel={W.copy} copiedLabel={W.copied} />
+        <CopyField id="referral-link" label={W.link} value={`${appUrl()}/join/${summary.code}`} copyLabel={W.copy} copiedLabel={W.copied} />
         <p className="text-xs text-muted">{W.how(pricing.referralPct, pricing.refundWindowDays)}</p>
       </Card>
 

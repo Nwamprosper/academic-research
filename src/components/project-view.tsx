@@ -29,7 +29,9 @@ import type { FiguresConfig } from "./figures-panel";
 import { GuidedProject } from "./guided-project";
 import { MaterialsProject, type GuideView } from "./materials-project";
 import type { ProjectPanelData } from "./next-step-bar";
+import { QualityTierSelect } from "./quality-tier-select";
 import { WorkTypeSelect } from "./work-type-select";
+import { effectiveTier, suggestTier } from "@/lib/quality/tier";
 import { requireUser } from "@/lib/session";
 import { storageMode } from "@/lib/uploads/blob";
 import { isUploadKind } from "@/lib/uploads/kinds";
@@ -173,7 +175,18 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     label: `${relativeDay(s.createdAt)}, ${s.createdAt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`,
     filters: filtersSummary(storedSearchFilters(s)),
   }));
-  const workTypeControl = <WorkTypeSelect key={workType} projectId={project.id} value={workType} lockedTypes={lockedWorkTypes(plan)} />;
+  const tier = effectiveTier(project);
+  const workTypeControl = (
+    <>
+      <WorkTypeSelect key={workType} projectId={project.id} value={workType} lockedTypes={lockedWorkTypes(plan)} />
+      <QualityTierSelect
+        key={tier}
+        projectId={project.id}
+        value={tier}
+        suggestion={project.qualityTier ? null : suggestTier(`${project.title ?? ""} ${project.briefRaw ?? ""}`)}
+      />
+    </>
+  );
 
   if (isGuidedWorkType(workType)) {
     return (

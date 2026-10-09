@@ -30,6 +30,7 @@ import { cssLineHeight, type FrontItem, type HeadingStyle, type TitleBlock } fro
 import type { CoverField, CoverPage } from "./cover";
 import { collectHeadings, numberHeadings, textOf, type Heading } from "./numbering";
 import type { PaginateOptions } from "./paginate";
+import { isNumericStyle } from "@/lib/ai/citation-styles";
 import { referenceList, type PrintReference } from "./references";
 
 export type PrintInput = {
@@ -470,7 +471,7 @@ function appendicesTitle(layout: DocumentLayout): string {
 function referencesHtml(list: PrintReference[], title: string): string {
   const items = list
     .map((r) => {
-      const venue = r.parts.venue ? ` <em>${escapeHtml(r.parts.venue)}</em>.` : "";
+      const venue = r.parts.venue ? ` <em>${escapeHtml(r.parts.venue)}</em>${escapeHtml(r.parts.venueEnd ?? ".")}` : "";
       return `<li>${escapeHtml(r.parts.lead)}${venue}${escapeHtml(r.parts.tail)}</li>`;
     })
     .join("");
@@ -492,7 +493,7 @@ function bodyMarkdown(kind: LayoutKind, markdown: string, hasCited: boolean): { 
 }
 
 /** Keys of cited sources in order of first citation. */
-function appearanceOrder(markdown: string): string[] {
+export function appearanceOrder(markdown: string): string[] {
   const seen = new Set<string>();
   for (const m of markdown.matchAll(CITE_TOKEN_RE)) for (const r of parseCiteToken(m[1]).refs) seen.add(r.paperId);
   return [...seen];
@@ -653,7 +654,7 @@ export function preparePrint(input: PrintInput) {
       { paperId: r.key, inText: r.inText, text: "", title: "", doi: null, url: null, basis: r.basis, cited: r.cited },
     ]),
   );
-  const list = referenceList(input.references, f.citation.sort_order === "order-of-appearance" ? appearanceOrder(input.markdown) : undefined);
+  const list = referenceList(input.references, f.citation.sort_order === "order-of-appearance" || isNumericStyle(input.style) ? appearanceOrder(input.markdown) : undefined);
   const body = bodyMarkdown(input.kind, input.markdown, list.length > 0);
   const docTitle = input.kind === "qa" && input.cover.question ? input.cover.question : input.cover.documentType;
   return {

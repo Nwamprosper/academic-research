@@ -124,7 +124,7 @@ describe("createExport gating", () => {
   });
 
   it("rejects an unknown citation style", async () => {
-    expect((await rejection(createExport("u1", args({ style: "mla" }), NOW))).status).toBe(400);
+    expect((await rejection(createExport("u1", args({ style: "turabian" }), NOW))).status).toBe(400);
   });
 
   it("gives the neutral unavailable message when no browser exists", async () => {

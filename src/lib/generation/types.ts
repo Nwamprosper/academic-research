@@ -1,3 +1,4 @@
+import type { QualityReport } from "@/lib/quality/types";
 /** Client-safe types and constants shared by the generation routes, actions and output UI. */
 import type { ReasonCode, WalletSummary } from "@/lib/billing/types";
 
@@ -157,6 +158,8 @@ export type StoredValidation = {
   lowRelevance: boolean;
   /** Results analysis: figures in the text that match no computed value. */
   unmatchedNumbers?: string[];
+  /** Priority tier: what the extra verification pass found (strict sourcing and the "please confirm" list). */
+  quality?: QualityReport;
 };
 
 /**

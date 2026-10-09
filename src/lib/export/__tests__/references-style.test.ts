@@ -29,7 +29,8 @@ describe("APA 7 as the default reference style", () => {
     expect(normaliseBrief({}).citation_style).toBe("apa");
     expect(normaliseBrief({ citation_style: "Harvard" }).citation_style).toBe("harvard");
     expect(citationStyleOf(undefined)).toBe("apa");
-    expect(citationStyleOf("mla")).toBe("apa");
+    expect(citationStyleOf("mla")).toBe("mla");
+    expect(citationStyleOf("turabian")).toBe("apa");
     expect(citationStyleOf("harvard")).toBe("harvard");
     const schema = readFileSync("prisma/schema.prisma", "utf8");
     expect(schema).toMatch(/citationStyle\s+String\s+@default\("apa"\)/);

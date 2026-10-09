@@ -2,6 +2,7 @@
 
 import { requireUser } from "@/lib/session";
 import { takeRateHit } from "@/lib/security/rate-limit";
+import { reportAccuracyProblem } from "@/lib/quality/report";
 import { checkPrompt, dismissPrompt, saveRating, type RatingInput } from "@/lib/feedback/rating";
 import type { ReviewSite } from "@/lib/feedback/config-schema";
 
@@ -22,4 +23,12 @@ export async function dismissPromptAction(kind: "later" | "never"): Promise<void
   const user = await requireUser();
   if (!(await takeRateHit("rating", user.id))) return;
   await dismissPrompt(user.id, kind === "never" ? "never" : "later").catch(() => undefined);
+}
+
+/** "Report an accuracy problem": a priority support ticket about one output (or the product, when no output is given). */
+export async function reportAccuracyProblemAction(input: { comment: string; outputId?: string | null }): Promise<{ ok: boolean }> {
+  const user = await requireUser();
+  if (!(await takeRateHit("accuracyReport", user.id))) return { ok: false };
+  const ok = await reportAccuracyProblem(user, { comment: String(input?.comment ?? ""), outputId: typeof input?.outputId === "string" ? input.outputId : null }).catch(() => false);
+  return { ok };
 }

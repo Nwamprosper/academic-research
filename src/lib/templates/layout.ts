@@ -16,7 +16,7 @@ import { baseTemplateId, DOCUMENT_TYPE_BY_WORK_TYPE, libraryTemplate } from "./l
 import { buildChain, resolveTemplate, type ResolveIssue } from "./resolve";
 import { cssLineHeight, type DocumentType, type Formatting, type FormattingDiff, type FrontItem, type ResolvedTemplate } from "./schema";
 
-export type CitationStyleId = "apa" | "harvard";
+export type CitationStyleId = "apa" | "harvard" | "mla" | "chicago" | "vancouver" | "ieee";
 
 /** Everything that prints: every output kind, plus the full document written chapter by chapter. */
 export const LAYOUT_KINDS = [...OUTPUT_KINDS, "full-document"] as const;
@@ -47,6 +47,10 @@ export function documentTypeFor(kind: LayoutKind, workType?: string | null): Doc
 const CITATION: Record<CitationStyleId, FormattingDiff["citation"]> = {
   apa: { style: "APA", edition: "7th", in_text_format: "author-date" },
   harvard: { style: "Harvard", edition: null, in_text_format: "author-date" },
+  mla: { style: "MLA", edition: "9th", in_text_format: "author-date" },
+  chicago: { style: "Chicago", edition: "17th", in_text_format: "author-date" },
+  vancouver: { style: "Vancouver", edition: null, in_text_format: "numeric", sort_order: "order-of-appearance" },
+  ieee: { style: "IEEE", edition: null, in_text_format: "numeric", sort_order: "order-of-appearance" },
 };
 
 const TITLE_TYPES = new Set<FrontItem["type"]>(["title_page", "cover_page"]);

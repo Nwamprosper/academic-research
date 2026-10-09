@@ -1,3 +1,4 @@
+import { applyStrictMode } from "@/lib/quality/strict";
 import "server-only";
 import type { Paper } from "@/generated/prisma/client";
 import { validateCitations, type CitationReport, type ValidateOptions } from "@/lib/ai/citations";
@@ -58,6 +59,8 @@ export type WriteContext = {
   chaptered: boolean;
   documentLabel: string;
   usage: UsageRecord[];
+  /** Priority tier: literature chapters drop claims no source backs. */
+  strict?: boolean;
 };
 
 export type SegmentOutput = {
@@ -178,6 +181,8 @@ export async function writeChapter(
   let model = resolveRoute(task).model;
   const placedElsewhere = new Set(input.done.filter((d) => d.key !== segment.key).flatMap((d) => placedFigureIds(d.rawContent)));
   const allFigures = (await figuresForWriting(ctx.userId, ctx.projectId)).filter((f) => !placedElsewhere.has(f.id));
+  const removed: string[] = [];
+  let removedCount = 0;
 
   for (let index = parts.length; index < batches.length; index++) {
     const placedHere = new Set(parts.flatMap((p) => placedFigureIds(p.raw)));
@@ -215,6 +220,13 @@ export async function writeChapter(
       report = validateCitations(text, context, options);
       if (!report.shouldRegenerate) break;
     }
+    if (ctx.strict && options.requireCitations !== false) {
+      const strictResult = applyStrictMode(text, context);
+      text = strictResult.text;
+      report = validateCitations(text, context, options);
+      removedCount += strictResult.removedCount;
+      for (const sentence of strictResult.removed) if (removed.length < 20) removed.push(sentence);
+    }
     parts.push({
       raw: text,
       display: toDisplayContent(text, report!),
@@ -227,6 +239,7 @@ export async function writeChapter(
     content: parts.map((p) => p.display).join("\n\n"),
     references: mergeReferences(parts.map((p) => p.references)),
     model,
+    ...(removedCount ? { checks: { quality: { removed, removedCount } } } : {}),
   };
 }
 

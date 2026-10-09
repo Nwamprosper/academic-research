@@ -11,7 +11,7 @@ import { normaliseWorkType, WORK_TYPES, type WorkType } from "@/lib/work-types";
 export const PROJECT_TYPES = WORK_TYPES;
 export type ProjectType = WorkType;
 
-export const CITATION_STYLES = ["apa", "harvard"] as const;
+export const CITATION_STYLES = ["apa", "harvard", "mla", "chicago", "vancouver", "ieee"] as const;
 export type CitationStyle = (typeof CITATION_STYLES)[number];
 
 export const BRIEF_FIELDS = [
@@ -131,7 +131,8 @@ function normaliseProjectType(value: string): ProjectType | "" {
 }
 
 function normaliseCitationStyle(value: string): CitationStyle {
-  return /^harvard/i.test(value) ? "harvard" : "apa";
+  const v = value.trim().toLowerCase();
+  return (CITATION_STYLES as readonly string[]).find((s) => v.startsWith(s)) as CitationStyle | undefined ?? "apa";
 }
 
 /**

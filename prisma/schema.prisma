@@ -281,8 +281,11 @@ model Project {
   /// Confirmed project details (`Brief` in src/lib/brief/schema.ts); blank fields are empty strings.
   briefJson        Json?
   briefConfirmedAt DateTime?
-  /// Reference style for in-app citations and exports: "apa" (default) | "harvard".
+  /// Reference style for in-app citations and exports: "apa" (default) | "harvard" | "mla" | "chicago" | "vancouver" | "ieee".
   citationStyle    String    @default("apa")
+  /// Quality tier chosen by the user: "standard" (coursework or undergraduate) | "priority" (postgraduate, research or
+  /// publication: strict sourcing and an extra verification pass). Null follows the work type.
+  qualityTier      String?
   /// Parsed user_instruction diffs of the user's format text, keyed by text hash (`FormatCache` in
   /// src/lib/templates/instruction-ai.ts). A cache only: safe to clear.
   formatCache      Json?
@@ -1319,7 +1322,7 @@ model SupportTicket {
   id              String    @id @default(cuid())
   userId          String?
   contactEmail    String?
-  /// "payments" | "coins" | "groups" | "writing" | "corrections" | "account" | "data_request" | "feedback" | "other"
+  /// "payments" | "coins" | "groups" | "writing" | "corrections" | "account" | "data_request" | "feedback" | "accuracy" | "other"
   category        String
   /// Internal tags for comparing satisfaction by plan and country (as on Rating); null for visitors.
   plan            String?
