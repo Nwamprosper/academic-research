@@ -358,26 +358,29 @@ async function runSegment(doc: DocRow, key: string): Promise<AdvanceResult> {
     data: { status: "writing", attempts: { increment: 1 }, error: null },
   });
   if (!claimed.count) return { continue: false };
-  await db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "running" } });
 
   const segment: PlannedSegment = { ...planned, kind: row.kind as PlannedSegment["kind"], task: row.kind === "fit_upload" ? "full-fit-upload" : planned.task };
   const route = resolveRoute(segment.task);
-  const generation = await db.generation.create({
-    data: {
-      userId: doc.userId,
-      projectId: doc.projectId,
-      task: segment.task,
-      provider: route.provider,
-      model: route.model,
-      promptVersion: PROMPT_VERSION,
-      status: "streaming",
-      inputPaperIds: readSetup(doc.setup).sourceOrder.paperIds,
-      coinAction: doc.coinAction,
-      coinCost: null,
-      section: row.key,
-    },
-    select: { id: true },
-  });
+  // The status update and the generation row do not depend on each other, so they share one round trip.
+  const [, generation] = await Promise.all([
+    db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "running" } }),
+    db.generation.create({
+      data: {
+        userId: doc.userId,
+        projectId: doc.projectId,
+        task: segment.task,
+        provider: route.provider,
+        model: route.model,
+        promptVersion: PROMPT_VERSION,
+        status: "streaming",
+        inputPaperIds: readSetup(doc.setup).sourceOrder.paperIds,
+        coinAction: doc.coinAction,
+        coinCost: null,
+        section: row.key,
+      },
+      select: { id: true },
+    }),
+  ]);
   await db.documentSegment.update({ where: { id: row.id }, data: { generationId: generation.id } });
 
   const usage: UsageRecord[] = [];
