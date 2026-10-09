@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 
 type Client = Prisma.TransactionClient | typeof db;
 
-export type ConfigKind = "package" | "pricing" | "cost" | "flag";
+export type ConfigKind = "package" | "pricing" | "cost" | "flag" | "site";
 
 /** Writes one change into its config table. `after` holds the new values only. */
 export async function writeConfigValue(client: Client, kind: ConfigKind, key: string, after: Record<string, unknown>): Promise<void> {
@@ -23,6 +23,9 @@ export async function writeConfigValue(client: Client, kind: ConfigKind, key: st
   } else if (kind === "flag") {
     const enabled = Boolean(after.enabled);
     await client.featureFlag.upsert({ where: { key }, create: { key, enabled }, update: { enabled } });
+  } else if (kind === "site") {
+    const value = (after.value ?? Prisma.JsonNull) as Prisma.InputJsonValue;
+    await client.siteConfig.upsert({ where: { key }, create: { key, value }, update: { value } });
   }
 }
 

@@ -1,6 +1,6 @@
 /** Support response targets: payment tickets within `supportSlaPaymentHours`, others within `supportSlaOtherHours`. */
 
-export const TICKET_CATEGORIES = ["payments", "coins", "groups", "writing", "corrections", "account", "data_request", "other"] as const;
+export const TICKET_CATEGORIES = ["payments", "coins", "groups", "writing", "corrections", "account", "data_request", "feedback", "other"] as const;
 export type TicketCategory = (typeof TICKET_CATEGORIES)[number];
 
 export const TICKET_STATUSES = ["new", "in_progress", "waiting", "resolved"] as const;

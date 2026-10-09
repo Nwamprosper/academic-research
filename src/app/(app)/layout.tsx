@@ -19,6 +19,7 @@ import { upgradePlanCards } from "@/lib/billing/plan-features";
 import { touchLastSeen } from "@/lib/dashboard/data";
 import { db } from "@/lib/db";
 import { emailConfigured } from "@/lib/email";
+import { getFeedbackConfig } from "@/lib/feedback/config";
 import { formatName } from "@/lib/format-name";
 import { getCurrentUser } from "@/lib/session";
 
@@ -36,7 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (userId) touchLastSeen(userId).catch((error) => console.error("Visit not recorded:", (error as Error).message));
   // Projects are filtered by the session's user id, so they can load alongside the user lookup.
   const select = { id: true, title: true, pinnedAt: true, hiddenAt: true, updatedAt: true } as const;
-  const [user, projects, hiddenProjects, cookieStore, wallet, packages, banner, chatOn] = await Promise.all([
+  const [user, projects, hiddenProjects, cookieStore, wallet, packages, banner, chatOn, feedback] = await Promise.all([
     getCurrentUser(),
     userId
       ? db.project.findMany({
@@ -54,6 +55,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     userId ? getPackages() : [],
     getActiveBanner(),
     isEnabled("chatAssistant"),
+    getFeedbackConfig(),
   ]);
   const region = user?.region === "INTL" ? "INTL" : "NG";
   const acceptance = user ? await userAcceptance(user.id).catch(() => null) : null;
@@ -71,6 +73,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       checkout={paystackConfigured() || flutterwaveConfigured()}
       planNotice={user ? planNoticeFor(user) : null}
       banner={banner}
+      socialHandles={feedback.socialHandles}
       overlay={
         <>
           {acceptance?.pending.length ? (

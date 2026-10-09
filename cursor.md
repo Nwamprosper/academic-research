@@ -131,6 +131,19 @@ Then the two open 4A items: email sending (once there is a domain) and the Terms
 - [ ] Custom domain on Vercel; update `APP_URL` (Vercel and the GitHub secret), the Google redirect URI and both webhook URLs.
 - [ ] Final redeploy and a quick live check of sign-up, payment and writing.
 
+### Feedback, rating and sharing system (Oct 9, from the build brief; plan: 7 groups of 5)
+
+Rules for every group: no rewards for ratings, reviews, comments or shares; no "100% accuracy" claims; private app content never on a public page; ratings requested, never required.
+
+- [x] **Group 1: foundations** (migration `20261009140000_feedback_foundations`, additive):
+  - Models: `Rating` (stars, private comment, trigger, work type, internal `plan` / `region` tags), `PromptState` (success and prompt counts, last prompt and rating, dismissals, `promptsOff`), `AnalyticsEvent` (first-party, no cookies; user link set to null on account deletion), `SiteConfig` (key / JSON).
+  - Tags (`src/lib/feedback/tags.ts`, `audience.ts`): plan `free` / `package` / `student` / `pro` (from a running `intl_*` subscription), region `NG` / `INTL` / `unknown`. Internal only.
+  - Remote config (`src/lib/feedback/config-schema.ts`, `config.ts`): `promptRules` (brief section 6 defaults), `socialHandles` (empty until the platforms are chosen), `captionTemplates` (5 first-person defaults; rewards, "100%", "guarantee" and unknown placeholders refused). Admin → Settings → "Feedback and sharing"; saved through the versioned, audited config path (kind `site`), 1-minute cache.
+  - Analytics (`src/lib/analytics/`): the 8 brief events; `trackEvent` (server, never throws, props cut to 8 short flat values, path without query); `POST /api/analytics` for the 5 browser-side events (rate limit `analytics` 60 / 10 min per account or network); `sendEvent` client helper; `withUtm` / `readUtm`. Nightly `analytics-retention` deletes events after 12 months.
+  - Quiet mode: Account → "Rating and share prompts" (`quietModeAction`); signed-out fallback in local storage (`libresci-prompts`, written only after the visitor acts, no identifier).
+  - Privacy wording for the next version: `src/lib/legal/feedback-privacy-draft.ts` (sections 1, 2, 5, 7, 11 and a new "Public posts and search engines"). Merge only when the features go live (14 days' notice).
+- [ ] Group 2: Help tab and social handles. Group 3: rating prompt. Group 4: share card and pages. Group 5: Community. Group 6: priority quality tier. Group 7: SEO and pricing (light touch).
+
 ### Where we stopped (Oct 6, 2026)
 
 - **Done (Oct 6): packages, coins, groups, referrals and admin** (see "Packages, coins and groups (Oct 6)"). The staged Paystack monthly plans were reworked before release: Nigerian one-time packages (Paystack or Flutterwave), international USD monthly plans (Flutterwave), Free with 150 coins once. Migration `20261006120000_packages` replaces the unreleased `20261006120000_paystack`; it must be applied on Neon before the push.

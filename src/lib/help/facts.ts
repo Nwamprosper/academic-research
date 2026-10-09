@@ -3,7 +3,9 @@ import { getPackages, getPlanConfig, getPricing } from "@/lib/billing/config";
 import { formatMoney } from "@/lib/billing/format";
 import { LAPSE_RETENTION_DAYS } from "@/lib/billing/payment-state";
 import { EXPORT_TTL_MS } from "@/lib/export/service";
+import { getFeedbackConfig } from "@/lib/feedback/config";
 import { NOTICE_DAYS } from "@/lib/legal/schedule";
+import { hoursLabel } from "@/lib/support/hours";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -16,7 +18,7 @@ const count = (n: number) => n.toLocaleString("en-GB");
  * the FAQ, the legal drafts and the assistant's knowledge base, so none of them can go stale.
  */
 export async function loadHelpFacts(): Promise<HelpFacts> {
-  const [packages, pricing, free] = await Promise.all([getPackages({ all: true }), getPricing(), getPlanConfig("free")]);
+  const [packages, pricing, free, feedback] = await Promise.all([getPackages({ all: true }), getPricing(), getPlanConfig("free"), getFeedbackConfig()]);
   const facts: HelpFacts = {
     bundlePct: String(pricing.bundleDiscountPct),
     vatPct: String(Math.round(pricing.vatRate * 1000) / 10),
@@ -36,6 +38,7 @@ export async function loadHelpFacts(): Promise<HelpFacts> {
     chatMonths: String(pricing.chatRetentionMonths),
     lapseDays: String(LAPSE_RETENTION_DAYS),
     noticeDays: String(NOTICE_DAYS),
+    chatHours: hoursLabel(feedback.supportHours),
   };
   for (const p of packages) {
     facts[`price.${p.id}`] = formatMoney(p.priceMinor, p.currency);

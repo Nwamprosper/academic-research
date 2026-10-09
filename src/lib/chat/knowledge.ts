@@ -37,6 +37,7 @@ async function buildData() {
       seatIdLockMinutes: pricing.seatLockMinutes,
       exportLinkDays: facts.exportDays,
       supportFirstReplyHours: { payments: pricing.supportSlaPaymentHours, other: pricing.supportSlaOtherHours },
+      personAnswersChat: facts.chatHours,
     },
   };
 }

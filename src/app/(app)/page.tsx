@@ -15,6 +15,8 @@ import { HOME_COPY } from "@/lib/copy";
 import { DASHBOARD_COPY } from "@/lib/copy/dashboard";
 import { TRENDING_COPY } from "@/lib/copy/trending";
 import { getNewSinceVisit, getPopularTopics, getRecentProjects, type SinceVisitResult } from "@/lib/dashboard/data";
+import { getFeedbackConfig } from "@/lib/feedback/config";
+import { jsonLdText, organizationJsonLd } from "@/lib/seo/organization";
 import { getCurrentUser } from "@/lib/session";
 import { lockedWorkTypes } from "@/lib/billing/locks";
 import { firstName } from "@/lib/welcome";
@@ -28,7 +30,8 @@ export default async function HomePage() {
   // so a slow or failed source never blocks the page or another card.
   const trending = getTrendingByCountry(TRENDING_COPY.worldwide);
   const emerging = getEmergingResearch();
-  const user = await getCurrentUser();
+  const [user, feedback] = await Promise.all([getCurrentUser(), getFeedbackConfig()]);
+  const organization = jsonLdText(organizationJsonLd(process.env.APP_URL?.trim() || "https://libresci.com", feedback.socialHandles, feedback.supportHours));
   const popular = user ? getPopularTopics(user.id).catch(() => null) : null;
   const sinceVisit = user ? getNewSinceVisit(user.id).catch((): SinceVisitResult => ({ state: "unavailable" })) : null;
   const [recent, plan] = user ? await Promise.all([getRecentProjects(user.id), getPlanConfig(user.plan)]) : [null, null];
@@ -37,6 +40,7 @@ export default async function HomePage() {
 
   return (
     <div className="relative isolate min-h-[calc(100dvh-4rem)]">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: organization }} />
       {/* Starts under the translucent header so the tint has no seam. */}
       <div aria-hidden="true" className="dashboard-backdrop pointer-events-none absolute inset-x-0 -top-16 bottom-0 -z-10" />
 

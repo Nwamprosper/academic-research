@@ -8,7 +8,9 @@ import { buttonClass, Card } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { devAddCoinsAction, devGrantPackageAction, devResetCoinsAction } from "@/lib/actions/billing-dev";
-import { marketingAction, requestDeletionAction } from "@/lib/actions/legal";
+import { marketingAction, quietModeAction, requestDeletionAction } from "@/lib/actions/legal";
+import { FEEDBACK_COPY } from "@/lib/copy/feedback";
+import { promptsOff } from "@/lib/feedback/prompt-state";
 import { LEGAL_COPY } from "@/lib/copy/legal";
 import { marketingOptedIn } from "@/lib/legal/consent";
 import { isAdminEmail } from "@/lib/admin/access";
@@ -30,13 +32,15 @@ const PROVIDER_LABELS: Record<string, string> = { google: "Google" };
 
 const linkClass = "text-xs font-semibold text-accent-ink hover:underline";
 const LA = LEGAL_COPY.account;
+const Q = FEEDBACK_COPY.quiet;
 
-export default async function AccountPage({ searchParams }: { searchParams: Promise<{ privacy?: string; deletion?: string }> }) {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ privacy?: string; deletion?: string; quiet?: string }> }) {
   const user = await requireUser();
   const devTools = process.env.NODE_ENV !== "production";
-  const [{ privacy: privacyFlash, deletion: deletionFlash }, marketing, consents] = await Promise.all([
+  const [{ privacy: privacyFlash, deletion: deletionFlash, quiet: quietFlash }, marketing, quiet, consents] = await Promise.all([
     searchParams,
     marketingOptedIn(user.id),
+    promptsOff(user.id),
     db.consentRecord.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 20, select: { documentType: true, version: true, createdAt: true } }),
   ]);
   const latestConsents = [...new Map(consents.map((c) => [`${c.documentType}:${c.version}`, c])).values()].slice(0, 4);
@@ -122,6 +126,28 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       </div>
 
       {deviceRows.length > 0 && <DeviceList devices={deviceRows} maxDevices={pricing.maxDevices} />}
+
+      <section id="prompts" className="mt-8 scroll-mt-20" aria-labelledby="prompts-title">
+        <h2 id="prompts-title" className="text-base font-bold text-ink">
+          {Q.title}
+        </h2>
+        <Card className="mt-3 p-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm">
+            <p className="min-w-0 flex-1 text-ink">{quiet ? Q.on : Q.off}</p>
+            <form action={quietModeAction}>
+              <input type="hidden" name="on" value={quiet ? "0" : "1"} />
+              <SubmitButton variant="secondary" size="sm">
+                {quiet ? Q.turnOff : Q.turnOn}
+              </SubmitButton>
+            </form>
+          </div>
+          {quietFlash && (
+            <p className="border-t border-line px-5 py-2.5 text-xs text-muted" role="status">
+              {quietFlash === "on" ? Q.savedOn : Q.savedOff}
+            </p>
+          )}
+        </Card>
+      </section>
 
       <section id="privacy" className="mt-8 scroll-mt-20" aria-labelledby="privacy-title">
         <h2 id="privacy-title" className="text-base font-bold text-ink">

@@ -96,6 +96,9 @@ model User {
   walletCredits      WalletCredit[]
   devices            UserDevice[]
   legalNotices       LegalNotice[]
+  ratings            Rating[]
+  promptState        PromptState?
+  analyticsEvents    AnalyticsEvent[]
 }
 
 /// Links an OAuth identity (e.g. google) to a user. Sessions stay JWT, so no tokens are stored.
@@ -1188,7 +1191,7 @@ model AdminAudit {
 /// applies it; past ledger rows and balances are never touched.
 model ConfigChange {
   id          String    @id @default(cuid())
-  /// "package" | "pricing" | "cost" | "flag"
+  /// "package" | "pricing" | "cost" | "flag" | "site"
   kind        String
   key         String
   before      Json?
@@ -1209,6 +1212,84 @@ model FeatureFlag {
   key       String   @id
   enabled   Boolean  @default(true)
   updatedAt DateTime @updatedAt
+}
+
+/// Site settings edited in the admin area without a redeploy, as key / JSON value: the rating prompt rules,
+/// social handles and share caption templates (src/lib/feedback/config.ts).
+model SiteConfig {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/// One star rating from the in-app prompt. `plan` and `region` are internal tags for comparing satisfaction
+/// by plan and country; they are never shown publicly. Ratings are never rewarded.
+model Rating {
+  id        String   @id @default(cuid())
+  userId    String
+  /// 1 to 5
+  stars     Int
+  /// Private note from a 1-3 star rating ("What went wrong?"). Never published.
+  comment   String?
+  /// The success that showed the prompt: "export" | "summary" | "task" | "manual"
+  trigger   String
+  /// The project's work type, when the prompt followed a piece of writing.
+  workType  String?
+  /// "free" | "package" | "student" | "pro" (internal tag)
+  plan      String
+  /// "NG" | "INTL" | "unknown" (internal tag)
+  region    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@index([plan, region, createdAt])
+}
+
+/// Rating prompt state per account (prompt frequency rules) and the Quiet mode switch.
+model PromptState {
+  userId       String    @id
+  /// Successful actions (export, summary, finished task) since the last prompt.
+  successCount Int       @default(0)
+  promptCount  Int       @default(0)
+  lastPromptAt DateTime?
+  lastRatingAt DateTime?
+  lastStars    Int?
+  /// "Not now" taps. At the configured maximum, prompts stop for good.
+  dismissals   Int       @default(0)
+  /// Quiet mode: no rating or share prompts at all.
+  promptsOff   Boolean   @default(false)
+  updatedAt    DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// First-party product events (no cookies, no third-party trackers). Signed-out events carry no identifier;
+/// events are kept ANALYTICS_RETENTION_MONTHS and lose their user link when the account is deleted.
+/// `props` holds small non-content details only (stars, platform, share id), never search text or documents.
+model AnalyticsEvent {
+  id          String   @id @default(cuid())
+  /// "prompt_shown" | "star_selected" | "share_started" | "share_completed" | "share_cancelled" |
+  /// "comment_posted" | "comment_reported" | "share_page_visited"
+  name        String
+  userId      String?
+  /// Internal tags, as on Rating.
+  plan        String?
+  region      String?
+  props       Json?
+  path        String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  createdAt   DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([name, createdAt])
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 /// Control Room alerts (margin, spend caps, risky groups, payment mismatches…). One open row per dedupe key.
@@ -1238,8 +1319,11 @@ model SupportTicket {
   id              String    @id @default(cuid())
   userId          String?
   contactEmail    String?
-  /// "payments" | "coins" | "groups" | "writing" | "corrections" | "account" | "data_request" | "other"
+  /// "payments" | "coins" | "groups" | "writing" | "corrections" | "account" | "data_request" | "feedback" | "other"
   category        String
+  /// Internal tags for comparing satisfaction by plan and country (as on Rating); null for visitors.
+  plan            String?
+  region          String?
   subject         String
   orderReference  String?
   /// "new" | "in_progress" | "waiting" | "resolved"

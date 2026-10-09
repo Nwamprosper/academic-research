@@ -10,6 +10,15 @@ import { packageName } from "@/lib/copy/billing";
 import { fillFacts, loadHelpFacts } from "@/lib/help/facts";
 import { activeLegal, publishedFaq, searchHelp } from "@/lib/help/service";
 import { LEGAL_TITLES } from "@/lib/legal/drafts";
+import { SocialLinks } from "@/components/social-links";
+import { SubmitButton } from "@/components/submit-button";
+import { Input, Label, Textarea } from "@/components/ui";
+import { privateCommentAction } from "@/lib/actions/help";
+import { getFeedbackConfig } from "@/lib/feedback/config";
+import { isEnabled } from "@/lib/flags";
+import { getCurrentUser } from "@/lib/session";
+import { COMMENT_KINDS, COMMENT_MAX, COMMENT_MIN } from "@/lib/support/comment";
+import { hoursLabel, supportOnline } from "@/lib/support/hours";
 
 export const metadata = { title: HELP_COPY.title };
 
@@ -24,19 +33,60 @@ function Section({ title, children, id }: { title: string; children: React.React
   );
 }
 
-export default async function HelpPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const q = ((await searchParams).q ?? "").trim().slice(0, 120);
-  const [facts, results, banner, faq, packages, pricing, legal] = await Promise.all([
+const QUICK_ANSWERS = 5;
+
+export default async function HelpPage({ searchParams }: { searchParams: Promise<{ q?: string; comment?: string }> }) {
+  const params = await searchParams;
+  const q = (params.q ?? "").trim().slice(0, 120);
+  const [facts, results, banner, faq, packages, pricing, legal, feedback, chatOn, user] = await Promise.all([
     loadHelpFacts(),
     q ? searchHelp(q) : null,
     getActiveBanner(),
-    q ? [] : publishedFaq(10),
+    q ? [] : publishedFaq(QUICK_ANSWERS),
     getPackages(),
     getPricing(),
     activeLegal(),
+    getFeedbackConfig(),
+    isEnabled("chatAssistant"),
+    getCurrentUser(),
   ]);
   const f = (s: string) => fillFacts(s, { ...facts, slaPayment: String(pricing.supportSlaPaymentHours), slaOther: String(pricing.supportSlaOtherHours) });
   const plans = packages.filter((p) => p.kind === "package" && p.currency === "NGN" && p.active);
+  const online = chatOn && supportOnline(feedback.supportHours, new Date());
+  const commentResult = params.comment ? (H.privateComment.results[params.comment] ?? null) : null;
+
+  const talkCard = (
+    <Section title={H.talk.title} id="talk">
+      <div className="rounded-xl border border-line bg-surface p-5">
+        <p className="flex items-center gap-2 text-sm font-semibold text-ink">
+          <span className={online ? "size-2 rounded-full bg-oa" : "size-2 rounded-full bg-line-strong"} aria-hidden />
+          {online ? H.talk.online : H.talk.offline}
+        </p>
+        <p className="mt-1 text-sm text-muted">{H.talk.hours(hoursLabel(feedback.supportHours))}</p>
+        {!online && <p className="mt-1 text-sm text-muted">{H.talk.offlineBody}</p>}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {online ? (
+            <Link href="/help?chat=1&person=1" className="rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">
+              {H.talk.person}
+            </Link>
+          ) : (
+            <Link href="#private-comment" className="rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-on-accent">
+              {H.talk.leaveMessage}
+            </Link>
+          )}
+          {chatOn && !online && (
+            <Link href="/help?chat=1" className="rounded-lg border border-line px-3 py-2.5 text-sm font-semibold text-ink">
+              {H.chat}
+            </Link>
+          )}
+          <Link href="/help/contact" className="rounded-lg border border-line px-3 py-2.5 text-sm font-semibold text-ink">
+            {H.contact}
+          </Link>
+        </div>
+        <p className="mt-3 text-xs text-muted">{f(H.talk.replies)}</p>
+      </div>
+    </Section>
+  );
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6">
@@ -57,6 +107,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
       </section>
 
       {results ? (
+        <>
         <Section title={H.search.title(q)}>
           {results.articles.length === 0 && results.faq.length === 0 ? (
             <div className="rounded-xl border border-line bg-surface p-5">
@@ -101,6 +152,8 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
             </div>
           )}
         </Section>
+        {talkCard}
+        </>
       ) : (
         <>
           {/* 2. Known issues */}
@@ -109,6 +162,29 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
               <SiteBanner banner={banner} />
             </div>
           )}
+
+          {/* Quick answers, then a person */}
+          {faq.length > 0 && (
+            <Section title={H.quickTitle} id="faq">
+              <div className="divide-y divide-line rounded-xl border border-line bg-surface">
+                {faq.map((x) => (
+                  <details key={x.id} className="group px-4 py-3">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-ink">
+                      {x.question}
+                      <span className="text-faint transition-transform group-open:rotate-45" aria-hidden>
+                        +
+                      </span>
+                    </summary>
+                    <p className="mt-2 text-sm text-muted">{x.answer}</p>
+                  </details>
+                ))}
+              </div>
+              <Link href="/help/guides#faq" className="mt-3 inline-block text-sm font-semibold text-accent-ink hover:underline">
+                {H.faqAll}
+              </Link>
+            </Section>
+          )}
+          {talkCard}
 
           {/* 3. Task cards */}
           <Section title={H.tasksTitle}>
@@ -197,42 +273,51 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
             </ul>
           </Section>
 
-          {/* 10. FAQ */}
-          <Section title={H.faqTitle} id="faq">
-            <div className="divide-y divide-line rounded-xl border border-line bg-surface">
-              {faq.map((x) => (
-                <details key={x.id} className="group px-4 py-3">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-ink">
-                    {x.question}
-                    <span className="text-faint transition-transform group-open:rotate-45" aria-hidden>
-                      +
-                    </span>
-                  </summary>
-                  <p className="mt-2 text-sm text-muted">{x.answer}</p>
-                </details>
-              ))}
-            </div>
-            <Link href="/help/guides#faq" className="mt-3 inline-block text-sm font-semibold text-accent-ink hover:underline">
-              {H.faqAll}
-            </Link>
-          </Section>
         </>
       )}
 
-      {/* 11. Still need help */}
-      <Section title={H.stillTitle}>
-        <div className="rounded-xl border border-line bg-surface p-5">
-          <p className="text-sm text-muted">{f(H.stillBody)}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link href="/help?chat=1" className="rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-on-accent">
-              {H.chat}
-            </Link>
-            <Link href="/help/contact" className="rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink">
-              {H.contact}
-            </Link>
+      {/* 11. Private comment (also the offline message form) */}
+      <Section title={H.privateComment.title} id="private-comment">
+        <form action={privateCommentAction} className="space-y-4 rounded-xl border border-line bg-surface p-5">
+          <p className="text-sm text-muted">{H.privateComment.body}</p>
+          {commentResult && (
+            <p
+              role="status"
+              className={params.comment === "sent" ? "rounded-lg bg-oa-bg px-3 py-2 text-sm text-oa" : "rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger"}
+            >
+              {commentResult}
+            </p>
+          )}
+          <fieldset>
+            <legend className="text-sm font-medium text-ink">{H.privateComment.kind}</legend>
+            <div className="mt-2 flex flex-wrap gap-3">
+              {COMMENT_KINDS.map((k, i) => (
+                <label key={k} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm text-ink has-checked:border-accent">
+                  <input type="radio" name="kind" value={k} required defaultChecked={i === 0} className="accent-accent" />
+                  {H.privateComment.kinds[k]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div>
+            <Label htmlFor="comment-body">{H.privateComment.message}</Label>
+            <Textarea id="comment-body" name="body" required minLength={COMMENT_MIN} maxLength={COMMENT_MAX} rows={4} className="mt-1" />
           </div>
-        </div>
+          {!user && (
+            <div>
+              <Label htmlFor="comment-email">{H.privateComment.email}</Label>
+              <Input id="comment-email" name="email" type="email" autoComplete="email" className="mt-1" aria-describedby="comment-email-hint" />
+              <p id="comment-email-hint" className="mt-1 text-xs text-muted">
+                {H.privateComment.emailHint}
+              </p>
+            </div>
+          )}
+          <SubmitButton>{H.privateComment.send}</SubmitButton>
+        </form>
       </Section>
+
+      {/* 12. Official handles */}
+      <SocialLinks handles={feedback.socialHandles} variant="block" />
 
       {/* 12. Legal strip */}
       <section className="mt-10 border-t border-line pt-4">

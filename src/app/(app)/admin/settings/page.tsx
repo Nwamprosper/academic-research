@@ -2,7 +2,7 @@ import { AdminFlash, type AdminSearchParams } from "@/components/admin/flash";
 import { DetailList, PageHeader, Panel, StatusPill } from "@/components/admin/kit";
 import { RecoveryCodesForm } from "@/components/admin/recovery-codes";
 import { Button, cx, Input, Label, Textarea } from "@/components/ui";
-import { setFlagAction, setPricingRuleAction } from "@/lib/actions/admin";
+import { setFeedbackSettingAction, setFlagAction, setPricingRuleAction } from "@/lib/actions/admin";
 import { adminSignOutAction, endBannerAction, publishBannerAction } from "@/lib/actions/admin-settings";
 import { requireAdmin } from "@/lib/admin/access";
 import { msAgo } from "@/lib/admin/range";
@@ -15,6 +15,8 @@ import { paystackConfigured } from "@/lib/billing/paystack/client";
 import { ADMIN_COPY } from "@/lib/copy/admin";
 import { db } from "@/lib/db";
 import { emailConfigured } from "@/lib/email";
+import { getFeedbackConfig } from "@/lib/feedback/config";
+import { formatHandlesText, PROMPT_RULES_DEFAULTS, type PromptRules } from "@/lib/feedback/config-schema";
 import { FLAG_KEYS, getFlags } from "@/lib/flags";
 import { isProviderConfigured } from "@/lib/oauth";
 import { phoneCodesConfigured } from "@/lib/phone/service";
@@ -36,14 +38,18 @@ const LIMIT_KEYS = [
   "hostingMonthlyNgn",
 ] as const;
 
+const F = S.feedback;
+const RULE_KEYS = Object.keys(PROMPT_RULES_DEFAULTS) as (keyof PromptRules)[];
+
 const when = (d: Date | null | undefined) => (d ? formatTransactionTime(d.toISOString()) : "–");
 
 export default async function AdminSettingsPage({ searchParams }: { searchParams: AdminSearchParams }) {
   const admin = await requireAdmin({ permission: "settings" });
   const dayAgo = msAgo(86_400_000);
-  const [{ msg, error }, flags, pricing, codesLeft, banners, lastPaystack, lastFlutterwave, modelErrors, modelCalls] = await Promise.all([
+  const [{ msg, error }, flags, feedback, pricing, codesLeft, banners, lastPaystack, lastFlutterwave, modelErrors, modelCalls] = await Promise.all([
     searchParams,
     getFlags(),
+    getFeedbackConfig(),
     getPricing(),
     recoveryCodesLeft(admin.id),
     db.siteBanner.findMany({ orderBy: { createdAt: "desc" }, take: 5 }),
@@ -128,6 +134,80 @@ export default async function AdminSettingsPage({ searchParams }: { searchParams
             );
           })}
         </ul>
+      </Panel>
+
+      <Panel title={F.title}>
+        <p className="text-xs text-muted">{F.body}</p>
+
+        <form action={setFeedbackSettingAction} className="mt-4">
+          <input type="hidden" name="key" value="promptRules" />
+          <h3 className="text-sm font-semibold text-ink">{F.rules}</h3>
+          <ul className="mt-2 divide-y divide-line">
+            {RULE_KEYS.map((key) => (
+              <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <label htmlFor={`rule-${key}`} className="min-w-48 flex-1 text-sm text-ink">
+                  {F.ruleNames[key]}
+                </label>
+                {key === "enabled" ? (
+                  <input id={`rule-${key}`} name={key} type="checkbox" defaultChecked={feedback.promptRules.enabled} className="size-4 accent-accent" />
+                ) : (
+                  <Input id={`rule-${key}`} name={key} type="number" min={0} defaultValue={feedback.promptRules[key] as number} className="h-8 w-24 text-xs" />
+                )}
+              </li>
+            ))}
+          </ul>
+          <Button type="submit" size="sm" variant="secondary" className="mt-2">
+            {ADMIN_COPY.config.save}
+          </Button>
+        </form>
+
+        <form action={setFeedbackSettingAction} className="mt-6 space-y-2">
+          <input type="hidden" name="key" value="supportHours" />
+          <h3 className="text-sm font-semibold text-ink">{F.hours}</h3>
+          <p className="text-xs text-muted">{F.hoursHint}</p>
+          <fieldset className="flex flex-wrap gap-3">
+            <legend className="sr-only">{F.hours}</legend>
+            {F.days.map((label, day) => (
+              <label key={label} className="flex items-center gap-1.5 text-xs text-ink">
+                <input type="checkbox" name="days" value={day} defaultChecked={feedback.supportHours.days.includes(day)} className="size-4 accent-accent" />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-xs text-muted">
+              {F.opens}
+              <Input name="openHour" type="number" min={0} max={23} defaultValue={feedback.supportHours.openHour} className="mt-1 h-8 w-20 text-xs" />
+            </label>
+            <label className="text-xs text-muted">
+              {F.closes}
+              <Input name="closeHour" type="number" min={1} max={24} defaultValue={feedback.supportHours.closeHour} className="mt-1 h-8 w-20 text-xs" />
+            </label>
+            <Button type="submit" size="sm" variant="secondary">
+              {ADMIN_COPY.config.save}
+            </Button>
+          </div>
+        </form>
+
+        <form action={setFeedbackSettingAction} className="mt-6 space-y-2">
+          <input type="hidden" name="key" value="socialHandles" />
+          <Label htmlFor="feedback-handles">{F.handles}</Label>
+          <p className="text-xs text-muted">{F.handlesHint}</p>
+          <Textarea id="feedback-handles" name="value" rows={4} defaultValue={formatHandlesText(feedback.socialHandles)} className="font-mono text-xs" />
+          <Button type="submit" size="sm" variant="secondary">
+            {ADMIN_COPY.config.save}
+          </Button>
+        </form>
+
+        <form action={setFeedbackSettingAction} className="mt-6 space-y-2">
+          <input type="hidden" name="key" value="captionTemplates" />
+          <Label htmlFor="feedback-captions">{F.captions}</Label>
+          <p className="text-xs text-muted">{F.captionsHint}</p>
+          <Textarea id="feedback-captions" name="value" rows={6} defaultValue={feedback.captionTemplates.join("\n")} className="text-xs" />
+          <Button type="submit" size="sm" variant="secondary">
+            {ADMIN_COPY.config.save}
+          </Button>
+        </form>
       </Panel>
 
       <Panel title={S.integrationsTitle}>

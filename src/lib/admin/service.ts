@@ -4,6 +4,8 @@ import { clearBillingConfigCache } from "@/lib/billing/config";
 import { writeConfigValue, type ConfigKind } from "@/lib/billing/config-changes";
 import { ACTION_COST_DEFAULTS, PRICING_DEFAULTS, type PricingRules } from "@/lib/billing/defaults";
 import { db } from "@/lib/db";
+import { clearFeedbackConfigCache } from "@/lib/feedback/config";
+import { FEEDBACK_CONFIG_DEFAULTS, isFeedbackConfigKey, parseFeedbackValue, siteConfigKey } from "@/lib/feedback/config-schema";
 import { clearFlagCache, FLAG_DEFAULTS, FLAG_KEYS, type FlagKey } from "@/lib/flags";
 import { recordAudit } from "./audit";
 
@@ -101,6 +103,7 @@ async function saveChange(admin: Admin, kind: ConfigKind, key: string, before: R
   if (!scheduled) {
     clearBillingConfigCache();
     clearFlagCache();
+    clearFeedbackConfigCache();
   }
   return { ok: true, scheduled };
 }
@@ -149,6 +152,16 @@ export async function setActionCost(action: string, coins: number, admin: Admin,
   if (!Number.isInteger(coins) || coins < 0) return { ok: false, error: "INVALID" };
   const row = await db.actionCost.findUnique({ where: { action } });
   return saveChange(admin, "cost", action, { coins: row?.coins ?? null }, { coins }, opts);
+}
+
+/** A feedback setting (prompt rules, social handles or caption templates), checked against its schema. */
+export async function setFeedbackSetting(key: string, value: unknown, admin: Admin, opts: EditOptions = {}): Promise<ConfigEditResult> {
+  if (!isFeedbackConfigKey(key)) return { ok: false, error: "UNKNOWN" };
+  const parsed = parseFeedbackValue(key, value);
+  if (parsed === null) return { ok: false, error: "INVALID" };
+  const rowKey = siteConfigKey(key);
+  const row = await db.siteConfig.findUnique({ where: { key: rowKey } });
+  return saveChange(admin, "site", rowKey, { value: row?.value ?? FEEDBACK_CONFIG_DEFAULTS[key] }, { value: parsed }, opts);
 }
 
 /** A feature switch, applied at once. */

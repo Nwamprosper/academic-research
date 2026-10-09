@@ -40,6 +40,7 @@ export const CLEANUP_TASKS: CleanupTask[] = [
   { name: "chat-retention", run: async (now) => (await import("@/lib/chat/retention")).anonymiseOldChats(now) },
   { name: "legal-activate", run: async (now) => (await import("@/lib/legal/notice")).activateScheduledLegal(now) },
   { name: "legal-notices", run: async (now) => (await import("@/lib/legal/notice")).sendLegalNotices(now) },
+  { name: "analytics-retention", run: async (now) => (await import("@/lib/analytics/track")).deleteOldAnalyticsEvents(now) },
 ];
 
 export type CleanupReport = Record<string, { ok: true; result: Record<string, number> } | { ok: false; error: string }>;

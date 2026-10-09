@@ -9,6 +9,7 @@ import { CoinMeter } from "./coin-meter";
 import { DisplayMenu } from "./display-menu";
 import { HeaderGreeting } from "./header-greeting";
 import type { ActiveBanner } from "@/lib/banner";
+import type { SocialHandle } from "@/lib/feedback/config-schema";
 import { HELP_COPY } from "@/lib/copy/help";
 import { HelpCircleIcon, HomeIcon, MenuIcon, PanelLeftIcon, PlusIcon, XIcon } from "./icons";
 import { SiteBanner } from "./site-banner";
@@ -42,8 +43,11 @@ export function AppShell({
   planNotice = null,
   banner = null,
   overlay = null,
+  socialHandles = [],
   children,
 }: {
+  /** Official social handles for the footer (admin settings). */
+  socialHandles?: SocialHandle[];
   /** Known-issues banner from the admin area. */
   banner?: ActiveBanner | null;
   /** Rendered above everything (the chat launcher and the acceptance gate). */
@@ -186,7 +190,7 @@ export function AppShell({
         {unverifiedEmail && <VerifyEmailBanner email={unverifiedEmail} canSend={verifyEmailReady} />}
         {wallet && <LowCoinReminder initial={wallet} />}
         <main className="flex-1">{children}</main>
-        <SiteFooter />
+        <SiteFooter handles={socialHandles} />
       </div>
     </div>
     {overlay}

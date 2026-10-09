@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { LEGAL_COPY } from "@/lib/copy/legal";
 import { db } from "@/lib/db";
+import { setQuietMode } from "@/lib/feedback/prompt-state";
 import { recordConsent, setMarketing, userAcceptance } from "@/lib/legal/consent";
 import { getCurrentUser, requireUser } from "@/lib/session";
 import { createTicket } from "@/lib/support/tickets";
@@ -31,6 +32,14 @@ export async function marketingAction(formData: FormData): Promise<void> {
   const optIn = formData.get("optIn") === "1";
   await setMarketing(user.id, optIn, "account");
   redirect(`/account?privacy=${optIn ? "in" : "out"}#privacy`);
+}
+
+/** Account page: Quiet mode on or off (no rating or share prompts), effective immediately. */
+export async function quietModeAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const on = formData.get("on") === "1";
+  await setQuietMode(user.id, on);
+  redirect(`/account?quiet=${on ? "on" : "off"}#prompts`);
 }
 
 /** Account page: opens a data-request ticket. The owner deletes the account from the user drawer. */

@@ -3,6 +3,7 @@ import { adminEmails } from "@/lib/admin/access";
 import { formatMoney } from "@/lib/billing/format";
 import { db } from "@/lib/db";
 import { emailConfigured, sendPlainEmail } from "@/lib/email";
+import { audienceTags } from "@/lib/feedback/audience";
 import type { ContextPack } from "./context";
 import { contextSummary } from "./context";
 import { isCategory, type TicketCategory } from "./sla";
@@ -53,12 +54,14 @@ async function notifyOwner(ticketId: string, category: string, subject: string) 
 /** Opens a ticket with the user's first message and an internal note holding the context pack. */
 export async function createTicket(input: NewTicket): Promise<{ id: string }> {
   const category: TicketCategory = isCategory(input.category) ? input.category : "other";
-  const pack = input.userId ? await contextPack(input.userId) : null;
+  const [pack, tags] = input.userId ? await Promise.all([contextPack(input.userId), audienceTags(input.userId).catch(() => null)]) : [null, null];
   const ticket = await db.supportTicket.create({
     data: {
       userId: input.userId ?? null,
       contactEmail: input.contactEmail?.trim().toLowerCase() || null,
       category,
+      plan: tags?.plan ?? null,
+      region: tags?.region ?? null,
       subject: input.subject.trim().slice(0, 160) || "Support request",
       orderReference: input.orderReference?.trim().slice(0, 80) || null,
       conversationId: input.conversationId ?? null,

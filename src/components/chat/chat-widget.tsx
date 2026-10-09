@@ -176,13 +176,20 @@ export function ChatWidget({ userName }: { userName: string | null }) {
     window.setTimeout(() => inputRef.current?.focus(), 50);
   }, []);
 
-  // `/help?chat=1` (and any page with ?chat=1) opens the chat once per link.
+  // `/help?chat=1` (and any page with ?chat=1) opens the chat once per link; `&person=1` (the Help Centre's
+  // "Chat with a person") goes straight to the hand-over step.
   const chatParam = searchParams.get("chat") === "1" ? `${pathname}?${searchParams.toString()}` : null;
   if (chatParam && chatParam !== paramOpened) {
     setParamOpened(chatParam);
     setOpen(true);
     setNudge(null);
     setUnread(false);
+    if (searchParams.get("person") === "1") {
+      setHandoverReason("asked_for_person");
+      setHandoverOpen(true);
+      setHandoverError(null);
+      setOffer(null);
+    }
   }
 
   useEffect(() => {

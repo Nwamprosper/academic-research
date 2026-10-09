@@ -4,11 +4,15 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { HELP_COPY } from "@/lib/copy/help";
 import { db } from "@/lib/db";
 import { isEnabled } from "@/lib/flags";
+import { takeRateHit } from "@/lib/security/rate-limit";
+import { requestIpHash } from "@/lib/security/request";
 import { voteArticle } from "@/lib/help/service";
 import { getCurrentUser } from "@/lib/session";
 import { addUserMessage, createTicket } from "@/lib/support/tickets";
+import { COMMENT_MAX, COMMENT_MIN, isCommentKind } from "@/lib/support/comment";
 import { isCategory } from "@/lib/support/sla";
 import { blobConfigured, writeBlob } from "@/lib/uploads/blob";
 
@@ -66,6 +70,35 @@ export async function createTicketAction(form: FormData) {
   await createTicket({ userId: user?.id ?? null, contactEmail, category, subject, body, orderReference: orderReference || null, attachments });
   revalidatePath("/help/contact");
   backTo();
+}
+
+function commentBack(result: "sent" | "MISSING" | "EMAIL" | "LIMIT" | "PAUSED"): never {
+  redirect(`/help?comment=${result}#private-comment`);
+}
+
+/**
+ * Help Centre "Leave a private comment": a difficulty, bug or suggestion, saved as a private support
+ * ticket (category "feedback"). The email is optional for visitors and only used to reply.
+ */
+export async function privateCommentAction(form: FormData) {
+  if (!(await isEnabled("supportDesk"))) commentBack("PAUSED");
+  const user = await getCurrentUser();
+  const kind = String(form.get("kind") ?? "");
+  const body = String(form.get("body") ?? "").trim().slice(0, COMMENT_MAX);
+  const email = user?.email ?? (String(form.get("email") ?? "").trim().toLowerCase() || null);
+  if (!isCommentKind(kind) || body.length < COMMENT_MIN) commentBack("MISSING");
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) commentBack("EMAIL");
+  if (!(await takeRateHit("privateComment", user?.id ?? (await requestIpHash())))) commentBack("LIMIT");
+
+  await createTicket({
+    userId: user?.id ?? null,
+    contactEmail: email,
+    category: "feedback",
+    subject: HELP_COPY.privateComment.subject(kind),
+    body,
+  });
+  revalidatePath("/help");
+  commentBack("sent");
 }
 
 export async function followUpTicketAction(form: FormData) {

@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { HELP_COPY } from "@/lib/copy/help";
+import type { SocialHandle } from "@/lib/feedback/config-schema";
+import { SocialLinks } from "./social-links";
 
 const F = HELP_COPY.footer;
 const LINKS = [
@@ -10,7 +12,7 @@ const LINKS = [
   { href: "/status", label: F.status },
 ];
 
-export function SiteFooter() {
+export function SiteFooter({ handles = [] }: { handles?: SocialHandle[] }) {
   return (
     <footer className="border-t border-line px-4 py-5 pb-24 sm:px-6 sm:pb-5">
       <nav aria-label="Footer" className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted">
@@ -20,6 +22,7 @@ export function SiteFooter() {
           </Link>
         ))}
       </nav>
+      <SocialLinks handles={handles} variant="footer" />
     </footer>
   );
 }

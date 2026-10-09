@@ -26,6 +26,10 @@ export const RATE_LIMITS = {
   search: { limit: 30, windowMs: MINUTE },
   /** Statistics computed (and datasets read) per user. */
   analysis: { limit: 30, windowMs: 10 * MINUTE },
+  /** Private comments from the Help Centre, per account or network. */
+  privateComment: { limit: 5, windowMs: 60 * MINUTE },
+  /** Product events sent by the browser, per account or network. */
+  analytics: { limit: 60, windowMs: 10 * MINUTE },
 } as const;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;
