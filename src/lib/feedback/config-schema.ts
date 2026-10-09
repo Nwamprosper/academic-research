@@ -57,6 +57,23 @@ export const socialHandlesSchema = z
   .max(SOCIAL_PLATFORMS.length)
   .refine((list) => new Set(list.map((h) => h.platform)).size === list.length, "one handle per platform");
 
+/** An outside review page (Trustpilot, Google and so on), offered after a 4 or 5 star rating. Empty until the owner adds one. */
+export type ReviewSite = { name: string; url: string };
+
+export const reviewSitesSchema = z
+  .array(
+    z.object({
+      name: z.string().trim().min(1).max(40),
+      url: z
+        .string()
+        .trim()
+        .max(300)
+        .url()
+        .refine((u) => u.startsWith("https://"), "https only"),
+    }),
+  )
+  .max(5);
+
 /** Placeholders a caption template may use; anything else in braces is refused. */
 export const CAPTION_PLACEHOLDERS = ["count", "handle"] as const;
 
@@ -108,7 +125,7 @@ export const supportHoursSchema = z
   })
   .refine((h) => h.closeHour > h.openHour, "closes after it opens");
 
-export const FEEDBACK_CONFIG_KEYS = ["promptRules", "socialHandles", "captionTemplates", "supportHours"] as const;
+export const FEEDBACK_CONFIG_KEYS = ["promptRules", "socialHandles", "captionTemplates", "supportHours", "reviewSites"] as const;
 export type FeedbackConfigKey = (typeof FEEDBACK_CONFIG_KEYS)[number];
 
 export type FeedbackConfig = {
@@ -116,6 +133,7 @@ export type FeedbackConfig = {
   socialHandles: SocialHandle[];
   captionTemplates: string[];
   supportHours: SupportHours;
+  reviewSites: ReviewSite[];
 };
 
 export const FEEDBACK_CONFIG_DEFAULTS: FeedbackConfig = {
@@ -123,6 +141,7 @@ export const FEEDBACK_CONFIG_DEFAULTS: FeedbackConfig = {
   socialHandles: [],
   captionTemplates: CAPTION_TEMPLATE_DEFAULTS,
   supportHours: SUPPORT_HOURS_DEFAULTS,
+  reviewSites: [],
 };
 
 const SCHEMAS = {
@@ -130,6 +149,7 @@ const SCHEMAS = {
   socialHandles: socialHandlesSchema,
   captionTemplates: captionTemplatesSchema,
   supportHours: supportHoursSchema,
+  reviewSites: reviewSitesSchema,
 } as const;
 
 /** The stored row key for one feedback setting (SiteConfig). */
@@ -179,4 +199,20 @@ export function parseTemplatesText(text: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/** Admin textarea: one review site per line as "name | https://…". */
+export function parseReviewSitesText(text: string): unknown[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [name = "", url = ""] = line.split("|").map((p) => p.trim());
+      return { name, url };
+    });
+}
+
+export function formatReviewSitesText(sites: ReviewSite[]): string {
+  return sites.map((s) => `${s.name} | ${s.url}`).join("\n");
 }

@@ -16,7 +16,7 @@ import { ADMIN_COPY } from "@/lib/copy/admin";
 import { db } from "@/lib/db";
 import { emailConfigured } from "@/lib/email";
 import { getFeedbackConfig } from "@/lib/feedback/config";
-import { formatHandlesText, PROMPT_RULES_DEFAULTS, type PromptRules } from "@/lib/feedback/config-schema";
+import { formatHandlesText, formatReviewSitesText, PROMPT_RULES_DEFAULTS, type PromptRules } from "@/lib/feedback/config-schema";
 import { FLAG_KEYS, getFlags } from "@/lib/flags";
 import { isProviderConfigured } from "@/lib/oauth";
 import { phoneCodesConfigured } from "@/lib/phone/service";
@@ -194,6 +194,16 @@ export default async function AdminSettingsPage({ searchParams }: { searchParams
           <Label htmlFor="feedback-handles">{F.handles}</Label>
           <p className="text-xs text-muted">{F.handlesHint}</p>
           <Textarea id="feedback-handles" name="value" rows={4} defaultValue={formatHandlesText(feedback.socialHandles)} className="font-mono text-xs" />
+          <Button type="submit" size="sm" variant="secondary">
+            {ADMIN_COPY.config.save}
+          </Button>
+        </form>
+
+        <form action={setFeedbackSettingAction} className="mt-6 space-y-2">
+          <input type="hidden" name="key" value="reviewSites" />
+          <Label htmlFor="feedback-review-sites">{F.reviewSites}</Label>
+          <p className="text-xs text-muted">{F.reviewSitesHint}</p>
+          <Textarea id="feedback-review-sites" name="value" rows={3} defaultValue={formatReviewSitesText(feedback.reviewSites)} className="font-mono text-xs" />
           <Button type="submit" size="sm" variant="secondary">
             {ADMIN_COPY.config.save}
           </Button>

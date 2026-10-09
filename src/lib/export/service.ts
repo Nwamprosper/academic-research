@@ -1,3 +1,4 @@
+import { recordSuccess } from "@/lib/feedback/rating";
 import "server-only";
 import type { CitationStyleId } from "@/lib/ai/citations";
 import { getPlanConfig } from "@/lib/billing/config";
@@ -184,6 +185,7 @@ export async function createExport(
   } catch (error) {
     console.error(JSON.stringify({ event: "billing.charge_failed", action, error: error instanceof Error ? error.name : "UnknownError" }));
   }
+  await recordSuccess(userId);
   return result;
 }
 

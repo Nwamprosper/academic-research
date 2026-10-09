@@ -55,6 +55,8 @@ import { chartViews } from "@/lib/analysis/service";
 import { figureViews } from "@/lib/figures/service";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import { layoutParts } from "@/lib/templates/summary";
+import { RatingPrompt } from "@/components/rating-prompt";
+import { getFeedbackConfig } from "@/lib/feedback/config";
 import { OutputManage } from "@/components/output-manage";
 import { FollowUpQuestion } from "@/components/follow-up-question";
 import { OUTPUT_MANAGE_COPY } from "@/lib/copy/outputs";
@@ -417,6 +419,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
               </section>
             )}
             {qaPrice && <FollowUpQuestion projectId={projectId} outputId={output.id} coins={qaPrice.coins} />}
+            {!itPreview && <RatingPrompt trigger={kind === "summary" ? "summary" : "task"} workType={output.project.projectType ?? undefined} graceSeconds={(await getFeedbackConfig()).promptRules.sessionGraceSeconds} />}
           </div>
         )}
       </div>

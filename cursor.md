@@ -142,7 +142,9 @@ Rules for every group: no rewards for ratings, reviews, comments or shares; no "
   - Analytics (`src/lib/analytics/`): the 8 brief events; `trackEvent` (server, never throws, props cut to 8 short flat values, path without query); `POST /api/analytics` for the 5 browser-side events (rate limit `analytics` 60 / 10 min per account or network); `sendEvent` client helper; `withUtm` / `readUtm`. Nightly `analytics-retention` deletes events after 12 months.
   - Quiet mode: Account → "Rating and share prompts" (`quietModeAction`); signed-out fallback in local storage (`libresci-prompts`, written only after the visitor acts, no identifier).
   - Privacy wording for the next version: `src/lib/legal/feedback-privacy-draft.ts` (sections 1, 2, 5, 7, 11 and a new "Public posts and search engines"). Merge only when the features go live (14 days' notice).
-- [ ] Group 2: Help tab and social handles. Group 3: rating prompt. Group 4: share card and pages. Group 5: Community. Group 6: priority quality tier. Group 7: SEO and pricing (light touch).
+- [x] Group 2: Help tab and social handles.
+- [x] **Group 3: rating prompt** (Oct 9, no migration): `decidePrompt` (`src/lib/feedback/prompt.ts`), `rating.ts` + `src/lib/actions/feedback.ts` (rate limit `rating`), `RatingPrompt` card on finished outputs (1-3 stars ask a private comment; 4-5 may list `reviewSites`, an admin setting empty by default, no reward), successes counted on completed writing and exports. Not yet checked in a browser.
+- [ ] Group 4: share card and pages. Group 5: Community. Group 6: priority quality tier. Group 7: SEO and pricing (light touch).
 
 ### Where we stopped (Oct 6, 2026)
 

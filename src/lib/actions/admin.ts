@@ -5,7 +5,7 @@ import { requireAdmin } from "@/lib/admin/access";
 import { back, returnTo, text } from "@/lib/admin/form";
 import { cancelConfigChange, reviewGroup, setActionCost, setFeedbackSetting, setFlag, setPackage, setPricingRule, type ConfigEditResult, type EditOptions } from "@/lib/admin/service";
 import { ADMIN_COPY } from "@/lib/copy/admin";
-import { parseHandlesText, parseTemplatesText, PROMPT_RULES_DEFAULTS } from "@/lib/feedback/config-schema";
+import { parseHandlesText, parseReviewSitesText, parseTemplatesText, PROMPT_RULES_DEFAULTS } from "@/lib/feedback/config-schema";
 
 const M = ADMIN_COPY.messages;
 const E = ADMIN_COPY.errors;
@@ -84,6 +84,8 @@ export async function setFeedbackSettingAction(form: FormData) {
     value = parseHandlesText(text(form, "value", 4000));
   } else if (key === "captionTemplates") {
     value = parseTemplatesText(text(form, "value", 8000));
+  } else if (key === "reviewSites") {
+    value = parseReviewSitesText(text(form, "value", 2000));
   } else if (key === "supportHours") {
     value = {
       days: form.getAll("days").map((d) => Number(d)),

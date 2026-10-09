@@ -1,3 +1,4 @@
+import { recordSuccess } from "@/lib/feedback/rating";
 import "server-only";
 import type { Paper } from "@/generated/prisma/client";
 import { validateCitations, type CitationReport, type CitationRow } from "@/lib/ai/citations";
@@ -913,6 +914,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
       db.usageEvent.createMany({ data: usage.map((u) => usageRow(u, userId, generationId)) }),
     ], SAVE_TX);
     const wallet = await chargeCompleted(generation, userId, { freshWork, costEstimateUsd });
+    if (status === "complete") await recordSuccess(userId);
     timings.saveMs = Math.round(performance.now() - saveStart);
     logTimings(status);
     emit({ type: "done", id: generationId, status, wallet });

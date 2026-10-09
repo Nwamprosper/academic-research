@@ -145,6 +145,9 @@ export const ADMIN_COPY = {
       handles: "Social handles",
       handlesHint:
         "One per line: platform | handle | https://link. Chosen at launch: x, facebook, instagram, linkedin, tiktok, youtube (whatsapp and threads are also accepted). Shown in the Help Centre, the footer and the site's search-engine data.",
+      reviewSites: "Review sites",
+      reviewSitesHint:
+        "One per line: name | https://link to your review page. Offered only after a 4 or 5 star rating, never rewarded. Leave empty to show none.",
       captions: "Share caption templates",
       captionsHint:
         "One per line, first person and honest. {count} and {handle} are filled in. Never mention coins, discounts, rewards or guaranteed accuracy.",
