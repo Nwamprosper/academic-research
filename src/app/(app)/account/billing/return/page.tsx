@@ -43,6 +43,8 @@ async function settle(userId: string, params: Record<string, string | string[] |
   if (!payment || payment.userId !== userId) return { outcome: "unknown" as Outcome };
   const order = payment.order;
   if (payment.status === "success") return { outcome: "already" as Outcome, order };
+  // A Flutterwave checkout the buyer closed comes back with status=cancelled and no transaction to verify.
+  if (payment.processor === "flutterwave" && one(params.status) === "cancelled") return { outcome: "failed" as Outcome, order };
   try {
     const result = await verify(payment.processor, reference, one(params.transaction_id));
     return { outcome: result.status as Outcome, order };

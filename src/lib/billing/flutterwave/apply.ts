@@ -110,7 +110,9 @@ export async function applyFlutterwaveEvent(event: string, data: { id?: number; 
   const key = `flutterwave:${event}:${data.id ?? data.tx_ref ?? ""}`.slice(0, 200);
   if (await db.webhookEvent.findUnique({ where: { eventKey: key } })) return;
   if (event === "charge.completed" && data.id != null) {
-    await applyFlutterwaveTransaction(await verifyTransaction(data.id));
+    const result = await applyFlutterwaveTransaction(await verifyTransaction(data.id));
+    // Still pending: leave the event unrecorded so the later event for the same transaction is not skipped.
+    if (result.status === "pending") return;
   } else if (event === "subscription.cancelled" && data.customer?.email) {
     await db.subscription.updateMany({
       where: { customerEmail: { equals: data.customer.email, mode: "insensitive" }, processor: "flutterwave", status: { in: ["active", "attention"] } },
