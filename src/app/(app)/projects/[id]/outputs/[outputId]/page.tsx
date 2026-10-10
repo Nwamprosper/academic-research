@@ -241,7 +241,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
           <p className="mt-4 text-sm text-muted">{PRESENTATION_COPY.downloadLocked}</p>
         )}
         {finished && deck && plan.documentKinds.includes("presentation") && (
-          <a href={`/api/projects/${projectId}/outputs/${output.id}/pptx`} download className={cx(BIG_BUTTON, "mt-5 w-full bg-accent text-on-accent hover:bg-accent-hover")}>
+          <a href={`/api/projects/${projectId}/outputs/${output.id}/pdf`} download className={cx(BIG_BUTTON, "mt-5 w-full bg-accent text-on-accent hover:bg-accent-hover")}>
             <DownloadIcon className="size-5" />
             {PRESENTATION_COPY.download}
           </a>

@@ -22,7 +22,7 @@ export const PRESENTATION_COPY = {
   detailsHint: "Your name and institution from Project details appear on the title slide.",
   outputTitle: "Presentation",
   slideCount: (count: number) => `${count} ${count === 1 ? "slide" : "slides"}`,
-  download: "Download PowerPoint (.pptx)",
+  download: "Download slides (PDF)",
   downloadLocked: "Downloading is included in every package.",
   previous: "Previous slide",
   next: "Next slide",

@@ -254,7 +254,7 @@ export const HELP_ARTICLES: HelpArticleSeed[] = [
     category: "it-reports",
     title: "Build your defence slides",
     answer: "A presentation is built from your uploads, with speaker notes and a PowerPoint download.",
-    steps: ["Upload your report or materials.", "Choose Academic presentation.", "Preview the slides, use grid view and read the speaker notes.", "Download PowerPoint (.pptx)."],
+    steps: ["Upload your report or materials.", "Choose Academic presentation.", "Preview the slides, use grid view and read the speaker notes.", "Download the slides as a PDF."],
     expect: "Free accounts can make one {freeSlides}-slide deck with a watermark.",
     ifNot: "A presentation needs at least one ready upload.",
     related: ["write-siwes-report", "export-files"],

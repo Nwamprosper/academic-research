@@ -133,6 +133,29 @@ export async function closeBrowser(): Promise<void> {
   if (closing) await closing.then((b) => b.close()).catch(() => {});
 }
 
+/** Prints slide HTML (`buildSlidesHtml`: 13.333 × 7.5 in pages set by `@page`) to a PDF, with no page numbering added. */
+export async function renderSlidesPdf(html: string): Promise<Uint8Array> {
+  active++;
+  try {
+    const { browser } = await acquireBrowser();
+    const page = await browser.newPage();
+    try {
+      await page.setRequestInterception(true);
+      page.on("request", (request) => {
+        const url = request.url();
+        if (url.startsWith("data:") || url === "about:blank") void request.continue();
+        else void request.abort();
+      });
+      await page.setContent(html, { waitUntil: "load", timeout: TIMEOUT_MS });
+      return await page.pdf({ preferCSSPageSize: true, printBackground: true, margin: { top: 0, right: 0, bottom: 0, left: 0 }, timeout: TIMEOUT_MS });
+    } finally {
+      await page.close().catch(() => {});
+    }
+  } finally {
+    releaseBrowser();
+  }
+}
+
 /**
  * Renders standalone HTML from `buildPrintDocument` (no network: only data: URLs load) to a PDF. The
  * content is loaded once; when it has a preliminary part and numbering restarts at Chapter One, the same

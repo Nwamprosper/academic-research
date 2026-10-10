@@ -151,6 +151,15 @@ export function deckToText(deck: Deck): string {
 
 /** Safe download name: ASCII letters, digits, spaces to dashes, at most 80 characters, ".pptx". */
 export function pptxFileName(title: string): string {
+  return slideFileBase(title) + ".pptx";
+}
+
+/** Same safe name with a ".pdf" extension. */
+export function pdfFileName(title: string): string {
+  return slideFileBase(title) + ".pdf";
+}
+
+function slideFileBase(title: string): string {
   const base = title
     .normalize("NFKD")
     .replace(/[^\x20-\x7e]/g, "")
@@ -159,5 +168,5 @@ export function pptxFileName(title: string): string {
     .replace(/\s+/g, "-")
     .slice(0, 80)
     .replace(/-+$/, "");
-  return `${base || "presentation"}.pptx`;
+  return base || "presentation";
 }
