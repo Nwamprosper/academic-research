@@ -13,6 +13,8 @@ import { MAX_REWRITE_INSTRUCTIONS_LENGTH } from "@/lib/generation/types";
 import { LockIcon } from "./icons";
 import { Loader } from "./loader";
 import { buttonClass, cx } from "./ui";
+import { ConfirmCostSheet } from "./ui/confirm-cost-sheet";
+import { CostLabel } from "./ui/cost-label";
 import { useUpgradePrompt } from "./upgrade-prompt";
 
 const C = IT_REPORT_COPY.chapters;
@@ -39,6 +41,7 @@ export function ChapterRewrite({
   const [open, setOpen] = useState(false);
   const [instructions, setInstructions] = useState("");
   const [message, setMessage] = useState<{ text: string; tone: "info" | "error"; upgrade?: boolean } | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
   const { openUpgrade } = useUpgradePrompt();
   const locked = isPlanLocked(price);
@@ -59,12 +62,16 @@ export function ChapterRewrite({
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const extra = instructions.trim();
-    if (extra.length > MAX_REWRITE_INSTRUCTIONS_LENGTH) {
+    if (instructions.trim().length > MAX_REWRITE_INSTRUCTIONS_LENGTH) {
       setMessage({ text: C.instructionsTooLong(MAX_REWRITE_INSTRUCTIONS_LENGTH), tone: "info" });
       return;
     }
     setMessage(null);
+    setConfirming(true);
+  }
+
+  function run() {
+    const extra = instructions.trim();
     startTransition(async () => {
       let result: Result;
       try {
@@ -77,6 +84,7 @@ export function ChapterRewrite({
       } catch {
         result = { ok: false, message: OUTPUT_COPY.errors.connection };
       }
+      setConfirming(false);
       if (result.wallet) window.dispatchEvent(new CustomEvent(WALLET_EVENT, { detail: result.wallet }));
       if (result.ok) {
         setOpen(false);
@@ -100,12 +108,13 @@ export function ChapterRewrite({
         aria-controls={`${formId}-form`}
         aria-disabled={price.blocked ? true : undefined}
         className={cx(
-          "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed",
+          "inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed",
           price.blocked ? "border-dashed border-line text-faint" : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink",
         )}
       >
         {locked && <LockIcon className="size-3.5 shrink-0" />}
         <span>{C.rewrite}</span>
+        <CostLabel price={price} className="font-normal text-faint" />
         {price.blocked && <span className="font-normal text-faint">· {COINS_COPY.reasonShort}</span>}
       </button>
 
@@ -130,15 +139,16 @@ export function ChapterRewrite({
             {C.instructionsHint}
           </p>
           <div className="mt-2.5 flex justify-end gap-2">
-            <button type="button" onClick={() => setOpen(false)} disabled={pending} className={buttonClass("ghost", "sm")}>
+            <button type="button" onClick={() => setOpen(false)} disabled={pending} className={buttonClass("ghost", "lg")}>
               {C.cancel}
             </button>
-            <button type="submit" disabled={pending} className={buttonClass("primary", "sm")}>
+            <button type="submit" disabled={pending} className={buttonClass("primary", "lg")}>
               {pending ? <Loader label={C.working} showLabel /> : C.submit}
             </button>
           </div>
         </form>
       )}
+      <ConfirmCostSheet open={confirming} title={C.rewriteTitle(title)} price={price} confirmLabel={C.submit} pending={pending} onConfirm={run} onClose={() => setConfirming(false)} />
 
       {message && (
         <p

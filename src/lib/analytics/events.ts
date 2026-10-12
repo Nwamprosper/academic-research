@@ -11,12 +11,30 @@ export const ANALYTICS_EVENTS = [
   "comment_posted",
   "comment_reported",
   "share_page_visited",
+  "tab_opened",
+  "write_type_chosen",
+  "help_me_choose_opened",
+  "cost_confirm_shown",
+  "cost_confirmed",
+  "zero_balance_shown",
 ] as const;
 
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
 
 /** Events the browser may send itself; the rest are recorded by the server where the action happens. */
-export const CLIENT_EVENTS: readonly AnalyticsEventName[] = ["prompt_shown", "star_selected", "share_started", "share_completed", "share_cancelled"];
+export const CLIENT_EVENTS: readonly AnalyticsEventName[] = [
+  "prompt_shown",
+  "star_selected",
+  "share_started",
+  "share_completed",
+  "share_cancelled",
+  "tab_opened",
+  "write_type_chosen",
+  "help_me_choose_opened",
+  "cost_confirm_shown",
+  "cost_confirmed",
+  "zero_balance_shown",
+];
 
 /** Events are deleted after this many months (nightly cleanup); the privacy policy states the same. */
 export const ANALYTICS_RETENTION_MONTHS = 12;

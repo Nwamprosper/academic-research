@@ -72,7 +72,7 @@ export function PricingView({
             role="radio"
             aria-checked={region === r}
             onClick={() => switchRegion(r)}
-            className={cx("inline-flex h-8 items-center rounded-lg px-3.5 text-sm font-semibold transition-colors", region === r ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink")}
+            className={cx("inline-flex h-11 items-center rounded-lg px-4 sm:h-9 text-sm font-semibold transition-colors", region === r ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink")}
           >
             {P.regions[r]}
           </button>

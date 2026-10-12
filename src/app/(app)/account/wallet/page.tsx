@@ -1,8 +1,7 @@
-import Link from "next/link";
 import { CopyField } from "@/components/copy-field";
 import { HelpHint } from "@/components/help/help-hint";
-import { ArrowLeftIcon } from "@/components/icons";
 import { Card } from "@/components/ui";
+import { PageHeader } from "@/components/ui/page-header";
 import { WithdrawSection } from "@/components/withdraw-section";
 import { getPricing } from "@/lib/billing/config";
 import { formatMoney, formatTransactionTime } from "@/lib/billing/format";
@@ -14,9 +13,6 @@ import { requireUser } from "@/lib/session";
 export const metadata = { title: BILLING_COPY.wallet.title };
 
 const W = BILLING_COPY.wallet;
-
-const backClass =
-  "inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-muted shadow-sm transition-all hover:border-line-strong hover:text-ink active:scale-[0.98]";
 
 const naira = (kobo: number) => formatMoney(kobo, "NGN");
 
@@ -43,19 +39,11 @@ export default async function WalletPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6 sm:px-6">
-      <Link href="/account" className={backClass}>
-        <ArrowLeftIcon className="size-4" />
-        {BILLING_COPY.page.back}
-      </Link>
-      <h1 className="mt-4 flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
-        {W.title}
-        <HelpHint slug="share-referral-code" />
-      </h1>
-      <p className="mt-2 text-sm text-muted">{W.subtitle}</p>
+      <PageHeader title={W.title} hint={<HelpHint slug="share-referral-code" />} subtitle={W.subtitle} back={{ href: "/account", label: BILLING_COPY.page.back }} className="mb-0" />
 
       <Card className="mt-6 space-y-4">
         <CopyField id="referral-code" label={W.code} value={summary.code} copyLabel={W.copy} copiedLabel={W.copied} mono />
-        <CopyField id="referral-link" label={W.link} value={`${appUrl()}/join/${summary.code}`} copyLabel={W.copy} copiedLabel={W.copied} />
+        <CopyField id="referral-link" label={W.link} value={`${appUrl()}/join/${summary.code}`} copyLabel={W.copy} copiedLabel={W.copied} shareLabel={W.share} />
         <p className="text-xs text-muted">{W.how(pricing.referralPct, pricing.refundWindowDays)}</p>
       </Card>
 

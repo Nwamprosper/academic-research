@@ -6,7 +6,7 @@ import { workTypeUpgradeMessage } from "@/lib/billing/locks";
 import { DASHBOARD_COPY } from "@/lib/copy/dashboard";
 import { requestHomeWorkType } from "@/lib/home-events";
 import type { WorkType } from "@/lib/work-types";
-import { BriefcaseIcon, ChevronRightIcon, LockIcon, PlayIcon, PresentationIcon, SearchIcon } from "../icons";
+import { BriefcaseIcon, ChevronRightIcon, LockIcon, PencilIcon, PlayIcon, PresentationIcon, SearchIcon } from "../icons";
 import { useUpgradePrompt } from "../upgrade-prompt";
 
 const C = DASHBOARD_COPY.quick;
@@ -51,7 +51,7 @@ type Latest = { id: string; title: string; meta: string } | null;
 
 /**
  * Shortcuts under the home search: guided work types switch the search (locked ones open the upgrade screen).
- * Wide screens get a row of chips; phones get a "Continue latest project" card and two tiles.
+ * A "Continue latest project" card at every size; wide screens get a row of chips, phones get tiles.
  */
 export function QuickActions({ lockedTypes, latest }: { lockedTypes: WorkType[]; latest: Latest }) {
   const { openUpgrade } = useUpgradePrompt();
@@ -65,7 +65,7 @@ export function QuickActions({ lockedTypes, latest }: { lockedTypes: WorkType[];
 
   return (
     <>
-      <div className="space-y-3 sm:hidden">
+      <div className="space-y-3">
         {latest && (
           <Link
             href={`/projects/${latest.id}`}
@@ -82,7 +82,12 @@ export function QuickActions({ lockedTypes, latest }: { lockedTypes: WorkType[];
             <ChevronRightIcon className="size-5 shrink-0 text-accent-ink transition-transform group-hover:translate-x-0.5" />
           </Link>
         )}
-        <ul aria-label={C.title} className="grid grid-cols-2 gap-3">
+        <ul aria-label={C.title} className="grid grid-cols-2 gap-3 sm:hidden">
+          <li className="col-span-2">
+            <Link href="/write" className={tileClass} title={C.writeHint}>
+              <Tile icon={<PencilIcon />} label={C.write} />
+            </Link>
+          </li>
           <li>
             <button type="button" onClick={() => start("it-report")} className={tileClass} title={C.itReportHint}>
               <Tile icon={<BriefcaseIcon />} label={C.itReportShort} locked={itLocked} />
@@ -96,7 +101,12 @@ export function QuickActions({ lockedTypes, latest }: { lockedTypes: WorkType[];
         </ul>
       </div>
 
-      <ul aria-label={C.title} className="hidden flex-wrap justify-center gap-2 sm:flex">
+      <ul aria-label={C.title} className="mt-3 hidden flex-wrap justify-center gap-2 sm:flex">
+        <li>
+          <Link href="/write" className={chipClass} title={C.writeHint}>
+            <Chip icon={<PencilIcon />} label={C.write} />
+          </Link>
+        </li>
         <li>
           <button type="button" onClick={() => start("it-report")} className={chipClass} title={C.itReportHint}>
             <Chip icon={<BriefcaseIcon />} label={C.itReport} locked={itLocked} />
@@ -107,17 +117,13 @@ export function QuickActions({ lockedTypes, latest }: { lockedTypes: WorkType[];
             <Chip icon={<PresentationIcon />} label={C.presentation} locked={slidesLocked} />
           </button>
         </li>
-        <li>
-          {latest ? (
-            <Link href={`/projects/${latest.id}`} className={chipClass} title={latest.title}>
-              <Chip icon={<PlayIcon />} label={C.continue} />
-            </Link>
-          ) : (
+        {!latest && (
+          <li>
             <button type="button" onClick={() => requestHomeWorkType("general")} className={chipClass} title={C.continueEmptyHint}>
               <Chip icon={<SearchIcon />} label={C.continueEmpty} />
             </button>
-          )}
-        </li>
+          </li>
+        )}
       </ul>
     </>
   );

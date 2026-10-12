@@ -19,7 +19,7 @@ export async function createGroupAction(packageId: string): Promise<GroupActionR
   if (!(await isEnabled("groupPool"))) return { ok: false, message: G.errors.PAUSED };
   const result = await createGroup(user.id, String(packageId), await requestContext());
   if (!result.ok) return { ok: false, message: G.errors[result.error] };
-  revalidatePath("/groups");
+  revalidatePath("/account/groups");
   return { ok: true, code: result.code, seatRowId: result.seatRowId };
 }
 
@@ -43,7 +43,7 @@ export async function requestSeatRefundAction(seatRowId: string): Promise<GroupA
   const user = await requireUser();
   const result = await requestSeatRefund(user.id, String(seatRowId));
   if (!result.ok) return { ok: false, message: G.errors[result.error] };
-  revalidatePath("/groups");
+  revalidatePath("/account/groups");
   return { ok: true, message: G.refunded };
 }
 
@@ -58,6 +58,6 @@ export async function verifyPhoneCodeAction(code: string): Promise<{ ok: boolean
   const user = await requireUser();
   const result = await verifyPhoneCode(user.id, String(code));
   if (!result.ok) return { ok: false, message: P.errors[result.error] };
-  revalidatePath("/groups");
+  revalidatePath("/account/groups");
   return { ok: true, message: P.verified };
 }

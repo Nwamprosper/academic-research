@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { createGroupAction, joinGroupAction } from "@/lib/actions/groups";
+import { GROUPS_HREF } from "@/lib/billing/links";
 import { BILLING_COPY } from "@/lib/copy/billing";
 import { Loader } from "./loader";
 import { Badge, Button, Card, FormMessage, Input, Label, cx } from "./ui";
@@ -120,7 +121,7 @@ export function GroupPool({ packages, cards, mine, canJoin }: { packages: PoolPa
                     {G.seatStatuses[g.status] ?? g.status} · {G.phases[g.phase] ?? g.phase} · {G.needed(Math.min(g.paidCount, g.min), g.min)}
                   </span>
                 </span>
-                <Link href={`/groups/${g.code}`} className="shrink-0 text-sm font-semibold text-accent-ink underline-offset-2 hover:underline">
+                <Link href={`${GROUPS_HREF}/${g.code}`} className="shrink-0 text-sm font-semibold text-accent-ink underline-offset-2 hover:underline">
                   {G.open}
                 </Link>
               </li>

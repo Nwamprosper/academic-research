@@ -14,6 +14,13 @@ const nextConfig: NextConfig = {
   },
   // Contact-form screenshots (3 × 1 MB); Vercel caps request bodies at 4.5 MB.
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  // Groups moved under Account; old links and bookmarks keep working.
+  async redirects() {
+    return [
+      { source: "/groups", destination: "/account/groups", permanent: false },
+      { source: "/groups/:code", destination: "/account/groups/:code", permanent: false },
+    ];
+  },
   // The account button lives in the bottom-left corner of the sidebar.
   devIndicators: { position: "bottom-right" },
 };

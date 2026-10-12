@@ -75,10 +75,19 @@ export const DASHBOARD_COPY = {
     presentationHint: "Slides from your own files",
     itReportShort: "IT report",
     presentationShort: "Presentation",
+    write: "Write a document",
+    writeHint: "Dissertation, thesis, paper, report or slides",
     continue: "Continue latest project",
     continueEmpty: "Start a new search",
     continueEmptyHint: "Enter a topic above to begin",
     locked: "needs an upgrade",
+  },
+
+  firstVisit: {
+    title: "Welcome. Start your first project",
+    steps: ["Search a topic, or choose what you want to write.", "Pick the sources you trust.", "Create your document and export it."],
+    research: "Find papers",
+    write: "Write a document",
   },
 
   pickUp: {

@@ -3,5 +3,5 @@ export const PRICING_HREF = "/pricing";
 export const PLANS_HREF = PRICING_HREF;
 export const BILLING_HREF = "/account/billing";
 export const WALLET_HREF = "/account/wallet";
-export const GROUPS_HREF = "/groups";
+export const GROUPS_HREF = "/account/groups";
 export const checkoutHref = (packageIds: string[]) => `/checkout?items=${encodeURIComponent(packageIds.join(","))}`;

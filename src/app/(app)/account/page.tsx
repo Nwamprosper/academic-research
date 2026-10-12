@@ -5,6 +5,9 @@ import { StorageBar } from "@/components/storage-bar";
 import { PlanBadge } from "@/components/plan-badge";
 import { SignOutButton } from "@/components/sign-out-button";
 import { buttonClass, Card } from "@/components/ui";
+import { DisplayMenu } from "@/components/display-menu";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { PageHeader } from "@/components/ui/page-header";
 import { SubmitButton } from "@/components/submit-button";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { devAddCoinsAction, devGrantPackageAction, devResetCoinsAction } from "@/lib/actions/billing-dev";
@@ -19,7 +22,7 @@ import { getPackages, getPricing } from "@/lib/billing/config";
 import { BILLING_HREF, PRICING_HREF, WALLET_HREF } from "@/lib/billing/links";
 import { packageName } from "@/lib/copy/billing";
 import { COINS_COPY } from "@/lib/copy/coins";
-import { PLANS_COPY } from "@/lib/copy/plans";
+import { ACCOUNT_HUB_COPY, PLANS_COPY } from "@/lib/copy/plans";
 import { db } from "@/lib/db";
 import { formatName } from "@/lib/format-name";
 import { listDevices } from "@/lib/security/devices";
@@ -93,7 +96,47 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6 sm:px-6">
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Account</h1>
+      <PageHeader title="Account" className="mb-0" />
+
+      <Card className="mt-6 flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div className="flex items-center gap-3">
+          <PlanBadge plan={user.plan} />
+          <span className="text-sm font-semibold text-ink">{ACCOUNT_HUB_COPY.planCard.title}</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href={PRICING_HREF} className={buttonClass("primary", "lg")}>
+            {ACCOUNT_HUB_COPY.planCard.prices}
+          </Link>
+          <Link href={`${PRICING_HREF}#top-ups`} className={buttonClass("secondary", "lg")}>
+            {ACCOUNT_HUB_COPY.planCard.topUp}
+          </Link>
+        </div>
+      </Card>
+
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+        {ACCOUNT_HUB_COPY.groups.map((g) => (
+          <Card key={g.title} className="p-0">
+            <h2 className="px-5 pt-4 text-xs font-semibold text-faint">{g.title}</h2>
+            <ul className="pb-1.5">
+              {g.links.map((l) => (
+                <li key={l.href}>
+                  <Link href={l.href} className="flex min-h-11 items-center px-5 text-sm font-medium text-ink hover:bg-sunken">
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="mt-3 flex items-center justify-between gap-3 px-5 py-3 min-[600px]:hidden">
+        <span className="text-sm font-semibold text-ink">Display</span>
+        <div className="flex items-center gap-2">
+          <DisplayMenu />
+          <ThemeToggle />
+        </div>
+      </Card>
 
       <Card className="mt-8 p-0">
         <dl className="divide-y divide-line">
@@ -107,7 +150,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       </Card>
 
       {storage.quotaBytes > 0 && (
-        <Card className="mt-3 px-5 py-4">
+        <Card id="storage" className="mt-3 scroll-mt-20 px-5 py-4">
           <StorageBar storage={storage} />
         </Card>
       )}

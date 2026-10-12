@@ -3,8 +3,8 @@ import { ANALYTICS_EVENTS, CLIENT_EVENTS, cleanPath, cleanProps, isAnalyticsEven
 import { cleanUtmValue, readUtm, withUtm } from "../utm";
 
 describe("event names", () => {
-  it("covers the eight events in the brief", () => {
-    expect(ANALYTICS_EVENTS).toHaveLength(8);
+  it("covers the eight feedback and sharing events plus the six navigation and cost events", () => {
+    expect(ANALYTICS_EVENTS).toHaveLength(14);
     expect(isAnalyticsEvent("share_page_visited")).toBe(true);
     expect(isAnalyticsEvent("page_view")).toBe(false);
   });

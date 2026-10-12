@@ -52,7 +52,7 @@ function choose(theme: Theme) {
 /** Active state comes from CSS (`dark:`), so server and client markup always match. */
 export function ThemeToggle({ className = "" }: { className?: string }) {
   const segment =
-    "grid size-7 place-items-center rounded-md text-faint transition-colors hover:text-ink";
+    "grid size-11 place-items-center min-[600px]:size-7 rounded-md text-faint transition-colors hover:text-ink";
   return (
     <div
       role="group"

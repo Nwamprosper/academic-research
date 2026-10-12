@@ -1,4 +1,5 @@
 import { GroupPool } from "@/components/group-pool";
+import { PageHeader } from "@/components/ui/page-header";
 import { HelpHint } from "@/components/help/help-hint";
 import { PhoneVerify } from "@/components/phone-verify";
 import { getPackages, getPricing } from "@/lib/billing/config";
@@ -30,11 +31,7 @@ export default async function GroupsPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-6 sm:px-6">
-      <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight sm:text-3xl">
-        {G.title}
-        <HelpHint slug="group-pool" />
-      </h1>
-      <p className="mt-2 text-sm text-muted">{G.subtitle}</p>
+      <PageHeader title={G.title} hint={<HelpHint slug="group-pool" />} subtitle={G.subtitle} back={{ href: "/account", label: BILLING_COPY.page.back }} className="mb-0" />
       {!phoneVerified && (
         <div className="mt-6">
           <PhoneVerify again={again} />

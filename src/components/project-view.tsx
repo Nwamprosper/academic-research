@@ -41,6 +41,8 @@ import type { OutputItem } from "./project-outputs";
 import { ProjectToolbar, type HistoryEntry } from "./project-toolbar";
 import { ProjectWorkspace, type PaperItem, type PickItem } from "./project-workspace";
 import { buttonClass } from "./ui";
+import { ProjectOverview } from "./project-overview";
+import { hubChapters } from "@/lib/projects/hub-chapters";
 
 function toPaperItem(paper: Paper): PaperItem {
   return {
@@ -176,6 +178,19 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
     filters: filtersSummary(storedSearchFilters(s)),
   }));
   const tier = effectiveTier(project);
+  const chapters = await hubChapters(project, brief, workType).catch(() => []);
+  const overview = (stickyAction: boolean, hasSources: boolean) => (
+    <ProjectOverview
+      projectId={project.id}
+      chapters={chapters}
+      outputs={outputs}
+      offer={fullDocument}
+      coins={wallet.total}
+      hasFiles={Boolean(filesSection)}
+      hasSources={hasSources}
+      stickyAction={stickyAction}
+    />
+  );
   const workTypeControl = (
     <>
       <WorkTypeSelect key={workType} projectId={project.id} value={workType} lockedTypes={lockedWorkTypes(plan)} />
@@ -197,6 +212,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
             {workTypeControl}
           </ProjectToolbar>
         </header>
+        {overview(true, false)}
         <GuidedProject
           projectId={project.id}
           workType={workType}
@@ -223,6 +239,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
             </ProjectToolbar>
           </div>
         </header>
+        {overview(true, false)}
         <MaterialsProject
           projectId={project.id}
           workType={workType}
@@ -295,6 +312,8 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
         </div>
       )}
 
+      {overview(false, true)}
+      <div id="sources" className="scroll-mt-20">
       <ProjectWorkspace
         key={search?.id ?? "none"}
         projectId={project.id}
@@ -306,6 +325,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
         filters={filters}
         panelData={panelData}
       />
+      </div>
     </div>
   );
 }

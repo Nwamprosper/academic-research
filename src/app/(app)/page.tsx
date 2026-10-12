@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { CardBodySkeleton, DashboardCard } from "@/components/dashboard/dashboard-card";
 import { DiscoverBody, PopularBody, SinceVisitBody, SinceVisitCount } from "@/components/dashboard/card-bodies";
@@ -8,6 +9,7 @@ import { QuickActions } from "@/components/dashboard/quick-actions";
 import { HomeGreeting } from "@/components/home-greeting";
 import { HomeSearch } from "@/components/home-search";
 import { RecentTopics } from "@/components/recent-topics";
+import { buttonClass } from "@/components/ui";
 import { getEmergingResearch } from "@/lib/academic/recent-research";
 import { getTrendingByCountry } from "@/lib/academic/trending";
 import { getPlanConfig } from "@/lib/billing/config";
@@ -56,6 +58,24 @@ export default async function HomePage() {
         <div className={user ? "sm:mt-6" : "mt-6"}>
           <HomeSearch lockedTypes={lockedTypes} />
         </div>
+        {user && !latest && (
+          <div className="mt-6 rounded-2xl border border-accent/20 bg-accent-soft p-5">
+            <h2 className="font-display text-[length:var(--text-h3)] font-semibold leading-[var(--text-h3-leading)] text-ink">{DASHBOARD_COPY.firstVisit.title}</h2>
+            <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-muted">
+              {DASHBOARD_COPY.firstVisit.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link href="/research" className={buttonClass("primary", "lg")}>
+                {DASHBOARD_COPY.firstVisit.research}
+              </Link>
+              <Link href="/write" className={buttonClass("secondary", "lg")}>
+                {DASHBOARD_COPY.firstVisit.write}
+              </Link>
+            </div>
+          </div>
+        )}
         {user && (
           <div className="sm:mt-1">
             <QuickActions lockedTypes={lockedTypes} latest={latest && { id: latest.id, title: latest.title, meta: `${latest.when} · ${latest.sources}` }} />

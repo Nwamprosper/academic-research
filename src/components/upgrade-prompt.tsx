@@ -74,7 +74,7 @@ export function UpgradePrompt({
             ref={closeRef}
             type="button"
             onClick={onClose}
-            className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"
+            className="grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink"
             aria-label={UPGRADE_COPY.close}
           >
             <XIcon className="size-4" />

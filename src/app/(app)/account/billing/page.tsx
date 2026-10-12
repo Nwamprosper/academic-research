@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BillingActions } from "@/components/billing-actions";
-import { ArrowLeftIcon } from "@/components/icons";
 import { buttonClass, Card } from "@/components/ui";
+import { PageHeader } from "@/components/ui/page-header";
 import { formatMoney, formatResetDate, formatTransactionTime } from "@/lib/billing/format";
 import { PRICING_HREF } from "@/lib/billing/links";
 import { hasPaidEntitlement } from "@/lib/billing/orders";
@@ -12,9 +12,6 @@ import { requireUser } from "@/lib/session";
 export const metadata = { title: BILLING_COPY.page.title };
 
 const P = BILLING_COPY.page;
-
-const backClass =
-  "inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-muted shadow-sm transition-all hover:border-line-strong hover:text-ink active:scale-[0.98]";
 
 /** What the user owns (packages, seats, monthly plan, top-ups), the monthly plan's renewal, and orders. */
 export default async function BillingPage() {
@@ -29,12 +26,7 @@ export default async function BillingPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6 sm:px-6">
-      <Link href="/account" className={backClass}>
-        <ArrowLeftIcon className="size-4" />
-        {P.back}
-      </Link>
-      <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">{P.title}</h1>
-      <p className="mt-2 text-sm text-muted">{P.subtitle}</p>
+      <PageHeader title={P.title} subtitle={P.subtitle} back={{ href: "/account", label: P.back }} className="mb-0" />
 
       <section aria-labelledby="owned" className="mt-8">
         <h2 id="owned" className="text-base font-bold text-ink">

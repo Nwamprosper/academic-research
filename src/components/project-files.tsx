@@ -247,7 +247,7 @@ export function ProjectFiles({ uploads: state, className }: { uploads: ProjectUp
   const accepted = acceptedSummary(config);
 
   return (
-    <section aria-labelledby={`${hintId}-title`} className={className}>
+    <section id="files" aria-labelledby={`${hintId}-title`} className={cx("scroll-mt-20", className)}>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-0 max-w-xl items-start gap-2.5">
           <UploadIcon className="mt-0.5 size-4 shrink-0 text-accent" />

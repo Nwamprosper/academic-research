@@ -245,6 +245,7 @@ export const BILLING_COPY = {
     link: "Your referral link",
     copy: "Copy",
     copied: "Copied",
+    share: "Share",
     balance: "Wallet credit",
     pending: "Waiting for the refund window",
     credited: "Credited so far",

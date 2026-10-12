@@ -25,13 +25,19 @@ import { VoiceInputButton } from "./voice-input-button";
 
 export function HomeSearch({
   lockedTypes = [],
+  initialType = DEFAULT_WORK_TYPE,
+  hideTypeSelect = false,
 }: {
   /** Guided work types the plan does not include: choosing Start opens the upgrade screen. */
   lockedTypes?: WorkType[];
+  /** The work type the form starts with (the Write and Research pages pick it before showing the form). */
+  initialType?: WorkType;
+  /** The type is already chosen elsewhere: send it as a hidden field instead of showing the select. */
+  hideTypeSelect?: boolean;
 }) {
   const [state, action, pending] = useActionState(startResearchAction, initialFormState);
   const [query, setQuery] = useState("");
-  const [workType, setWorkType] = useState<WorkType>(DEFAULT_WORK_TYPE);
+  const [workType, setWorkType] = useState<WorkType>(initialType);
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const { openUpgrade } = useUpgradePrompt();
@@ -84,6 +90,8 @@ export function HomeSearch({
         role="search"
         className="grid scroll-mt-24 grid-cols-[minmax(0,1fr)_auto] gap-3 rounded-2xl border border-line bg-surface p-3.5 shadow-soft transition focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10 sm:flex sm:h-14 sm:flex-row sm:items-center sm:gap-0 sm:overflow-hidden sm:p-0"
       >
+        {hideTypeSelect && <input type="hidden" name="workType" value={workType} />}
+        {!hideTypeSelect && (
         <div className="relative order-2 min-w-0 sm:order-1 sm:w-48 sm:shrink-0 sm:border-r sm:border-line">
           <label htmlFor="home-work-type" className="sr-only">
             {WORK_TYPE_COPY.label}
@@ -105,6 +113,7 @@ export function HomeSearch({
           </select>
           <ChevronDownIcon className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" aria-hidden />
         </div>
+        )}
 
         <div className="group order-1 col-span-2 flex h-14 min-w-0 items-center gap-3 rounded-xl bg-sunken/70 pl-4 pr-2 sm:order-2 sm:col-span-1 sm:flex-1 sm:rounded-none sm:bg-transparent">
           <SearchIcon className="size-4.5 shrink-0 text-faint" />

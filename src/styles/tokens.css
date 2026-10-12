@@ -1,0 +1,38 @@
+/*
+ * Libresci design tokens: the brand palette and phone type scale in one place.
+ * globals.css aliases its semantic variables (--ink, --accent, ...) to these; components keep using the Tailwind names.
+ * Palette values are theme-independent; the light/dark swap happens in globals.css.
+ */
+:root {
+  --c-ink: #0f2a43;
+  --c-teal: #0e7c6b;
+  --c-teal-hover: #0a6355;
+  --c-teal-pressed: #08594c;
+  /* Mint is for dark backgrounds only. */
+  --c-mint: #4fd1b5;
+  --c-teal-50: #e7f5f2;
+  --c-teal-100: #c4ede4;
+  --c-mist: #f6f8fa;
+  --c-line: #dce3ea;
+  --c-slate: #4a5b6c;
+
+  /* Phone type scale: size / line height. Headings use Fraunces 600, body uses DM Sans. */
+  --text-h1: 1.75rem;
+  --text-h1-leading: 2.125rem;
+  --text-h2: 1.375rem;
+  --text-h2-leading: 1.75rem;
+  --text-h3: 1.25rem;
+  --text-h3-leading: 1.625rem;
+  --text-body: 1rem;
+  --text-body-leading: 1.625rem;
+  --text-small: 0.875rem;
+  --text-small-leading: 1.25rem;
+  --text-caption: 0.75rem;
+  --text-caption-leading: 1rem;
+  --heading-weight: 600;
+
+  /* Touch targets and focus. */
+  --target-min: 44px;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+}

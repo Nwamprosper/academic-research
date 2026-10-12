@@ -251,11 +251,12 @@ export function DownloadMenu({
       <span role="status" className="sr-only">
         {pending ? preparing : ""}
       </span>
+      {open && <div className="fixed inset-0 z-[59] bg-overlay sm:hidden" onClick={() => setOpen(false)} aria-hidden="true" />}
       {open && (
         <div
           role="menu"
           aria-label={EXPORT_COPY.downloadMenuLabel}
-          className="animate-fade-up absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-line bg-surface p-1.5 shadow-pop"
+          className="animate-fade-up absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-line bg-surface p-1.5 shadow-pop max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:z-[60] max-sm:mt-0 max-sm:w-auto max-sm:rounded-b-none max-sm:p-3 max-sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
           {formats.map(({ state, run }, i) => (
             <div key={run.copy.label} className={cx(i > 0 && "mt-1 border-t border-line pt-1")}>
@@ -288,7 +289,7 @@ export function DownloadMenu({
                     setOpen(false);
                     run.clickLocked();
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-muted transition-colors hover:bg-sunken hover:text-ink"
+                  className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-muted transition-colors hover:bg-sunken hover:text-ink"
                 >
                   <LockIcon className="size-3.5 shrink-0" aria-hidden />
                   {run.copy.button}
@@ -309,7 +310,7 @@ function StyleItem({ style, projectStyle, onClick }: { style: CitationStyleId; p
       type="button"
       role="menuitem"
       onClick={onClick}
-      className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-sunken"
+      className="flex min-h-11 w-full items-start gap-2 rounded-lg px-2.5 py-2.5 text-left text-sm transition-colors hover:bg-sunken"
     >
       <span className="mt-0.5 grid size-4 shrink-0 place-items-center text-accent">
         {style === projectStyle && <CheckIcon className="size-3.5" strokeWidth={2.4} />}

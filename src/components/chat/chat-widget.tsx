@@ -334,7 +334,7 @@ export function ChatWidget({ userName }: { userName: string | null }) {
   return (
     <>
       {!open && nudge && (
-        <div className="animate-fade-up fixed bottom-22 right-4 z-40 w-72 rounded-2xl border border-line bg-surface p-4 shadow-pop" role="dialog" aria-label={C.name}>
+        <div className="animate-fade-up fixed bottom-40 right-4 z-40 w-72 min-[600px]:bottom-22 rounded-2xl border border-line bg-surface p-4 shadow-pop" role="dialog" aria-label={C.name}>
           <p className="text-sm text-ink">{C.proactive[nudge]}</p>
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={openChat} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-on-accent">
@@ -352,7 +352,7 @@ export function ChatWidget({ userName }: { userName: string | null }) {
           type="button"
           onClick={openChat}
           aria-label={C.launcher}
-          className="fixed bottom-4 right-4 z-40 grid size-14 place-items-center rounded-full bg-accent text-on-accent shadow-pop transition-transform hover:scale-105 focus:outline-none focus-visible:ring-4 focus-visible:ring-accent/30 print:hidden"
+          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-40 grid size-14 place-items-center rounded-full bg-accent text-on-accent shadow-pop transition-transform hover:scale-105 min-[600px]:bottom-4 focus:outline-none focus-visible:ring-4 focus-visible:ring-accent/30 print:hidden"
         >
           <ChatIcon className="size-6" />
           {unread && <span className="absolute right-0.5 top-0.5 size-3.5 rounded-full bg-danger ring-2 ring-canvas" aria-hidden="true" />}

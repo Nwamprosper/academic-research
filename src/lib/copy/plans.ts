@@ -120,6 +120,45 @@ export const ACCOUNT_MENU_COPY = {
   signingOut: "Signing out…",
 };
 
+/** The Account hub: grouped links to every place that used to be scattered across the app. */
+export const ACCOUNT_HUB_COPY = {
+  planCard: { title: "Your plan", prices: "View prices", billing: "Billing", topUp: "Top up coins" },
+  groups: [
+    {
+      title: "Money",
+      links: [
+        { label: "Billing and orders", href: "/account/billing" },
+        { label: "Coins and top-ups", href: "/pricing#top-ups" },
+        { label: "Save and earn (referrals)", href: "/account/wallet" },
+        { label: "Group pool", href: "/account/groups" },
+      ],
+    },
+    {
+      title: "Your work",
+      links: [
+        { label: "Projects", href: "/projects" },
+        { label: "Storage", href: "#storage" },
+      ],
+    },
+    {
+      title: "Security",
+      links: [
+        { label: "Devices", href: "#devices" },
+        { label: "Privacy and data", href: "#privacy" },
+        { label: "Prompts and reminders", href: "#prompts" },
+      ],
+    },
+    {
+      title: "Help",
+      links: [
+        { label: "Help centre", href: "/help" },
+        { label: "How coins work", href: "/help/guides/how-coins-work" },
+        { label: "Contact us", href: "/help/contact" },
+      ],
+    },
+  ],
+};
+
 export function planName(plan: string): string {
   return PLANS_COPY.names[plan] ?? plan;
 }

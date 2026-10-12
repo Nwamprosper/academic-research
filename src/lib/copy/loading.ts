@@ -14,6 +14,9 @@ export const LOADING_COPY = {
     output: "Opening the document…",
     paper: "Opening the paper…",
     account: "Loading your account…",
+    write: "Loading…",
+    research: "Loading research…",
+    projects: "Loading your projects…",
   },
 } as const;
 

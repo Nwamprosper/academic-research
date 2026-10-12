@@ -38,7 +38,7 @@ export function DisplayMenu({ align = "right" }: { align?: "left" | "right" }) {
         aria-expanded={open}
         aria-label="Display settings"
         title="Text size"
-        className="grid h-8.5 w-9 place-items-center rounded-lg border border-line bg-surface text-muted transition-colors hover:text-ink"
+        className="grid h-11 w-11 place-items-center min-[600px]:h-8.5 min-[600px]:w-9 rounded-lg border border-line bg-surface text-muted transition-colors hover:text-ink"
       >
         <TypeIcon className="size-4" />
       </button>

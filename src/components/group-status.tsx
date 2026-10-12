@@ -67,7 +67,7 @@ export function GroupStatus({ group }: { group: GroupStatusView }) {
             <p className="text-sm text-muted">{G.share}</p>
             <p className="font-mono text-lg font-semibold tracking-wider text-ink">{group.code}</p>
           </div>
-          <Button type="button" variant="secondary" size="sm" onClick={copy}>
+          <Button type="button" variant="secondary" size="lg" onClick={copy}>
             {copied ? G.copied : G.copy}
           </Button>
         </Card>

@@ -6,6 +6,9 @@ import { cx } from "./ui";
 export function StepIndicator({ current, className }: { current: 1 | 2 | 3; className?: string }) {
   return (
     <ol aria-label={PROJECT_COPY.stepsLabel} className={cx("flex flex-wrap items-center gap-x-2 gap-y-2 text-sm", className)}>
+      <li aria-hidden="true" className="basis-full text-xs font-semibold text-faint">
+        {PROJECT_COPY.stepOf(current, PROJECT_COPY.steps.length)}
+      </li>
       {PROJECT_COPY.steps.map((label, i) => {
         const n = i + 1;
         const done = n < current;

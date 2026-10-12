@@ -4,6 +4,7 @@ import { GroupStatus } from "@/components/group-status";
 import { ArrowLeftIcon } from "@/components/icons";
 import { PhoneVerify } from "@/components/phone-verify";
 import { Badge, Card, cx } from "@/components/ui";
+import { GROUPS_HREF } from "@/lib/billing/links";
 import { BILLING_COPY, packageName } from "@/lib/copy/billing";
 import { db } from "@/lib/db";
 import { acceptsSeats } from "@/lib/groups/rules";
@@ -42,7 +43,7 @@ export default async function GroupPage({ params }: { params: Promise<{ code: st
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6 sm:px-6">
-      <Link href="/groups" className={backClass}>
+      <Link href={GROUPS_HREF} className={backClass}>
         <ArrowLeftIcon className="size-4" />
         {G.back}
       </Link>

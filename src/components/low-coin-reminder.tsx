@@ -27,7 +27,7 @@ export function LowCoinReminder({ initial }: { initial: WalletSummary }) {
       <Notice tone="low" onClose={() => setDismissed("empty")}>
         <p className="font-semibold text-ink">{COINS_COPY.empty.title}</p>
         <p className="text-muted">{COINS_COPY.empty.body}</p>
-        <Link href={href} className={buttonClass("primary", "sm")}>
+        <Link href={href} className={buttonClass("primary", "lg")}>
           {cta}
         </Link>
       </Notice>
@@ -50,10 +50,10 @@ export function LowCoinReminder({ initial }: { initial: WalletSummary }) {
         {summary.mainDeliverable && ` ${R.needed(summary.mainDeliverable.label, summary.mainDeliverable.coins)}`}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Link href={href} className={buttonClass("primary", "sm")} onClick={acknowledge}>
+        <Link href={href} className={buttonClass("primary", "lg")} onClick={acknowledge}>
           {cta}
         </Link>
-        <button type="button" onClick={acknowledge} className={buttonClass("ghost", "sm")}>
+        <button type="button" onClick={acknowledge} className={buttonClass("ghost", "lg")}>
           {R.dismiss}
         </button>
       </div>
@@ -69,7 +69,7 @@ function Notice({ tone, onClose, children }: { tone: "warn" | "low"; onClose: ()
       >
         <CoinIcon className="mt-0.5 size-5 shrink-0" />
         <div className="min-w-0 flex-1 space-y-2 leading-relaxed">{children}</div>
-        <button type="button" onClick={onClose} className="grid size-7 shrink-0 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink" aria-label={COINS_COPY.reminder.dismiss}>
+        <button type="button" onClick={onClose} className="grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-sunken hover:text-ink" aria-label={COINS_COPY.reminder.dismiss}>
           <XIcon className="size-4" />
         </button>
       </div>

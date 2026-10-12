@@ -1,28 +1,29 @@
 @import "tailwindcss";
+@import "../styles/tokens.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* One token set; [data-theme] on <html> swaps the values. Components only use the Tailwind names below. */
 :root {
   /* Libresci: Ink #0F2A43, Teal #0E7C6B (hover #0A6355, pressed #08594C), Mint #4FD1B5, Mist, Line, Slate. */
-  --canvas: #f6f8fa;
+  --canvas: var(--c-mist);
   --sidebar: #eef2f5;
   --surface: #ffffff;
   --sunken: #eef2f5;
-  --line: #dce3ea;
+  --line: var(--c-line);
   --line-strong: #c5d0db;
-  --ink: #0f2a43;
-  --muted: #4a5b6c;
+  --ink: var(--c-ink);
+  --muted: var(--c-slate);
   --faint: #7d8c9b;
-  --accent: #0e7c6b;
-  --accent-hover: #0a6355;
-  --accent-pressed: #08594c;
-  --accent-soft: #e7f5f2;
+  --accent: var(--c-teal);
+  --accent-hover: var(--c-teal-hover);
+  --accent-pressed: var(--c-teal-pressed);
+  --accent-soft: var(--c-teal-50);
   --accent-ink: #0a6355;
   --on-accent: #ffffff;
-  --mint: #4fd1b5;
-  --brand-ink: #0f2a43;
-  --brand-teal: #0e7c6b;
+  --mint: var(--c-mint);
+  --brand-ink: var(--c-ink);
+  --brand-teal: var(--c-teal);
   --oa: #15803d;
   --oa-bg: #ebf8ef;
   --paywall: #9a5b0b;
@@ -79,7 +80,7 @@
   --accent-soft: rgb(79 209 181 / 0.14);
   --accent-ink: #7fe0ca;
   --on-accent: #0f2a43;
-  --mint: #4fd1b5;
+  --mint: var(--c-mint);
   --brand-ink: #ffffff;
   --brand-teal: #4fd1b5;
   --oa: #5ad38a;

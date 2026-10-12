@@ -210,3 +210,18 @@ export function AccountSkeleton() {
     </PageLoader>
   );
 }
+
+/** A title and a few rows: the shape of the Write, Research and Projects tabs. */
+export function ListSkeleton({ label }: { label: string }) {
+  return (
+    <PageLoader label={label} className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6 sm:px-6">
+      <Skeleton className="h-8 w-40 sm:h-9" />
+      <LoadingLine label={label} className="mt-3" />
+      <div className="mt-6 space-y-3">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-14 w-full rounded-xl" />
+        ))}
+      </div>
+    </PageLoader>
+  );
+}

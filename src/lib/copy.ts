@@ -45,6 +45,7 @@ export const SEARCH_COPY = {
 export const PROJECT_COPY = {
   stepsLabel: "Your progress",
   steps: ["Pick papers", "Choose output", "Review and export"],
+  stepOf: (step: number, total: number) => `Step ${step} of ${total}`,
   stepDone: "done",
   stepCurrent: "current step",
   runSearch: "Search this topic",

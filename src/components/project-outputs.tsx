@@ -60,7 +60,7 @@ export function OutputList({ projectId, outputs }: { projectId: string; outputs:
         <li key={output.id}>
           <Link
             href={output.href ?? `/projects/${projectId}/outputs/${output.id}`}
-            className="group flex items-start gap-2.5 rounded-xl bg-surface px-3 py-2.5 shadow-sm ring-1 ring-line transition-colors hover:ring-line-strong"
+            className="group flex min-h-11 items-start gap-2.5 rounded-xl bg-surface px-3 py-3 shadow-sm ring-1 ring-line transition-colors hover:ring-line-strong"
           >
             <FileTextIcon className="mt-0.5 size-4 shrink-0 text-faint group-hover:text-accent" />
             <span className="min-w-0 flex-1">
