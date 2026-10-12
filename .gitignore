@@ -16,3 +16,7 @@ npm-debug.log*
 next-env.d.ts
 .vercel
 .local-storage/
+
+# Playwright
+/test-results/
+/playwright-report/

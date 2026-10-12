@@ -455,3 +455,12 @@ textarea:focus-visible {
     animation: dash-fade 300ms ease-out both;
   }
 }
+
+/* Phones zoom the page on focus when a field is under 16px; keep fields at 16px at every text size. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+  textarea,
+  select {
+    font-size: max(16px, 1rem);
+  }
+}
