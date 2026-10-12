@@ -48,7 +48,7 @@ export default async function HomePage() {
 
       <div className={user ? "mx-auto w-full max-w-2xl px-4 pt-2 sm:px-6 sm:pt-[7vh]" : "mx-auto w-full max-w-2xl px-4 pt-[5vh] sm:px-6 sm:pt-[7vh]"}>
         {user ? (
-          // Phones show the greeting in the top bar; the heading stays for screen readers.
+          // Phones keep the heading for screen readers only.
           <div className="sr-only sm:not-sr-only">
             <HomeGreeting name={firstName(user.name)} recentTopic={latest?.title ?? null} />
           </div>

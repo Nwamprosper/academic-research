@@ -7,7 +7,6 @@ import type { UpgradePlanCard } from "@/lib/billing/plan-features";
 import type { WalletSummary } from "@/lib/billing/types";
 import { CoinMeter } from "./coin-meter";
 import { DisplayMenu } from "./display-menu";
-import { HeaderGreeting } from "./header-greeting";
 import type { ActiveBanner } from "@/lib/banner";
 import type { SocialHandle } from "@/lib/feedback/config-schema";
 import { BriefcaseIcon, HomeIcon, PanelLeftIcon, PencilIcon, SearchIcon, UserIcon } from "./icons";
@@ -186,7 +185,6 @@ export function AppShell({
                 <PanelLeftIcon className="size-4.5" />
               </button>
             )}
-            {user && pathname === "/" && <HeaderGreeting name={user.name} />}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {wallet && <CoinMeter initial={wallet} />}
