@@ -130,6 +130,7 @@ export const ACCOUNT_HUB_COPY = {
         { label: "Billing and orders", href: "/account/billing" },
         { label: "Coins and top-ups", href: "/pricing#top-ups" },
         { label: "Save and earn (referrals)", href: "/account/wallet" },
+        { label: "Withdraw earnings", href: "/account/wallet#withdraw" },
         { label: "Group pool", href: "/account/groups" },
       ],
     },

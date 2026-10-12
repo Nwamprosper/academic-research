@@ -2,6 +2,8 @@
 export const WITHDRAW_COPY = {
   title: "Withdraw earnings",
   button: "Withdraw",
+  unavailable: "Withdrawals are unavailable right now.",
+  retry: "Try again",
   available: "Available to withdraw",
   minimum: (naira: string) => `Minimum withdrawal ${naira}.`,
   pendingNote: "Commission still inside the refund window cannot be withdrawn yet.",

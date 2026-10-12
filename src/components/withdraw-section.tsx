@@ -35,7 +35,7 @@ export function WithdrawSection({ availableKobo, minimumKobo, hasOpenRequest, wi
   }
 
   return (
-    <section aria-labelledby="withdraw-title" className="mt-8">
+    <section id="withdraw" aria-labelledby="withdraw-title" className="mt-8">
       <h2 id="withdraw-title" className="text-base font-bold text-ink">
         {W.title}
       </h2>
