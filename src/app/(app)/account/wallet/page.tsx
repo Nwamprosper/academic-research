@@ -3,10 +3,12 @@ import { CopyField } from "@/components/copy-field";
 import { HelpHint } from "@/components/help/help-hint";
 import { ArrowLeftIcon } from "@/components/icons";
 import { Card } from "@/components/ui";
+import { WithdrawSection } from "@/components/withdraw-section";
 import { getPricing } from "@/lib/billing/config";
 import { formatMoney, formatTransactionTime } from "@/lib/billing/format";
 import { BILLING_COPY } from "@/lib/copy/billing";
 import { referralSummary } from "@/lib/referrals/service";
+import { listUserWithdrawals, withdrawableKobo } from "@/lib/withdrawals/service";
 import { requireUser } from "@/lib/session";
 
 export const metadata = { title: BILLING_COPY.wallet.title };
@@ -25,7 +27,12 @@ function appUrl() {
 /** Referral code and link, commission statistics and wallet credit history. */
 export default async function WalletPage() {
   const user = await requireUser();
-  const [summary, pricing] = await Promise.all([referralSummary(user.id), getPricing()]);
+  const [summary, pricing, withdrawable, withdrawals] = await Promise.all([
+    referralSummary(user.id),
+    getPricing(),
+    withdrawableKobo(user.id),
+    listUserWithdrawals(user.id),
+  ]);
   const stats = [
     { label: W.balance, value: naira(summary.balanceKobo) },
     { label: W.pending, value: naira(summary.pendingKobo) },
@@ -60,6 +67,13 @@ export default async function WalletPage() {
           </div>
         ))}
       </dl>
+
+      <WithdrawSection
+        availableKobo={withdrawable}
+        minimumKobo={pricing.payoutMinimumKobo}
+        hasOpenRequest={withdrawals.some((w) => w.status === "pending" || w.status === "approved")}
+        withdrawals={withdrawals}
+      />
 
       <section aria-labelledby="credit-history" className="mt-8">
         <h2 id="credit-history" className="text-base font-bold text-ink">

@@ -35,6 +35,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/admin/orders", label: A.nav.orders, icon: FileTextIcon },
       { href: "/admin/refunds", label: A.nav.refunds, icon: TrendingIcon },
+      { href: "/admin/withdrawals", label: A.nav.withdrawals, icon: CoinIcon },
       { href: "/admin/ledger", label: A.nav.ledger, icon: CoinIcon },
       { href: "/admin/margin", label: A.nav.margin, icon: BarChartIcon },
     ],

@@ -36,6 +36,8 @@ const LIMIT_KEYS = [
   "maxDevices",
   "marginTargetPct",
   "hostingMonthlyNgn",
+  "payoutMinimumKobo",
+  "payoutReferralOnly",
 ] as const;
 
 const F = S.feedback;

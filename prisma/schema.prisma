@@ -94,6 +94,7 @@ model User {
   referralsMade      Referral[]          @relation("referrer")
   referredBy         Referral?           @relation("referred")
   walletCredits      WalletCredit[]
+  withdrawals        Withdrawal[]
   devices            UserDevice[]
   legalNotices       LegalNotice[]
   ratings            Rating[]
@@ -1087,6 +1088,37 @@ model WalletCredit {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+/// A request to withdraw referral commission as cash. Payout is manual: an admin pays outside the app and
+/// marks it paid. The amount is reserved with a negative WalletCredit row (reason "payout") when requested and
+/// returned with a positive one (reason "payout_return") on rejection. At most one open (pending or approved)
+/// request per user: a partial unique index in the migration SQL enforces it. The account number is stored in
+/// full for the manual payout, never logged, and masked everywhere except the admin detail panel.
+model Withdrawal {
+  id              String    @id @default(cuid())
+  userId          String
+  amountKobo      Int
+  /// "pending" | "approved" | "paid" | "rejected"
+  status          String    @default("pending")
+  bankName        String
+  accountNumber   String
+  accountLast4    String
+  accountName     String
+  idempotencyKey  String
+  rejectReason    String?
+  payoutReference String?
+  requestedAt     DateTime  @default(now())
+  approvedAt      DateTime?
+  paidAt          DateTime?
+  rejectedAt      DateTime?
+  decidedBy       String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([status, requestedAt])
+  @@index([userId, requestedAt])
 }
 
 /// A signed-in device (browser). At most 2 active per account; "sign out of all devices" revokes them.

@@ -253,7 +253,7 @@ export const BILLING_COPY = {
     how: (pct: number, days: number) => `You receive ${pct}% of each individual package they buy, ${days} days after their payment. Group seats and top-ups do not earn credit.`,
     history: "Credit history",
     historyEmpty: "No credit yet.",
-    reasons: { referral: "Referral", purchase: "Used at checkout", payout: "Payout", adjust: "Adjustment" } as Record<string, string>,
+    reasons: { referral: "Referral", purchase: "Used at checkout", payout: "Withdrawal", payout_return: "Withdrawal returned", adjust: "Adjustment" } as Record<string, string>,
   },
 
   security: {

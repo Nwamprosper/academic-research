@@ -59,9 +59,10 @@ describe("config edits", () => {
     const ok = { ok: true, scheduled: false };
     expect(await setPricingRule("referralPct", 10, admin)).toEqual(ok);
     expect(await setPricingRule("reminderThresholds", [60, 20], admin)).toEqual(ok);
-    expect(await setPricingRule("payoutMinimumKobo", null, admin)).toEqual(ok);
+    expect(await setPricingRule("payoutMinimumKobo", 1_000_000, admin)).toEqual(ok);
     expect(await setPricingRule("vatOnUsd", true, admin)).toEqual(ok);
     expect(await setPricingRule("referralPct", -1, admin)).toEqual({ ok: false, error: "INVALID" });
+    expect(await setPricingRule("payoutMinimumKobo", null, admin)).toEqual({ ok: false, error: "INVALID" });
     expect(await setPricingRule("referralPct", Number.NaN, admin)).toEqual({ ok: false, error: "INVALID" });
     expect(await setPricingRule("vatOnUsd", 1, admin)).toEqual({ ok: false, error: "INVALID" });
     expect(await setPricingRule("nope", 1, admin)).toEqual({ ok: false, error: "UNKNOWN" });

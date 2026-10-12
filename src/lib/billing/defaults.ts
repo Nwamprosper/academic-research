@@ -307,8 +307,10 @@ export type PricingRules = {
   /** Referral commission on individual package purchases, and the refund window before it is credited. */
   referralPct: number;
   refundWindowDays: number;
-  /** Minimum wallet credit for a cash payout in kobo; null = payouts off. */
-  payoutMinimumKobo: number | null;
+  /** Minimum cash withdrawal in kobo (500000 = NGN 5,000). */
+  payoutMinimumKobo: number;
+  /** Only referral commission can be withdrawn; goodwill and refund credit stay spendable on the platform. */
+  payoutReferralOnly: boolean;
   /** Coins expire after this many months without a spend or purchase; a warning goes 30 days before. */
   inactivityMonths: number;
   /** For converting logged API costs into coins (about NGN 1 of cost per coin). */
@@ -362,7 +364,8 @@ export const PRICING_DEFAULTS: PricingRules = {
   reminderThresholds: [50, 30],
   referralPct: 15,
   refundWindowDays: 7,
-  payoutMinimumKobo: null,
+  payoutMinimumKobo: 500_000,
+  payoutReferralOnly: true,
   inactivityMonths: 18,
   ngnPerUsd: 1600,
   seatMaxAttempts: 5,

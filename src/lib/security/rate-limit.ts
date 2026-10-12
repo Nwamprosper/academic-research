@@ -22,6 +22,8 @@ export const RATE_LIMITS = {
   checkout: { limit: 10, windowMs: 10 * MINUTE },
   /** Pieces of writing started per user (every coin reservation). */
   writing: { limit: 20, windowMs: 10 * MINUTE },
+  /** Withdrawal requests per user, valid or not. */
+  withdrawal: { limit: 5, windowMs: 60 * MINUTE },
   /** Searches run per user. */
   search: { limit: 30, windowMs: MINUTE },
   /** Statistics computed (and datasets read) per user. */

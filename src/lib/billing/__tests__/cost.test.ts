@@ -78,7 +78,7 @@ describe("defaults", () => {
   });
 
   it("has the pricing rules", () => {
-    expect(PRICING_DEFAULTS).toMatchObject({ bundleDiscountPct: 15, groupSeatPct: 80, groupMinMembers: 3, groupMaxMembers: 10, vatRate: 0.075, vatOnUsd: false, referralPct: 15, refundWindowDays: 7, payoutMinimumKobo: null, inactivityMonths: 18, maxDevices: 2 });
+    expect(PRICING_DEFAULTS).toMatchObject({ bundleDiscountPct: 15, groupSeatPct: 80, groupMinMembers: 3, groupMaxMembers: 10, vatRate: 0.075, vatOnUsd: false, referralPct: 15, refundWindowDays: 7, payoutMinimumKobo: 500_000, payoutReferralOnly: true, inactivityMonths: 18, maxDevices: 2 });
     expect(PRICING_DEFAULTS.reminderThresholds).toEqual([50, 30]);
   });
 
