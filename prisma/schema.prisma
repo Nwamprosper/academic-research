@@ -1080,7 +1080,7 @@ model WalletCredit {
   id          String   @id @default(cuid())
   userId      String
   amountKobo  Int
-  /// "referral" | "purchase" | "payout" | "adjust"
+  /// "referral" | "referral_reversal" | "purchase" | "payout" | "payout_return" | "adjust"
   reason      String
   referenceId String?
   createdAt   DateTime @default(now())

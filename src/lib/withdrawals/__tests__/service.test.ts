@@ -199,6 +199,13 @@ describe("what can be withdrawn", () => {
     expect(await withdrawableKobo("u1")).toBe(1_200_000);
   });
 
+  it("removes reversed commission from the withdrawable balance", async () => {
+    store.credits = [];
+    credit(300_000, "referral");
+    credit(-300_000, "referral_reversal");
+    expect(await withdrawableKobo("u1")).toBe(0);
+  });
+
   it("counts earlier withdrawals against the commission", async () => {
     await requestWithdrawal("u1", form({ amountKobo: 700_000 }));
     await markWithdrawalPaid(admin, "w1", null);

@@ -40,6 +40,14 @@ export async function refundOrder(orderId: string, note: string): Promise<Refund
     await tx.entitlement.updateMany({ where: { orderId }, data: { status: "refunded" } });
     if (order.groupSeatId) await tx.groupSeat.updateMany({ where: { id: order.groupSeatId }, data: { status: "refunded" } });
     await tx.referral.updateMany({ where: { orderId, status: { in: ["pending", "signed_up"] } }, data: { status: "void", voidReason: "refunded" } });
+    // Commission already credited (refund after the window) is taken back; it also leaves the withdrawable balance.
+    const credited = await tx.referral.findMany({ where: { orderId, status: "credited" }, select: { id: true, referrerId: true, commissionKobo: true } });
+    for (const referral of credited) {
+      const voided = await tx.referral.updateMany({ where: { id: referral.id, status: "credited" }, data: { status: "void", voidReason: "refunded" } });
+      if (voided.count && referral.commissionKobo > 0) {
+        await tx.walletCredit.create({ data: { userId: referral.referrerId, amountKobo: -referral.commissionKobo, reason: "referral_reversal", referenceId: referral.id } });
+      }
+    }
 
     await lockWallet(tx, userId);
     const loaded = await getWallet(userId, tx);

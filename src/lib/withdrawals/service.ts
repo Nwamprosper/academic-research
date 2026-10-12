@@ -46,7 +46,7 @@ export async function withdrawableKobo(userId: string, client: Client = db): Pro
   ]);
   const sum = (reasons: string[]) => rows.filter((r) => reasons.includes(r.reason)).reduce((a, r) => a + (r._sum.amountKobo ?? 0), 0);
   const balance = rows.reduce((a, r) => a + (r._sum.amountKobo ?? 0), 0);
-  const referralNet = sum(["referral", "payout", "payout_return"]);
+  const referralNet = sum(["referral", "referral_reversal", "payout", "payout_return"]);
   return Math.max(0, payoutReferralOnly ? Math.min(balance, referralNet) : balance);
 }
 
