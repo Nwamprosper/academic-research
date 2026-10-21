@@ -58,6 +58,6 @@ describe("helpers", () => {
 
   it("turns a package into a card", () => {
     const project = PACKAGE_DEFAULTS.find((p) => p.id === "project")!;
-    expect(toPackageCard(project)).toEqual({ id: "project", name: expect.any(String), tagline: expect.any(String), price: "₦15,000", coins: "7,500 coins", monthly: false });
+    expect(toPackageCard(project)).toEqual({ id: "project", name: expect.any(String), tagline: expect.any(String), price: "₦10,000", coins: "7,500 coins", monthly: false });
   });
 });

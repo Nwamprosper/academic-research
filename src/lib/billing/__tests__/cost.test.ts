@@ -65,9 +65,9 @@ describe("defaults", () => {
 
   it("has the spec's packages, top-ups and monthly plans", () => {
     const byId = Object.fromEntries(PACKAGE_DEFAULTS.map((p) => [p.id, p]));
-    expect(byId.siwes).toMatchObject({ priceMinor: 700_000, coins: 3_500, currency: "NGN" });
-    expect(byId.seminar).toMatchObject({ priceMinor: 1_000_000, coins: 5_000 });
-    expect(byId.project).toMatchObject({ priceMinor: 1_500_000, coins: 7_500 });
+    expect(byId.siwes).toMatchObject({ priceMinor: 500_000, coins: 3_500, currency: "NGN" });
+    expect(byId.seminar).toMatchObject({ priceMinor: 700_000, coins: 5_000 });
+    expect(byId.project).toMatchObject({ priceMinor: 1_000_000, coins: 7_500 });
     expect(byId.intl_student).toMatchObject({ kind: "subscription", currency: "USD", priceMinor: 1_000, coins: 5_000 });
     expect(byId.intl_pro).toMatchObject({ priceMinor: 1_500, coins: 8_000 });
     expect(byId.topup_ngn_5000).toMatchObject({ priceMinor: 500_000, coins: 2_600 });

@@ -94,7 +94,7 @@ beforeEach(() => {
       fulfilledAt: null,
       groupSeatId: null,
       items: [
-        { packageId: "siwes", priceMinor: 700_000, coins: 3_500 },
+        { packageId: "siwes", priceMinor: 500_000, coins: 3_500 },
         { packageId: "project", priceMinor: 1_500_000, coins: 7_500 },
       ],
     },

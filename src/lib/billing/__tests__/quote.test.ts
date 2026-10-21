@@ -11,14 +11,14 @@ describe("quoteOrder", () => {
     const result = quoteOrder(["siwes"], catalogue, pricing);
     expect(result).toEqual({
       ok: true,
-      quote: { kind: "package", items: [{ packageId: "siwes", priceMinor: 700_000, coins: 3_500 }], currency: "NGN", subtotalMinor: 700_000, discountType: null, discountMinor: 0, vatMinor: 52_500, creditMinor: 0, totalMinor: 752_500, coins: 3_500 },
+      quote: { kind: "package", items: [{ packageId: "siwes", priceMinor: 500_000, coins: 3_500 }], currency: "NGN", subtotalMinor: 500_000, discountType: null, discountMinor: 0, vatMinor: 37_500, creditMinor: 0, totalMinor: 537_500, coins: 3_500 },
     });
   });
 
   it("gives two or more packages the bundle discount, with VAT on the discounted price", () => {
     const result = quoteOrder(["siwes", "project"], catalogue, pricing);
     if (!result.ok) throw new Error(result.error);
-    expect(result.quote).toMatchObject({ kind: "bundle", subtotalMinor: 2_200_000, discountType: "bundle", discountMinor: 330_000, vatMinor: 140_250, totalMinor: 2_010_250, coins: 11_000 });
+    expect(result.quote).toMatchObject({ kind: "bundle", subtotalMinor: 1_500_000, discountType: "bundle", discountMinor: 225_000, vatMinor: 95_625, totalMinor: 1_370_625, coins: 11_000 });
   });
 
   it("adds no VAT to dollar plans by default, and VAT when the flag is on", () => {
@@ -52,17 +52,17 @@ describe("quoteOrder", () => {
 
 describe("group seats and conversion", () => {
   it("prices a seat at 80% plus VAT, without credit", () => {
-    expect(groupSeatPrice(1_500_000, pricing)).toBe(1_200_000);
-    expect(quoteGroupSeat(pkg("project"), pricing)).toMatchObject({ kind: "group_seat", discountType: "group", discountMinor: 300_000, vatMinor: 90_000, totalMinor: 1_290_000, creditMinor: 0, coins: 7_500 });
+    expect(groupSeatPrice(1_000_000, pricing)).toBe(800_000);
+    expect(quoteGroupSeat(pkg("project"), pricing)).toMatchObject({ kind: "group_seat", discountType: "group", discountMinor: 200_000, vatMinor: 60_000, totalMinor: 860_000, creditMinor: 0, coins: 7_500 });
   });
 
   it("converts an under-filled seat for the difference", () => {
-    expect(quoteConversion(pkg("project"), pricing)).toMatchObject({ kind: "group_convert", subtotalMinor: 300_000, vatMinor: 22_500, totalMinor: 322_500, coins: 7_500 });
+    expect(quoteConversion(pkg("project"), pricing)).toMatchObject({ kind: "group_convert", subtotalMinor: 200_000, vatMinor: 15_000, totalMinor: 215_000, coins: 7_500 });
   });
 
   it("pays 15% referral commission on the price before VAT", () => {
     const bundle = quoteOrder(["siwes", "project"], catalogue, pricing);
     if (!bundle.ok) throw new Error(bundle.error);
-    expect(referralCommission(bundle.quote, pricing)).toBe(280_500);
+    expect(referralCommission(bundle.quote, pricing)).toBe(191_250);
   });
 });

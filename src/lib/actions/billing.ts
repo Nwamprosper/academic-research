@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { acknowledgeReminder } from "@/lib/billing/gate";
 import { cancelSubscription } from "@/lib/billing/flutterwave/client";
-import { priceCheckout, startCheckout, type CheckoutRequest, type Processor } from "@/lib/billing/orders";
+import { paymentProvider, priceCheckout, startCheckout, type CheckoutRequest, type Processor } from "@/lib/billing/orders";
 import type { Quote } from "@/lib/billing/quote";
 import { BILLING_COPY } from "@/lib/copy/billing";
 import { db } from "@/lib/db";
@@ -39,7 +39,7 @@ export async function quoteCheckoutAction(input: CheckoutRequest): Promise<Quote
 export async function startCheckoutAction(input: CheckoutRequest & { processor: string; termsAccepted: boolean }): Promise<CheckoutResult> {
   const user = await requireUser();
   if (!(await takeRateHit("checkout", user.id))) return { ok: false, message: E.TOO_FAST };
-  const processor: Processor = input.processor === "flutterwave" ? "flutterwave" : "paystack";
+  const processor: Processor = paymentProvider();
   const result = await startCheckout(user.id, { ...cleanRequest(input), processor, termsAccepted: input.termsAccepted === true });
   if (!result.ok) return { ok: false, message: E[result.error] ?? E.FAILED };
   await recordConsent(user.id, "checkout").catch((error) => console.error(JSON.stringify({ event: "consent.record_failed", error: error instanceof Error ? error.name : "UnknownError" })));

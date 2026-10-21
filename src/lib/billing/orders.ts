@@ -46,11 +46,16 @@ function logError(event: string, error: unknown) {
   console.error(JSON.stringify({ event: `billing.${event}`, error: error instanceof Error ? error.message : "UnknownError" }));
 }
 
+/** PAYMENT_PROVIDER selects the processor for new payments: "flutterwave" (default) or "paystack". */
+export function paymentProvider(): Processor {
+  return process.env.PAYMENT_PROVIDER?.trim().toLowerCase() === "paystack" ? "paystack" : "flutterwave";
+}
+
 /** Processors that can take this currency right now. Paystack takes naira; Flutterwave naira and dollars. */
 export function processorsFor(currency: string): Processor[] {
   const out: Processor[] = [];
-  if (currency === "NGN" && paystackConfigured()) out.push("paystack");
-  if (flutterwaveConfigured()) out.push("flutterwave");
+  if (paymentProvider() === "paystack" && currency === "NGN" && paystackConfigured()) out.push("paystack");
+  if (paymentProvider() === "flutterwave" && flutterwaveConfigured()) out.push("flutterwave");
   return out;
 }
 

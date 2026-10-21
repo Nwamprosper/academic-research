@@ -267,9 +267,9 @@ export type PackageDefaults = {
 
 /** NGN 1,000 = 500 coins: package coins are NGN 2 of price per coin. */
 export const PACKAGE_DEFAULTS: PackageDefaults[] = [
-  { id: "siwes", kind: "package", currency: "NGN", priceMinor: 700_000, coins: 3_500, mainActions: ["it-report", "presentation"], sort: 1 },
-  { id: "seminar", kind: "package", currency: "NGN", priceMinor: 1_000_000, coins: 5_000, mainActions: ["full-paper", "presentation"], sort: 2 },
-  { id: "project", kind: "package", currency: "NGN", priceMinor: 1_500_000, coins: 7_500, mainActions: ["full-project", "presentation"], sort: 3 },
+  { id: "siwes", kind: "package", currency: "NGN", priceMinor: 500_000, coins: 3_500, mainActions: ["it-report", "presentation"], sort: 1 },
+  { id: "seminar", kind: "package", currency: "NGN", priceMinor: 700_000, coins: 5_000, mainActions: ["full-paper", "presentation"], sort: 2 },
+  { id: "project", kind: "package", currency: "NGN", priceMinor: 1_000_000, coins: 7_500, mainActions: ["full-project", "presentation"], sort: 3 },
   { id: "intl_student", kind: "subscription", currency: "USD", priceMinor: 1_000, coins: 5_000, mainActions: [], sort: 10 },
   { id: "intl_pro", kind: "subscription", currency: "USD", priceMinor: 1_500, coins: 8_000, mainActions: [], sort: 11 },
   { id: "topup_ngn_1000", kind: "topup", currency: "NGN", priceMinor: 100_000, coins: 500, mainActions: [], sort: 20 },

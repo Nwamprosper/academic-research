@@ -78,7 +78,7 @@ describe("lock helpers", () => {
     const catalogue = PACKAGE_DEFAULTS.map((p) => ({ ...p, processorPlanId: null, active: true }));
     const ng = upgradePlanCards(catalogue, "NG");
     expect(ng.map((c) => c.id)).toEqual(["siwes", "seminar", "project"]);
-    expect(ng[0]).toMatchObject({ price: "₦7,000", coins: "3,500 coins", monthly: false });
+    expect(ng[0]).toMatchObject({ price: "₦5,000", coins: "3,500 coins", monthly: false });
     const intl = upgradePlanCards(catalogue, "INTL");
     expect(intl.map((c) => c.id)).toEqual(["intl_student", "intl_pro"]);
     expect(intl[0]).toMatchObject({ price: "$10", monthly: true });
