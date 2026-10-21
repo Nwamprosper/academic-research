@@ -1589,3 +1589,15 @@ model KnowledgeSnapshot {
   data      Json
   createdAt DateTime @default(now())
 }
+
+/// Staff invited by the Super Admin (the ADMIN_EMAILS owner). Access needs a verified account with this email;
+/// each staff member signs in with their own account and their own authenticator. Revoked rows are kept.
+model AdminStaff {
+  id          String    @id @default(cuid())
+  email       String    @unique
+  role        String
+  invitedById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  revokedAt   DateTime?
+}

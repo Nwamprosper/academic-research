@@ -16,7 +16,7 @@ import { FEEDBACK_COPY } from "@/lib/copy/feedback";
 import { promptsOff } from "@/lib/feedback/prompt-state";
 import { LEGAL_COPY } from "@/lib/copy/legal";
 import { marketingOptedIn } from "@/lib/legal/consent";
-import { isAdminEmail } from "@/lib/admin/access";
+import { adminRoleFor } from "@/lib/admin/access";
 import { ADMIN_COPY } from "@/lib/copy/admin";
 import { getPackages, getPricing } from "@/lib/billing/config";
 import { BILLING_HREF, PRICING_HREF, WALLET_HREF } from "@/lib/billing/links";
@@ -281,7 +281,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
 
       <div className="mt-8 flex flex-wrap items-center gap-3">
         <SignOutButton className={buttonClass("secondary")} />
-        {user.emailVerified && isAdminEmail(user.email) && (
+        {user.emailVerified && (await adminRoleFor(user.email)) && (
           <Link href="/admin" className={buttonClass("ghost")}>
             {ADMIN_COPY.title}
           </Link>

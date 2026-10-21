@@ -13,14 +13,18 @@ export type Permission =
   | "support" // reply to tickets
   | "unmask" // reveal personal details
   | "trace" // watermark lookups
-  | "groups"; // group review actions
+  | "groups" // group review actions
+  | "team"; // invite, change role, revoke staff (Super Admin only)
 
 const ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
-  owner: ["view", "money", "settings", "users", "support", "unmask", "trace", "groups"],
+  owner: ["view", "money", "settings", "users", "support", "unmask", "trace", "groups", "team"],
   support: ["view", "support", "users"],
   finance: ["view", "money"],
   viewer: ["view"],
 };
+
+/** Roles the Super Admin can give to invited staff (the owner role comes only from ADMIN_EMAILS). */
+export const STAFF_ROLES = ["support", "finance", "viewer"] as const;
 
 export function can(role: AdminRole, permission: Permission): boolean {
   return ROLE_PERMISSIONS[role].includes(permission);

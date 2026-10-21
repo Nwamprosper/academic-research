@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { ADMIN_COOKIE, readAdminToken } from "./admin-cookie";
-import { can, roleFor, type AdminRole, type Permission } from "./permissions";
+import { can, roleFor, STAFF_ROLES, type AdminRole, type Permission } from "./permissions";
 
 /** Comma-separated `ADMIN_EMAILS`, lower-cased; empty means nobody is an admin. */
 export function adminEmails(): Set<string> {
@@ -18,6 +18,15 @@ export function adminEmails(): Set<string> {
 
 export function isAdminEmail(email: string | null | undefined): boolean {
   return Boolean(email) && adminEmails().has(email!.trim().toLowerCase());
+}
+
+/** The admin role for a verified email: owner/env roles for ADMIN_EMAILS, else an active invited-staff row, else null. */
+export async function adminRoleFor(email: string | null | undefined): Promise<AdminRole | null> {
+  if (!email) return null;
+  if (isAdminEmail(email)) return roleFor(email);
+  const staff = await db.adminStaff.findUnique({ where: { email: email.trim().toLowerCase() }, select: { role: true, revokedAt: true } });
+  if (!staff || staff.revokedAt) return null;
+  return (STAFF_ROLES as readonly string[]).includes(staff.role) ? (staff.role as AdminRole) : "viewer";
 }
 
 export type AdminUser = Awaited<ReturnType<typeof requireUser>> & { role: AdminRole };
@@ -42,8 +51,9 @@ export async function hasAdminSession(userId: string): Promise<boolean> {
  */
 export async function requireAdmin(opts: { twoFactor?: boolean; permission?: Permission } = {}): Promise<AdminUser> {
   const user = await requireUser();
-  if (!user.emailVerified || !isAdminEmail(user.email)) notFound();
-  const admin: AdminUser = { ...user, role: roleFor(user.email ?? "") };
+  const role = user.emailVerified ? await adminRoleFor(user.email) : null;
+  if (!role) notFound();
+  const admin: AdminUser = { ...user, role };
   if (opts.twoFactor !== false && !(await hasAdminSession(user.id))) redirect("/admin-auth");
   if (opts.permission && !can(admin.role, opts.permission)) notFound();
   return admin;

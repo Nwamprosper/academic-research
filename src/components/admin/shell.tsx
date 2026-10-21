@@ -61,6 +61,8 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     items: [
       { href: "/admin/config", label: A.nav.config, icon: SlidersIcon },
       { href: "/admin/settings", label: A.nav.settings, icon: ShieldIcon },
+      { href: "/admin/team", label: A.nav.team, icon: ShieldIcon },
+      { href: "/admin/team", label: A.nav.team, icon: ShieldIcon },
       { href: "/admin/audit", label: A.nav.audit, icon: FileTextIcon },
     ],
   },

@@ -17,6 +17,7 @@ export const ADMIN_COPY = {
     config: "Prices and rules",
     settings: "Settings",
     audit: "Audit log",
+    team: "Team",
   },
   navSections: { money: "Money", people: "People", operations: "Operations", system: "System" },
   menu: "Admin menu",
