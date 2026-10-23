@@ -59,7 +59,7 @@ async function overflow(page: Page) {
   return page.evaluate(() => {
     const width = window.innerWidth;
     const root = document.documentElement;
-    const offenders: string[] = [];
+    const found: { text: string; right: number }[] = [];
     if (root.scrollWidth > width) {
       for (const el of Array.from(document.body.querySelectorAll("*"))) {
         const r = el.getBoundingClientRect();
@@ -73,11 +73,12 @@ async function overflow(page: Page) {
         if (scroller) continue;
         const tag = el.tagName.toLowerCase();
         const cls = typeof el.className === "string" ? el.className.trim().split(/\s+/).slice(0, 3).join(".") : "";
-        offenders.push(`${tag}${el.id ? `#${el.id}` : ""}${cls ? `.${cls}` : ""} right=${Math.round(r.right)}`);
-        if (offenders.length >= 6) break;
+        found.push({ text: `${tag}${el.id ? `#${el.id}` : ""}${cls ? `.${cls}` : ""} right=${Math.round(r.right)}`, right: r.right });
       }
     }
-    return { scrollWidth: root.scrollWidth, innerWidth: width, offenders };
+    // The widest elements are the cause; their ancestors also overflow, so list the top few only.
+    found.sort((a, b) => b.right - a.right);
+    return { scrollWidth: root.scrollWidth, innerWidth: width, offenders: found.slice(0, 4).map((f) => f.text) };
   });
 }
 

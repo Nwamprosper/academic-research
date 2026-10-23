@@ -167,7 +167,7 @@ export function ProjectWorkspace({
   return (
     <div className="@container mt-6">
       <StepIndicator current={picks.length > 0 ? 2 : 1} className="mb-6" />
-      <div className="grid gap-8 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section aria-label="Search results" className="min-w-0">
           {filters && state !== "no-search" && (
             <ResultsToolbar projectId={projectId} filters={filters}>

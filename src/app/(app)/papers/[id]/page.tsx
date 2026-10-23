@@ -42,7 +42,7 @@ export default async function PaperPage({ params, searchParams }: Props) {
   ];
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 pb-16 pt-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:px-10">
+    <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] gap-12 px-4 pb-16 pt-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_18rem] lg:px-10">
       <article className="min-w-0 max-w-3xl">
         {backProject && (
           <Link
@@ -90,7 +90,7 @@ export default async function PaperPage({ params, searchParams }: Props) {
         </section>
       </article>
 
-      <aside className="lg:pt-10">
+      <aside className="min-w-0 lg:pt-10">
         <h2 className="text-sm font-semibold text-ink">Add to a project</h2>
         {projects.length === 0 ? (
           <p className="mt-3 text-sm text-muted">

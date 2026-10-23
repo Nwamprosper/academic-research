@@ -7,5 +7,7 @@ export function pgConfig(databaseUrl: string) {
   const enableChannelBinding = url.searchParams.get("channel_binding") === "require";
   url.searchParams.delete("channel_binding");
   if (url.searchParams.get("sslmode") === "require") url.searchParams.set("sslmode", "verify-full");
-  return { connectionString: url.toString(), enableChannelBinding };
+  // The throwaway PGlite database used by the e2e sweep serves one connection at a time.
+  const max = Number(process.env.PG_POOL_MAX);
+  return { connectionString: url.toString(), enableChannelBinding, ...(max > 0 ? { max } : {}) };
 }

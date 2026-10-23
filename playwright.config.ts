@@ -22,6 +22,7 @@ export default defineConfig({
     env: {
       DATABASE_URL: LOCAL_DB,
       DIRECT_URL: LOCAL_DB,
+      PG_POOL_MAX: "1",
       AUTH_SECRET: "e2e-test-secret-not-for-production",
       APP_URL: `http://localhost:${PORT}`,
       ANTHROPIC_API_KEY: "dummy",

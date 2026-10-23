@@ -137,7 +137,7 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
       <Link
         href={`/projects/${projectId}`}
         title={view.projectTitle}
-        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-muted shadow-sm transition-all hover:border-line-strong hover:text-ink active:scale-[0.98]"
+        className="inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-muted shadow-sm transition-all hover:border-line-strong hover:text-ink active:scale-[0.98]"
       >
         <ArrowLeftIcon className="size-4" />
         {OUTPUT_COPY.backToProject}

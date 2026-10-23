@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: CORRECTIONS_COPY.screen.title };
 type Params = { params: Promise<{ id: string; outputId: string }> };
 
 const BACK =
-  "inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-muted shadow-sm transition-all hover:border-line-strong hover:text-ink active:scale-[0.98]";
+  "inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-sm font-medium text-muted shadow-sm transition-all hover:border-line-strong hover:text-ink active:scale-[0.98]";
 
 /** The document's references in the project's style, so "What changed" shows citations as the document does. */
 async function referencesFor(stored: unknown, citationStyle: string | null): Promise<StoredReference[]> {

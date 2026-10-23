@@ -37,7 +37,7 @@ export default async function ProjectDetailsPage({ params }: { params: Promise<{
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pb-16 pt-4 sm:px-6">
-      <Link href={`/projects/${projectId}/documents/new`} className="inline-flex items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">
+      <Link href={`/projects/${projectId}/documents/new`} className="inline-flex max-w-full items-center gap-1.5 text-sm text-muted transition-colors hover:text-ink">
         <ArrowLeftIcon className="size-4" />
         <span>{D.back}</span>
       </Link>

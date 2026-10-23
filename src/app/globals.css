@@ -464,3 +464,11 @@ textarea:focus-visible {
     font-size: max(16px, 1rem);
   }
 }
+
+/* Long words, URLs and DOIs wrap instead of stretching the page; fieldsets must be allowed to shrink. */
+body {
+  overflow-wrap: anywhere;
+}
+fieldset {
+  min-width: 0;
+}

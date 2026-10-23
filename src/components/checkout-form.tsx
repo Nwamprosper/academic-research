@@ -66,7 +66,7 @@ export function CheckoutForm({
     setMessage(null);
     startTransition(
       async () => {
-        const result = await startCheckoutAction({ ...request, useCredit, referralCode: referral || null, processor: processor ?? "paystack", termsAccepted: terms });
+        const result = await startCheckoutAction({ ...request, useCredit, referralCode: referral || null, processor: processor ?? "flutterwave", termsAccepted: terms });
         if (!result.ok) {
           setMessage(result.message);
           return;

@@ -98,7 +98,7 @@ export function ProjectSkeleton() {
             </div>
           ))}
         </div>
-        <div className="grid gap-8 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-8 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0">
             <div className="mb-3 flex items-center gap-2 py-2">
               <Skeleton className="h-9 w-24 rounded-full" />

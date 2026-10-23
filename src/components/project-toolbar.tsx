@@ -190,7 +190,7 @@ export function ProjectToolbar({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex max-w-full flex-wrap items-center gap-1">
       {children}
       <ProjectMenu projectId={projectId} title={title} history={history} currentSearchId={currentSearchId} />
     </div>

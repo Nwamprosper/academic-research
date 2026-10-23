@@ -124,7 +124,7 @@ async function main() {
         status: "complete",
         content: k.content,
         rawContent: k.content,
-        references: refs(paperIds),
+        references: { entries: refs(paperIds) },
         inputPaperIds: paperIds,
       },
     });
@@ -139,7 +139,7 @@ async function main() {
     const { layout } = await resolveProjectLayout({ kind: "full-document", project, documentFormat: "", instructions: "", citationStyle: "apa", read: false } as never);
     const plan = planSegments(layout.template, { workType: "undergraduate-project" } as never);
     const out = await db.generation.create({
-      data: { userId: user.id, projectId: project.id, task: "full-document", provider: "mock", model: "mock", promptVersion: "e2e", status: "complete", content: BODY(4), rawContent: BODY(4), references: refs(paperIds), inputPaperIds: paperIds },
+      data: { userId: user.id, projectId: project.id, task: "full-document", provider: "mock", model: "mock", promptVersion: "e2e", status: "complete", content: BODY(4), rawContent: BODY(4), references: { entries: refs(paperIds) }, inputPaperIds: paperIds },
     });
     const doc = await db.fullDocument.create({
       data: { projectId: project.id, userId: user.id, workType: "undergraduate-project", templateSnapshot: layout.template as object, status: "complete", coinAction: "full-project", setup: { sourceOrder: { paperIds, fileIds: [] }, price: 100 }, outputId: out.id, completedAt: new Date() },
