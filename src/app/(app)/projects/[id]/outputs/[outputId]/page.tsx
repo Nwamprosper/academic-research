@@ -46,6 +46,7 @@ import {
   type StoredValidation,
   type SummaryFormat,
 } from "@/lib/generation/types";
+import { GenerationControls } from "@/components/generation-controls";
 import { expireStaleGenerations } from "@/lib/generation/stale";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { isSlideStyle, parseDeck } from "@/lib/presentation/schema";
@@ -164,6 +165,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
     kind,
     project: output.project,
     documentFormat: storedBrief(output.project)?.document_format,
+    country: storedBrief(output.project)?.country,
     instructions: output.instructions,
     citationStyle: style,
     read: false,
@@ -287,7 +289,13 @@ export default async function OutputPage({ params, searchParams }: Params) {
         {output.status === "pending" && (
           <OutputStream endpoint={`/api/projects/${projectId}/${ENDPOINT[kind]}`} outputId={output.id} projectId={projectId} layout={screen} />
         )}
-        {inProgress && <StillWriting />}
+        {inProgress && (
+          <>
+            <StillWriting />
+            <GenerationControls outputId={output.id} mode="running" />
+          </>
+        )}
+        {(output.status === "paused" || output.status === "cancelled") && <GenerationControls outputId={output.id} mode={output.status} />}
         {(output.status === "failed" || ((output.status === "complete" || output.status === "flagged") && !output.content)) && (
           <FailureCard message={output.error ?? OUTPUT_COPY.errors.failed} projectId={projectId} retry={retry} />
         )}

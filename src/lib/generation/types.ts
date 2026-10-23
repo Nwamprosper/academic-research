@@ -88,7 +88,7 @@ export function outputTitle(output: { title?: string | null; question?: string |
   return output.title || (kind === "qa" && output.question ? output.question : titles[kind]);
 }
 
-export type GenerationStatus = "pending" | "streaming" | "validating" | "complete" | "flagged" | "failed";
+export type GenerationStatus = "pending" | "streaming" | "validating" | "complete" | "flagged" | "failed" | "paused" | "cancelled";
 
 export type Stage = "preparing" | "reading" | "writing" | "checking";
 export const STAGES: Stage[] = ["preparing", "reading", "writing", "checking"];
@@ -160,6 +160,8 @@ export type StoredValidation = {
   unmatchedNumbers?: string[];
   /** Priority tier: what the extra verification pass found (strict sourcing and the "please confirm" list). */
   quality?: QualityReport;
+  /** Plain-language notes for the reader: retracted papers left out, output cut off at the length limit. */
+  warnings?: string[];
 };
 
 /**

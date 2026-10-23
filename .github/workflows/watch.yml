@@ -1,5 +1,8 @@
 name: Control Room watch
 
+# Every 10 minutes: scheduled changes, groups, alerts, and resuming writing jobs that were interrupted
+# (a job with no heartbeat for 15 minutes is paused, then resumed from its first unfinished section).
+
 on:
   schedule:
     - cron: "*/10 * * * *"

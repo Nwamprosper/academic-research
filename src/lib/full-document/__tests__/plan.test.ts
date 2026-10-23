@@ -24,13 +24,16 @@ describe("planning a full document", () => {
     expect(segments.map((s) => s.key)).toEqual(["prelims", "ch1", "ch2", "ch3", "ch4", "ch5", "abstract", "consistency"]);
     expect(segments.map((s) => s.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     const [, ch1, ch2, ch3, ch4, ch5] = segments;
-    expect([ch1.kind, ch2.kind, ch3.kind, ch4.kind, ch5.kind]).toEqual(["write", "write", "fit_upload", "fit_upload", "write"]);
+    expect([ch1.kind, ch2.kind, ch3.kind, ch4.kind, ch5.kind]).toEqual(["write", "write", "write", "write", "write"]);
     expect(ch1.task).toBe("full-chapter");
     expect(ch2.task).toBe("full-chapter");
-    expect(ch3.task).toBe("full-fit-upload");
+    expect(ch3.task).toBe("full-chapter-sonnet");
     expect(ch5.task).toBe("full-chapter-sonnet");
-    expect(ch3.upload?.blocking).toBe(true);
-    expect(requiredUploads(segments).map((s) => s.key)).toEqual(["ch3", "ch4"]);
+    // Methodology and Results take an optional upload; without one they are written and labelled.
+    expect(ch3.upload?.blocking).toBe(false);
+    expect(ch3.aiLabel).toBe("Planned method, no data collected");
+    expect(ch4.aiLabel).toBe("Illustrative, not your data");
+    expect(requiredUploads(segments)).toEqual([]);
   });
 
   it("writes every chapter of a higher degree with the strongest route", () => {

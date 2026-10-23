@@ -11,7 +11,7 @@ import { fileIdOfKey, fileSourceKey, type ChunkDraft, type ContextChunk, type Do
 
 /**
  * The project's Core papers in pick order (P1 = first picked), only if the user owns the project. Reserve
- * papers are left out of new writing; `onlyIds` (an output's frozen sources) loads exactly those papers.
+ * papers and retracted papers are left out of new writing; `onlyIds` (an output's frozen sources) loads exactly those papers.
  */
 export async function loadSelectedPapers(userId: string, projectId: string, onlyIds?: string[]) {
   const project = await db.project.findFirst({
@@ -32,7 +32,9 @@ export async function loadSelectedPapers(userId: string, projectId: string, only
     },
   });
   if (!project) return null;
-  return { project, papers: project.savedPapers.map((s) => s.paper) };
+  const all = project.savedPapers.map((s) => s.paper);
+  // Retracted work is never written from; callers report the dropped ones.
+  return { project, papers: all.filter((p) => !p.isRetracted), retracted: all.filter((p) => p.isRetracted) };
 }
 
 const RETRY_REASONS = new Set(["not_open_access", "no_pdf_url", "blocked_url"]);

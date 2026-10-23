@@ -49,11 +49,11 @@ export function selfOrigin(): string {
  * Requests the next segment of a document. Resolves once the route accepted it (or the local fallback
  * started). `local` runs a segment in this process; it is only used when the route cannot be reached.
  */
-export async function requestAdvance(documentId: string, local: () => Promise<unknown>): Promise<"requested" | "local"> {
+export async function requestAdvance(documentId: string, local: () => Promise<unknown>, route: "documents" | "generations" = "documents"): Promise<"requested" | "local"> {
   const token = advanceToken(documentId);
   if (token && process.env.FULL_DOCUMENT_INLINE !== "1") {
     try {
-      const response = await fetch(`${selfOrigin()}/api/documents/${encodeURIComponent(documentId)}/advance`, {
+      const response = await fetch(`${selfOrigin()}/api/${route}/${encodeURIComponent(documentId)}/advance`, {
         method: "POST",
         headers: { [ADVANCE_HEADER]: token },
         signal: AbortSignal.timeout(15_000),

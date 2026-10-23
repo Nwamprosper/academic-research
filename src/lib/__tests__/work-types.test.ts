@@ -87,6 +87,15 @@ describe("work types", () => {
     expect(normaliseWorkType("conference paper")).toBe("conference-paper");
   });
 
+  it("routes only an exact it-report or a SIWES / industrial-training value to the IT report", () => {
+    expect(normaliseWorkType("it-report")).toBe("it-report");
+    expect(normaliseWorkType("SIWES")).toBe("it-report");
+    expect(normaliseWorkType("industrial training")).toBe("it-report");
+    expect(normaliseWorkType("it-project")).not.toBe("it-report");
+    expect(normaliseWorkType("IT project")).toBe("undergraduate-project");
+    expect(normaliseWorkType("it-project")).toBe("undergraduate-project");
+  });
+
   it("keeps guided projects guided and research projects in the research flow", () => {
     expect(resolveProjectType("general", "phd-thesis")).toBe("phd-thesis");
     expect(resolveProjectType("phd-thesis", "")).toBe("phd-thesis");

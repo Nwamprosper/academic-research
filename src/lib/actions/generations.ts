@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { GateError } from "@/lib/billing/errors";
 import type { ReasonCode, WalletSummary } from "@/lib/billing/types";
 import { publicErrorMessage } from "@/lib/generation/config";
+import { cancelGeneration, resumeGeneration } from "@/lib/generation/job";
 import { createGeneration } from "@/lib/generation/pipeline";
 import { ANALYSIS_KINDS, type OutputKind, type SummaryFormat } from "@/lib/generation/types";
 import { isSlideStyle, type SlideStyle } from "@/lib/presentation/schema";
@@ -57,4 +58,22 @@ export async function startGenerationAction(
     }
     return { ok: false, message: publicErrorMessage(error) };
   }
+}
+
+export type JobActionResult = { ok: true } | { ok: false; message: string };
+
+/** Stops a job that is writing or paused. Finished sections are kept and nothing is charged. */
+export async function cancelGenerationAction(outputId: string): Promise<JobActionResult> {
+  const user = await requireUser();
+  if (typeof outputId !== "string" || !ID_RE.test(outputId)) return { ok: false, message: publicErrorMessage(new Error("invalid")) };
+  const result = await cancelGeneration(user.id, outputId);
+  return result.ok ? { ok: true } : { ok: false, message: publicErrorMessage(new Error("invalid")) };
+}
+
+/** Continues a paused, cancelled or failed job from its first unfinished section, without reserving coins again. */
+export async function resumeGenerationAction(outputId: string): Promise<JobActionResult> {
+  const user = await requireUser();
+  if (typeof outputId !== "string" || !ID_RE.test(outputId)) return { ok: false, message: publicErrorMessage(new Error("invalid")) };
+  const result = await resumeGeneration(user.id, outputId);
+  return result.ok ? { ok: true } : { ok: false, message: publicErrorMessage(new Error("invalid")) };
 }

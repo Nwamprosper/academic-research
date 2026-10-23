@@ -195,6 +195,9 @@ export function chapterRequest(input: ChapterRequest): string {
     `Document: ${input.documentLabel}`,
     `Chapter heading line: ${heading}`,
     segment.purpose ? `Purpose: ${clean(segment.purpose)}` : "",
+    segment.aiLabel && segment.kind !== "fit_upload"
+      ? `The student supplied no material for this chapter. Put this exact italic line directly under the chapter heading: *${clean(segment.aiLabel)}*. Describe only what is planned or illustrative. Never present invented numbers, samples or findings as real; use placeholders such as [n = ?] where a figure would be.`
+      : "",
     batch && batch.total > 1
       ? `This request covers part ${batch.index + 1} of ${batch.total} of the chapter: write only the sections below${batch.index === 0 ? ", starting with the chapter heading line" : ", without the chapter heading line"}.`
       : "",

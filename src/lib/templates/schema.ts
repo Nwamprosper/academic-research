@@ -141,6 +141,8 @@ export const chapterSchema = z.strictObject({
   purpose: text(300).optional(),
   content_source: z.enum(CONTENT_SOURCES).optional(),
   upload_request: uploadRequestSchema.optional(),
+  /** Shown at the top of the chapter when the AI writes it without the student's own material. */
+  ai_label: text(120).optional(),
   word_range: wordRange.optional(),
   sections: z.array(sectionSchema).max(40),
 });

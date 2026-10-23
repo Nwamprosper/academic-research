@@ -39,6 +39,8 @@ export type PlannedSegment = {
   /** 1-based position among the body chapters. */
   number?: number;
   purpose?: string;
+  /** Label printed at the top when the AI writes the chapter with no material from the student. */
+  aiLabel?: string;
   /** Scaled word range used in the prompt. */
   wordRange: [number, number] | null;
   /** Template word range (unscaled), used for the price split. */
@@ -111,6 +113,7 @@ function chapterSegment(chapter: Chapter, index: number, options: PlanOptions, s
     chapterId: chapter.id,
     number: index + 1,
     ...(chapter.purpose ? { purpose: chapter.purpose } : {}),
+    ...(chapter.ai_label ? { aiLabel: chapter.ai_label } : {}),
     wordRange: scaleRange(chapter.word_range, scale) ?? null,
     templateWordRange: chapter.word_range ?? null,
     contentSource: source,

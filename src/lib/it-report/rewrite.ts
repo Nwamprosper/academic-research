@@ -31,7 +31,7 @@ import { retrieveChunks } from "@/lib/rag/retrieve";
 import { fileSourceKey, type ContextChunk, type DocumentSource, type FileMeta } from "@/lib/rag/types";
 import { CORRECTION_SECTION_PREFIX } from "@/lib/corrections/types";
 import { keepsVersions, snapshotOutput } from "@/lib/versions/history";
-import { findChapter, normaliseRewrittenChapter, replaceChapter, validationOptionsFor, type ChapterPart } from "./report";
+import { findChapter, IT_REPORT_MAX_UNCITED_RATIO, normaliseRewrittenChapter, replaceChapter, validationOptionsFor, type ChapterPart } from "./report";
 
 const EDIT_TASK = "edit" as const;
 const DEFAULT_INSTRUCTION = "Improve the clarity, flow and academic tone of this chapter without changing its facts.";
@@ -51,7 +51,8 @@ type StoredRefs = { entries?: StoredReference[]; sourceOrder?: SourceOrder } | n
 
 /** Whether a rewritten chapter may replace the original: every label it contains must resolve. */
 export function rewriteVerified(report: CitationReport): boolean {
-  return report.invalidRefs === 0 && report.freeformCitations.length === 0 && report.unknownDois.length === 0;
+  const uncitedRatio = report.sentenceCount ? report.uncitedSentenceCount / report.sentenceCount : 0;
+  return report.invalidRefs === 0 && report.freeformCitations.length === 0 && report.unknownDois.length === 0 && uncitedRatio <= IT_REPORT_MAX_UNCITED_RATIO;
 }
 
 /** Marks each reference as cited or not from the cite tokens in the assembled content. */

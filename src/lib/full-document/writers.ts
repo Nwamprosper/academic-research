@@ -133,9 +133,9 @@ async function retrieveFor(ctx: WriteContext, sources: Sources, focus: string, t
 
 /* ---------------------------------------------------------------- chapters */
 
-/** Literature chapters must cite; chapters about the student's own study state much without a source. */
-function validationFor(segment: PlannedSegment): ValidateOptions {
-  return /literature|review|theoretical|empirical/i.test(segment.title) ? {} : { requireCitations: false, maxUncitedRatio: 1 };
+/** Every chapter is checked against the sources, not only the literature chapters. */
+function validationFor(): ValidateOptions {
+  return {};
 }
 
 /** Chapters written before this one that are the student's own (fitted uploads), shortened for the prompt. */
@@ -177,7 +177,7 @@ export async function writeChapter(
   const heading = chapterHeading(segment, ctx.chaptered);
   const parts: BatchPart[] = input.revision ? [] : [...(input.saved ?? [])].slice(0, batches.length);
   const studentChapters = studentChaptersFor(segment, input.done, ctx.plan);
-  const options = validationFor(segment);
+  const options = validationFor();
   let model = resolveRoute(task).model;
   const placedElsewhere = new Set(input.done.filter((d) => d.key !== segment.key).flatMap((d) => placedFigureIds(d.rawContent)));
   const allFigures = (await figuresForWriting(ctx.userId, ctx.projectId)).filter((f) => !placedElsewhere.has(f.id));
@@ -478,7 +478,7 @@ async function fixChapter(ctx: WriteContext, target: DoneSegment, instruction: s
     const result = await generate({ task: "edit", system: TASK_PROMPTS.edit, systemData: systemData(ctx), context: context.text, messages: [{ role: "user", content: request }] });
     record(ctx, "edit", result);
     const text = normaliseRewrittenChapter(part, result.text);
-    const report = validateCitations(text, context, { requireCitations: false, maxUncitedRatio: 1 });
+    const report = validateCitations(text, context, validationFor());
     if (!rewriteVerified(report)) return null;
     return {
       rawContent: text,

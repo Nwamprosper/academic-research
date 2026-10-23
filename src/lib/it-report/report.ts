@@ -101,9 +101,14 @@ export function rewritableChapters(markdown: string): ChapterPart[] {
  * the user's own details, so a report with no citations (or many uncited sentences) is valid, while any
  * marker it does contain must still resolve.
  */
+export const IT_REPORT_MAX_UNCITED_RATIO = 0.7;
+
 export function validationOptionsFor(task: string): ValidateOptions {
-  // The student's own facts and figures carry no source labels (figures are checked against the computed results instead).
-  if (task === "it-report" || task === "results-interpretation") return { requireCitations: false, maxUncitedRatio: 1 };
+  // The student's own placement facts carry no labels, so an IT report may have no citations at all, but
+  // most of its sentences must not be uncited claims: the same 0.7 ceiling as a discussion.
+  if (task === "it-report") return { requireCitations: false, maxUncitedRatio: IT_REPORT_MAX_UNCITED_RATIO };
+  // Figures are checked against the computed results instead.
+  if (task === "results-interpretation") return { requireCitations: false, maxUncitedRatio: 1 };
   if (task === "qa") return { requireCitations: false };
   // Restated findings of the present study are uncited by design; every claim about a study still needs a label.
   if (task === "discussion") return { maxUncitedRatio: 0.7 };

@@ -116,6 +116,7 @@ export async function createExport(
       kind,
       project: output.project,
       documentFormat: brief?.document_format,
+      country: brief?.country,
       instructions: output.instructions,
       citationStyle: style,
       read: !full,

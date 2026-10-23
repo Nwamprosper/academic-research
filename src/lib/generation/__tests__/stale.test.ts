@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { OUTPUT_COPY } from "@/lib/copy";
 
 const mocks = vi.hoisted(() => ({ generation: { updateMany: vi.fn() } }));
 vi.mock("@/lib/db", () => ({ db: { generation: mocks.generation } }));
@@ -24,17 +23,19 @@ describe("interrupted generations", () => {
     expect(isStaleGeneration({ status: "complete", updatedAt: old }, NOW.getTime())).toBe(false);
   });
 
-  it("marks them failed with the neutral message, scoped when asked", async () => {
+  it("pauses them (keeping finished sections) instead of failing them, scoped when asked", async () => {
     await expect(expireStaleGenerations(NOW, { projectId: "p1", userId: "u1" })).resolves.toEqual({ expired: 2 });
     expect(mocks.generation.updateMany).toHaveBeenCalledWith({
       where: {
         projectId: "p1",
         userId: "u1",
         status: { in: ["pending", "streaming", "validating"] },
-        updatedAt: { lt: new Date(NOW.getTime() - STALE_MS) },
+        OR: [
+          { lastHeartbeat: { lt: new Date(NOW.getTime() - STALE_MS) } },
+          { lastHeartbeat: null, updatedAt: { lt: new Date(NOW.getTime() - STALE_MS) } },
+        ],
       },
-      data: { status: "failed", error: OUTPUT_COPY.stale },
+      data: { status: "paused" },
     });
-    expect(OUTPUT_COPY.stale).toBe("This document could not be completed. Please try again.");
   });
 });

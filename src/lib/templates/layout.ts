@@ -60,6 +60,8 @@ const WITH_FRONT_MATTER = new Set<LayoutKind>(["full-document", "it-report"]);
 export function resolveLayout(input: {
   kind: LayoutKind;
   workType?: string | null;
+  /** The brief's country: it picks the country layer (Nigeria, or none set, uses the Nigerian layer). */
+  country?: string | null;
   /** The project's format guide (see `format-guide-ai.ts`); typed format and instructions override it. */
   guide?: TemplateDiff | null;
   /** The user's instruction layers, in priority order (see `instructionTexts`). */
@@ -68,7 +70,7 @@ export function resolveLayout(input: {
   citationStyle?: CitationStyleId;
 }): DocumentLayout {
   const documentType = documentTypeFor(input.kind, input.workType);
-  const chain = buildChain(baseTemplateId(documentType), libraryTemplate);
+  const chain = buildChain(baseTemplateId(documentType, input.country), libraryTemplate);
   const guided = Boolean(input.guide && !isEmptyDiff(input.guide));
   if (guided) chain.push(formatGuideTemplate(input.guide!, chain[chain.length - 1].template_id));
   const diffs = (input.diffs ?? []).filter((d) => !isEmptyDiff(d));
@@ -102,13 +104,14 @@ export function resolveFormat(
   instructions?: string | null,
   options: {
     workType?: string | null;
+    country?: string | null;
     citationStyle?: CitationStyleId;
     cached?: (text: string) => TemplateDiff | undefined;
     guide?: TemplateDiff | null;
   } = {},
 ): DocumentLayout {
   const diffs = instructionTexts(documentFormat, instructions).map((text) => options.cached?.(text) ?? parseFormatText(text));
-  return resolveLayout({ kind, workType: options.workType, guide: options.guide, diffs, citationStyle: options.citationStyle });
+  return resolveLayout({ kind, workType: options.workType, country: options.country, guide: options.guide, diffs, citationStyle: options.citationStyle });
 }
 
 /* ---------------------------------------------------------------- derived values */

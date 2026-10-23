@@ -217,6 +217,7 @@ export async function startFullDocument(
     kind: "full-document",
     project,
     documentFormat: brief.document_format,
+    country: brief.country,
     instructions: setupInput.instructions,
     citationStyle: citationStyleOf(project.citationStyle),
     read: true,

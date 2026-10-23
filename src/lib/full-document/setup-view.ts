@@ -83,7 +83,7 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
   const workType = project.projectType ?? "";
   const [files, { layout, guide }, plan] = await Promise.all([
     db.projectFile.count({ where: { userId, projectId, status: "ready", role: "material" } }),
-    resolveProjectLayout({ kind: "full-document", project, documentFormat: brief?.document_format, citationStyle: projectStyle, read: false }),
+    resolveProjectLayout({ kind: "full-document", project, documentFormat: brief?.document_format, country: brief?.country, citationStyle: projectStyle, read: false }),
     getPlanConfig(project.user.plan),
   ]);
   const chaptered = isChapteredWorkType(workType);

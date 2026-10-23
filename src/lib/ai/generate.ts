@@ -72,6 +72,7 @@ function finish<T>(
     data: input.schema && input.parseOutput !== false ? parseStructuredOutput(final.text, input.schema.schema) : undefined,
     usage: final.usage,
     stopReason: final.stopReason,
+    truncated: final.truncated || final.stopReason === "max_tokens",
     latencyMs: Date.now() - startedAt,
   };
 }

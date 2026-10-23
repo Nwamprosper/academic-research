@@ -60,6 +60,8 @@ export type GenerateResult<T = unknown> = {
   data: T | undefined;
   usage: TokenUsage;
   stopReason: string | null;
+  /** The completion stopped at the token limit, so the text may end mid-thought. */
+  truncated: boolean;
   latencyMs: number;
 };
 

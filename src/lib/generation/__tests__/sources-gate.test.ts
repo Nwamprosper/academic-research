@@ -35,6 +35,7 @@ function loaded(papers: number) {
   return {
     project: { id: "p1", topic: "Malaria", title: "Malaria", projectType: "general", briefJson: null, briefConfirmedAt: null },
     papers: Array.from({ length: papers }, (_, i) => paper(`paper-${i}`)),
+    retracted: [],
   };
 }
 

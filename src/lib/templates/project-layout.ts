@@ -16,6 +16,8 @@ export async function resolveProjectLayout(input: {
   project: { id: string; projectType: string | null; formatCache: unknown };
   /** The confirmed brief's document_format. */
   documentFormat?: string | null;
+  /** The confirmed brief's country; it picks the country layer. */
+  country?: string | null;
   /** This document's own instructions (used only when they mention format). */
   instructions?: string | null;
   citationStyle?: CitationStyleId;
@@ -31,6 +33,7 @@ export async function resolveProjectLayout(input: {
   const layout = resolveLayout({
     kind: input.kind,
     workType: input.project.projectType,
+    country: input.country,
     guide: guide?.diff,
     diffs,
     citationStyle: input.citationStyle,

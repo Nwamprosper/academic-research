@@ -45,6 +45,7 @@ function project(confirmed: boolean) {
       briefConfirmedAt: confirmed ? new Date() : null,
     },
     papers: [],
+    retracted: [],
   };
 }
 

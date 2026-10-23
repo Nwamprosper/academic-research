@@ -152,11 +152,19 @@ vi.mock("@/lib/generation/config", async () => {
   const actual = await vi.importActual<typeof import("@/lib/generation/config")>("@/lib/generation/config");
   return { ...actual, missingConfig: () => null };
 });
+/** The engine's waiting-for-upload path is exercised with a template whose Methodology and Results uploads are required. */
+let requireUploads = true;
 vi.mock("@/lib/templates/project-layout", () => ({
-  resolveProjectLayout: async (input: { kind: "full-document"; project: { projectType: string | null } }) => ({
-    layout: resolveLayout({ kind: input.kind, workType: input.project.projectType }),
-    guide: null,
-  }),
+  resolveProjectLayout: async (input: { kind: "full-document"; project: { projectType: string | null } }) => {
+    const layout = resolveLayout({ kind: input.kind, workType: input.project.projectType });
+    if (!requireUploads) return { layout, guide: null };
+    const body = layout.template.structure.body.map((c) =>
+      c.upload_request && c.content_source === "user_upload_or_ai" && ["ch3", "ch4"].includes(c.id)
+        ? { ...c, content_source: "user_upload" as const, upload_request: { ...c.upload_request, blocking: true, allow_skip: false } }
+        : c,
+    );
+    return { layout: { ...layout, template: { ...layout.template, structure: { ...layout.template.structure, body } } }, guide: null };
+  },
 }));
 
 const runner = await import("../runner");
@@ -272,6 +280,22 @@ describe("starting a full document", () => {
     billing.canStartFullDocument.mockResolvedValue({ ok: false, action: "full-thesis", price: 9000, fullPrice: 9000, preview: false, reason: "NEED_UPGRADE", message: "Upgrade", wallet: null });
     expect(await runner.startFullDocument(USER, "proj-1", SETUP)).toMatchObject({ ok: false, reason: "NEED_UPGRADE" });
     expect(tables.fullDocument).toHaveLength(0);
+  });
+});
+
+describe("methodology and results without the student's data", () => {
+  it("writes them as labelled drafts and finishes without waiting for an upload", async () => {
+    requireUploads = false;
+    try {
+      const id = await start();
+      expect(seg(id, "ch3").kind).toBe("write");
+      expect(seg(id, "ch4").kind).toBe("write");
+      await runUntilStop(id);
+      expect(doc(id).status).toBe("complete");
+      expect(segments(id).some((s) => s.status === "awaiting_upload")).toBe(false);
+    } finally {
+      requireUploads = true;
+    }
   });
 });
 

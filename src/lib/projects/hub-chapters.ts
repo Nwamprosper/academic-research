@@ -20,6 +20,7 @@ export async function hubChapters(
     kind: "full-document",
     project,
     documentFormat: brief?.document_format,
+    country: brief?.country,
     citationStyle: citationStyleOf(project.citationStyle),
     read: false,
   });

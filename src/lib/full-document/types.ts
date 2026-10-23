@@ -158,5 +158,5 @@ export function documentNounFor(action: FullDocumentAction): DocumentNoun {
 /** Whether a work type's template has chapters ("## Chapter N: Title") rather than plain sections. */
 export function isChapteredWorkType(workType: string | null | undefined): boolean {
   const type = normaliseWorkType(workType);
-  return type === "undergraduate-project" || type === "nd-project" || type === "masters-dissertation" || type === "phd-thesis" || type === "research-proposal" || type === "grant-proposal";
+  return type === "undergraduate-project" || type === "nd-project" || type === "masters-dissertation" || type === "phd-thesis" || type === "research-proposal" || type === "grant-proposal" || type === "seminar-paper";
 }

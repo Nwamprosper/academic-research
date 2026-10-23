@@ -711,8 +711,13 @@ model Generation {
   promptVersion      String
   /// outputCacheKey() from src/lib/ai/prompts; reuse summaries for same paper+format+model+version
   cacheKey           String?
-  /// "pending" | "streaming" | "validating" | "complete" | "flagged" | "failed"
+  /// "pending" | "streaming" | "validating" | "complete" | "flagged" | "failed" | "paused" | "cancelled"
+  /// "paused": interrupted (restart, timeout); "cancelled": stopped by the user. Both keep finished sections.
   status             String   @default("pending")
+  /// Set each time a section finishes or a step starts; staleness is measured from it.
+  lastHeartbeat      DateTime?
+  /// Times the job has been started (resets on a manual resume); automatic resumes stop at the limit.
+  attempts           Int      @default(0)
   /// Rendered markdown (author-year citations) or JSON string for structured outputs
   content            String?
   /// Raw model output with [P#:c# p.#] markers, kept for re-rendering and audits
@@ -756,11 +761,39 @@ model Generation {
   fullDocument FullDocument?     @relation("FullDocumentOutput")
   versions  OutputVersion[]
   corrections CorrectionRound[]
+  sections  GenerationSection[]
 
   @@index([userId, createdAt])
   @@index([projectId, createdAt])
   @@index([cacheKey])
   @@index([parentGenerationId, createdAt])
+}
+
+/// One finished part of an output (a summary has one per paper or file), saved as soon as it completes so a
+/// paused, cancelled or failed job resumes from the first section that is not "done".
+model GenerationSection {
+  id           String   @id @default(cuid())
+  generationId String
+  /// Position in the output (papers first, then files)
+  index        Int
+  /// Paper id, or the file reference key for an uploaded file
+  sourceKey    String
+  title        String
+  /// "pending" | "done" | "failed"
+  status       String   @default("pending")
+  /// Rendered markdown of the section
+  content      String?
+  rawContent   String?
+  /// Citation rows, source basis and cache flags needed to rebuild the output (see src/lib/generation/sections.ts)
+  citations    Json?
+  validation   Json?
+  attempts     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  generation Generation @relation(fields: [generationId], references: [id], onDelete: Cascade)
+
+  @@unique([generationId, index])
 }
 
 /// A PDF export of an output. Stored privately for 7 days (counted toward storage while stored), then

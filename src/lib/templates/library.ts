@@ -116,15 +116,22 @@ const UG_WORDS = {
   discussion: [2000, 3000],
 } satisfies Record<string, [number, number]>;
 
-/** What the student is asked for when a chapter is their own (Methodology, Results). */
+/**
+ * What the student is asked for when a chapter can be their own (Methodology, Results). The upload is
+ * optional: without it the chapter is written as a planned method or illustrative results, labelled as such.
+ */
 const chapterUpload = (prompt: string): UploadRequest => ({
-  prompt,
+  prompt: prompt.replace(/\.$/, ", or continue to have it written as a labelled draft."),
   accepted_formats: ["docx", "pdf", "txt"],
-  blocking: true,
+  blocking: false,
   ai_role: "restructure_to_template",
   checks: ["required_sections_present", "section_order_matches", "tables_figures_captioned", "objectives_addressed"],
-  allow_skip: false,
+  allow_skip: true,
 });
+
+/** Printed under the chapter heading when the AI writes the chapter with no material from the student. */
+const PLANNED_METHOD_LABEL = "Planned method, no data collected";
+const ILLUSTRATIVE_RESULTS_LABEL = "Illustrative, not your data";
 
 const higher = (level: Level) => level !== "undergraduate";
 
@@ -163,7 +170,7 @@ function chapterTwo(level: Level, range: [number, number] = words(UG_WORDS.ch2, 
 }
 
 function chapterThree(level: Level, source: Chapter["content_source"], range: [number, number] = words(UG_WORDS.ch3, level)): Chapter {
-  const planned = source === "ai_generated";
+  const planned = source !== "user_upload";
   return chapter(
     "ch3",
     "Research Methodology",
@@ -179,7 +186,7 @@ function chapterThree(level: Level, source: Chapter["content_source"], range: [n
     {
       purpose: planned ? "Describe how the study will be carried out." : "Describe how the study was carried out.",
       content_source: source,
-      ...(source === "user_upload" ? { upload_request: chapterUpload("Upload your Chapter Three (Research Methodology).") } : {}),
+      ...(source === "user_upload_or_ai" ? { upload_request: chapterUpload("Upload your Chapter Three (Research Methodology)."), ai_label: PLANNED_METHOD_LABEL } : {}),
       word_range: range,
     },
   );
@@ -199,7 +206,8 @@ function chapterFour(level: Level): Chapter {
     ],
     {
       purpose: withDiscussion ? "Present and interpret the results from the student's own data." : "Present and analyse the results from the student's own data.",
-      content_source: "user_upload",
+      content_source: "user_upload_or_ai",
+      ai_label: ILLUSTRATIVE_RESULTS_LABEL,
       upload_request: chapterUpload(withDiscussion ? "Upload your Chapter Four (Data Presentation, Analysis and Discussion)." : "Upload your Chapter Four (Data Presentation and Analysis)."),
       word_range: words(UG_WORDS.ch4, level),
     },
@@ -240,24 +248,166 @@ const PHD_DISCUSSION = chapter(
   },
 );
 
-const FIVE_CHAPTERS = [chapterOne("undergraduate"), chapterTwo("undergraduate"), chapterThree("undergraduate", "user_upload"), chapterFour("undergraduate"), closingChapter("undergraduate")];
-const MASTERS_CHAPTERS = [chapterOne("masters"), chapterTwo("masters"), chapterThree("masters", "user_upload"), chapterFour("masters"), closingChapter("masters")];
-const PHD_CHAPTERS = [chapterOne("phd"), chapterTwo("phd"), chapterThree("phd", "user_upload"), chapterFour("phd"), PHD_DISCUSSION, closingChapter("phd")];
-/**
- * A capstone is written from the student's materials: Chapters Three and Four accept the student's own
- * chapter but are written from their uploaded materials or description when none is given.
- */
-const fromMaterials = (c: Chapter): Chapter =>
-  c.upload_request
-    ? { ...c, content_source: "user_upload_or_ai", upload_request: { ...c.upload_request, prompt: c.upload_request.prompt.replace(".", ", or continue to have it written from your materials."), blocking: false, allow_skip: true } }
-    : c;
-const CAPSTONE_CHAPTERS = FIVE_CHAPTERS.map(fromMaterials);
-/** A proposal describes a planned study, so it writes its own Chapter Three. */
-const PROPOSAL_CHAPTERS = [
-  chapterOne("undergraduate", [1500, 2500]),
-  chapterTwo("undergraduate", [2500, 4000]),
-  chapterThree("undergraduate", "ai_generated", [1500, 2500]),
-];
+const FIVE_CHAPTERS = [chapterOne("undergraduate"), chapterTwo("undergraduate"), chapterThree("undergraduate", "user_upload_or_ai"), chapterFour("undergraduate"), closingChapter("undergraduate")];
+const MASTERS_CHAPTERS = [chapterOne("masters"), chapterTwo("masters"), chapterThree("masters", "user_upload_or_ai"), chapterFour("masters"), closingChapter("masters")];
+const PHD_CHAPTERS = [chapterOne("phd"), chapterTwo("phd"), chapterThree("phd", "user_upload_or_ai"), chapterFour("phd"), PHD_DISCUSSION, closingChapter("phd")];
+/** A capstone is written from the student's materials; Chapters Three and Four are optional uploads like any project. */
+const CAPSTONE_CHAPTERS = FIVE_CHAPTERS;
+/* ---------------------------------------------------------------- structure as data */
+
+export type StructureChapter = {
+  number: number;
+  title: string;
+  /** generated: written from sources; planned-method: a plan, not a record of work done; conclusion: closing chapter. */
+  kind: "generated" | "planned-method" | "conclusion";
+  minSources?: number;
+  words?: [number, number];
+  /** Use the full section outline of a research chapter instead of a plain chapter. */
+  rich?: "introduction" | "literature";
+};
+
+export type WorkStructure = {
+  /** Front pages in printed order; empty means none. */
+  preliminaries: FrontItem["type"][];
+  chapters: StructureChapter[];
+  back: ("References" | "Appendices")[];
+};
+
+/** The thesis layout's preliminary pages. Declaration and certification come from the Nigerian layer. */
+const THESIS_PRELIMS: FrontItem["type"][] = ["title_page", "declaration", "certification", "dedication", "acknowledgement", "abstract", "table_of_contents", "list_of_tables", "list_of_figures"];
+const ARTICLE_PRELIMS: FrontItem["type"][] = ["title_page", "abstract"];
+const MATERIALS_AND_METHOD = "Materials and Method";
+
+const GENERAL: WorkStructure = {
+  preliminaries: THESIS_PRELIMS,
+  chapters: [
+    { number: 1, title: "Introduction", kind: "generated", words: [500, 1000] },
+    { number: 2, title: "Discussion", kind: "generated", words: [2500, 4000] },
+    { number: 3, title: "Conclusion", kind: "conclusion", words: [400, 800] },
+  ],
+  back: ["References"],
+};
+
+const PROPOSAL: WorkStructure = {
+  preliminaries: THESIS_PRELIMS,
+  chapters: [
+    { number: 1, title: "Introduction", kind: "generated", rich: "introduction", words: [1500, 2500] },
+    { number: 2, title: "Literature Review", kind: "generated", rich: "literature", minSources: 3, words: [2500, 4000] },
+    { number: 3, title: MATERIALS_AND_METHOD, kind: "planned-method", words: [1500, 2500] },
+  ],
+  back: ["References", "Appendices"],
+};
+
+/** One structure per work type; the long documents (project, dissertation, thesis, capstone, IT report) keep their chapter builders above. */
+export const WORK_STRUCTURES: Partial<Record<WorkType, WorkStructure>> = {
+  general: GENERAL,
+  "institution-document": GENERAL,
+  "seminar-paper": {
+    preliminaries: THESIS_PRELIMS,
+    chapters: [
+      { number: 1, title: "Introduction", kind: "generated", words: [500, 800] },
+      { number: 2, title: "Literature Review", kind: "generated", minSources: 3, words: [1500, 2500] },
+      { number: 3, title: MATERIALS_AND_METHOD, kind: "planned-method", words: [600, 1000] },
+      { number: 4, title: "Conclusion and Recommendations", kind: "conclusion", words: [400, 700] },
+    ],
+    back: ["References"],
+  },
+  "term-paper": {
+    preliminaries: THESIS_PRELIMS,
+    chapters: [
+      { number: 1, title: "Introduction", kind: "generated", words: [300, 500] },
+      { number: 2, title: "Literature Review", kind: "generated", words: [800, 1500] },
+      { number: 3, title: "Discussion", kind: "generated", words: [1000, 1800] },
+      { number: 4, title: "Conclusion", kind: "conclusion", words: [300, 500] },
+    ],
+    back: ["References"],
+  },
+  "research-proposal": PROPOSAL,
+  "grant-proposal": PROPOSAL,
+  "literature-review": {
+    preliminaries: THESIS_PRELIMS,
+    chapters: [
+      { number: 1, title: "Introduction", kind: "generated", words: [400, 700] },
+      { number: 2, title: "Review of the Literature", kind: "generated", words: [2500, 4000] },
+      { number: 3, title: "Gaps in the Literature", kind: "generated", words: [400, 800] },
+      { number: 4, title: "Conclusion", kind: "conclusion", words: [300, 600] },
+    ],
+    back: ["References"],
+  },
+  "journal-article": {
+    preliminaries: ARTICLE_PRELIMS,
+    chapters: [
+      { number: 1, title: "Introduction", kind: "generated", words: [600, 1000] },
+      { number: 2, title: "Literature Review", kind: "generated", words: [1200, 2000] },
+      { number: 3, title: "Methods", kind: "generated", words: [800, 1500] },
+      { number: 4, title: "Results", kind: "generated", words: [1000, 1800] },
+      { number: 5, title: "Discussion", kind: "generated", words: [1000, 1800] },
+      { number: 6, title: "Conclusion", kind: "conclusion", words: [300, 600] },
+    ],
+    back: ["References"],
+  },
+  "conference-paper": {
+    preliminaries: ARTICLE_PRELIMS,
+    chapters: [
+      { number: 1, title: "Introduction", kind: "generated", words: [500, 800] },
+      { number: 2, title: "Methods", kind: "generated", words: [600, 1200] },
+      { number: 3, title: "Results", kind: "generated", words: [800, 1500] },
+      { number: 4, title: "Conclusion", kind: "conclusion", words: [300, 600] },
+    ],
+    back: ["References"],
+  },
+  "technical-report": {
+    preliminaries: THESIS_PRELIMS,
+    chapters: [
+      { number: 1, title: "Introduction", kind: "generated", words: [500, 900] },
+      { number: 2, title: "Method", kind: "generated", words: [800, 1500] },
+      { number: 3, title: "Findings", kind: "generated", words: [1200, 2200] },
+      { number: 4, title: "Conclusion and Recommendations", kind: "conclusion", words: [400, 800] },
+    ],
+    back: ["References", "Appendices"],
+  },
+  "case-study": {
+    preliminaries: THESIS_PRELIMS,
+    chapters: [
+      { number: 1, title: "Introduction", kind: "generated", words: [400, 800] },
+      { number: 2, title: "The Case", kind: "generated", words: [800, 1500] },
+      { number: 3, title: "Analysis", kind: "generated", words: [1200, 2200] },
+      { number: 4, title: "Lessons, Conclusion and Recommendations", kind: "conclusion", words: [400, 800] },
+    ],
+    back: ["References"],
+  },
+};
+
+/** The structure that fills a document type's root; the first work type that maps to the type decides. */
+export function structureForDocumentType(type: DocumentType): WorkStructure | undefined {
+  const workType = (Object.keys(DOCUMENT_TYPE_BY_WORK_TYPE) as WorkType[]).find((w) => DOCUMENT_TYPE_BY_WORK_TYPE[w] === type && WORK_STRUCTURES[w]);
+  return workType ? WORK_STRUCTURES[workType] : undefined;
+}
+
+/** Chapter for a structure entry. A planned method keeps the method sections; `rich` chapters keep their sections. */
+function structureChapter(c: StructureChapter): Chapter {
+  const id = `ch${c.number}`;
+  const words = c.words ? { word_range: c.words } : {};
+  if (c.kind === "planned-method") {
+    return { ...chapterThree("undergraduate", "ai_generated", c.words), id, title: c.title };
+  }
+  if (c.rich === "introduction") return { ...chapterOne("undergraduate", c.words), id };
+  if (c.rich === "literature") return { ...chapterTwo("undergraduate", c.words), id };
+  return chapter(id, c.title, [], words);
+}
+
+const BACK_ITEMS = { References: REFERENCES, Appendices: APPENDICES } as const;
+const PRELIM_ITEMS = new Map(LONG_FRONT.map((f) => [f.type, f]));
+/** Pages the Nigerian layer adds; the generic root never carries them. */
+const COUNTRY_PRELIMS = new Set<FrontItem["type"]>(["declaration", "certification"]);
+
+function structureRoot(s: WorkStructure): RootSpec {
+  return {
+    front: s.preliminaries.filter((t) => !COUNTRY_PRELIMS.has(t)).map((t) => PRELIM_ITEMS.get(t) ?? front(t, "common")),
+    body: s.chapters.map(structureChapter),
+    back: s.back.map((b) => (b === "Appendices" && s.chapters.some((c) => c.kind === "planned-method") ? { ...APPENDICES, requirement: "optional" as const } : BACK_ITEMS[b])),
+  };
+}
 
 /** Same chapter titles and order as `IT_REPORT_CHAPTERS` (src/lib/it-report/chapters.ts). */
 const SIWES_CHAPTERS: Chapter[] = [
@@ -269,10 +419,6 @@ const SIWES_CHAPTERS: Chapter[] = [
   chapter("ch4", "Challenges encountered and skills gained", [sec("ch4-challenges", "Challenges Encountered"), sec("ch4-skills", "Skills Gained")]),
   chapter("ch5", "Summary, conclusion and recommendations", [sec("ch5-summary", "Summary"), sec("ch5-conclusion", "Conclusion"), sec("ch5-recommendations", "Recommendations")]),
 ];
-
-/** Short documents: sections as chapters, each with its own word range. */
-const simpleBody = (sections: [string, string, [number, number]?][]): Chapter[] =>
-  sections.map(([id, title, range]) => chapter(id, title, [], range ? { word_range: range } : {}));
 
 /* ---------------------------------------------------------------- formatting */
 
@@ -382,94 +528,25 @@ export const NG_FORMATTING: FormattingDiff = {
 
 type RootSpec = { front: FrontItem[]; body: Chapter[]; back: BackItem[]; formatting?: FormattingDiff; level?: Template["scope"]["academic_level"] };
 
+const fromStructure = (type: DocumentType): RootSpec => structureRoot(structureForDocumentType(type)!);
+
 const ROOTS: Record<DocumentType, RootSpec> = {
   project: { front: LONG_FRONT, body: FIVE_CHAPTERS, back: [REFERENCES, APPENDICES], level: "undergraduate" },
   dissertation: { front: LONG_FRONT, body: MASTERS_CHAPTERS, back: [REFERENCES, APPENDICES], level: "masters" },
   thesis: { front: LONG_FRONT, body: PHD_CHAPTERS, back: [REFERENCES, APPENDICES], level: "phd" },
   capstone: { front: LONG_FRONT, body: CAPSTONE_CHAPTERS, back: [REFERENCES, APPENDICES], level: "undergraduate" },
-  research_proposal: { front: LONG_FRONT, body: PROPOSAL_CHAPTERS, back: [REFERENCES, { ...APPENDICES, requirement: "optional" }] },
-  literature_review: {
-    front: LONG_FRONT,
-    body: simpleBody([
-      ["introduction", "Introduction", [400, 700]],
-      ["review", "Review of the Literature", [2500, 4000]],
-      ["gaps", "Gaps in the Literature", [400, 800]],
-      ["conclusion", "Conclusion", [300, 600]],
-    ]),
-    back: [REFERENCES],
-  },
-  seminar_paper: {
-    front: LONG_FRONT,
-    body: simpleBody([
-      ["introduction", "Introduction", [500, 800]],
-      ["discussion", "Discussion", [2000, 3500]],
-      ["conclusion", "Conclusion and Recommendations", [400, 700]],
-    ]),
-    back: [REFERENCES],
-  },
-  essay: {
-    front: LONG_FRONT,
-    body: simpleBody([
-      ["introduction", "Introduction", [300, 500]],
-      ["discussion", "Discussion", [1500, 2500]],
-      ["conclusion", "Conclusion", [300, 500]],
-    ]),
-    back: [REFERENCES],
-  },
-  journal_article: {
-    front: LONG_FRONT,
-    body: simpleBody([
-      ["introduction", "Introduction", [600, 1000]],
-      ["literature", "Literature Review", [1200, 2000]],
-      ["methods", "Methods", [800, 1500]],
-      ["results", "Results", [1000, 1800]],
-      ["discussion", "Discussion", [1000, 1800]],
-      ["conclusion", "Conclusion", [300, 600]],
-    ]),
-    back: [REFERENCES],
-  },
-  conference_paper: {
-    front: LONG_FRONT,
-    body: simpleBody([
-      ["introduction", "Introduction", [500, 800]],
-      ["methods", "Methods", [600, 1200]],
-      ["results", "Results", [800, 1500]],
-      ["conclusion", "Conclusion", [300, 600]],
-    ]),
-    back: [REFERENCES],
-  },
-  technical_report: {
-    front: LONG_FRONT,
-    body: simpleBody([
-      ["introduction", "Introduction", [500, 900]],
-      ["method", "Method", [800, 1500]],
-      ["findings", "Findings", [1200, 2200]],
-      ["recommendations", "Conclusion and Recommendations", [400, 800]],
-    ]),
-    back: [REFERENCES, APPENDICES],
-  },
-  case_study: {
-    front: LONG_FRONT,
-    body: simpleBody([
-      ["introduction", "Introduction", [400, 800]],
-      ["case", "The Case", [800, 1500]],
-      ["analysis", "Analysis", [1200, 2200]],
-      ["conclusion", "Lessons, Conclusion and Recommendations", [400, 800]],
-    ]),
-    back: [REFERENCES],
-  },
+  research_proposal: fromStructure("research_proposal"),
+  literature_review: fromStructure("literature_review"),
+  seminar_paper: fromStructure("seminar_paper"),
+  essay: fromStructure("essay"),
+  journal_article: fromStructure("journal_article"),
+  conference_paper: fromStructure("conference_paper"),
+  technical_report: fromStructure("technical_report"),
+  case_study: fromStructure("case_study"),
   siwes_report: { front: LONG_FRONT.filter((f) => f.type !== "list_of_tables" && f.type !== "list_of_figures"), body: SIWES_CHAPTERS, back: [REFERENCES] },
   /** Formatting-light: the .pptx keeps its own theme; this only shapes a PDF fallback. */
-  presentation: { front: [front("title_page", "required")], body: simpleBody([["slides", "Slides"]]), back: [REFERENCES] },
-  other: {
-    front: LONG_FRONT,
-    body: simpleBody([
-      ["introduction", "Introduction", [500, 1000]],
-      ["discussion", "Discussion", [2500, 4000]],
-      ["conclusion", "Conclusion", [400, 800]],
-    ]),
-    back: [REFERENCES],
-  },
+  presentation: { front: [front("title_page", "required")], body: [chapter("slides", "Slides", [])], back: [REFERENCES] },
+  other: fromStructure("other"),
 };
 
 export const rootId = (type: DocumentType) => `general_academic.${type}`;
@@ -496,6 +573,14 @@ const NG_FRONT_OPS: NonNullable<NonNullable<Template["structure"]>["ops"]> = [
   { op: "add", zone: "front_matter", position: { after_id: "declaration" }, value: front("certification", "required") },
 ];
 
+/** The Nigerian pages a type's structure asks for; types without a structure entry (project, thesis...) keep both. */
+function ngFrontOps(type: DocumentType): typeof NG_FRONT_OPS {
+  if (type === "presentation") return [];
+  const structure = structureForDocumentType(type);
+  if (!structure) return NG_FRONT_OPS;
+  return structure.preliminaries.includes("declaration") ? NG_FRONT_OPS : [];
+}
+
 function ngTemplate(type: DocumentType): Template {
   return {
     _note: NOTE,
@@ -505,7 +590,7 @@ function ngTemplate(type: DocumentType): Template {
     scope: { country: "NG", document_type: type },
     extends: rootId(type),
     status: "needs_review",
-    structure: { ops: type === "presentation" ? [] : NG_FRONT_OPS },
+    structure: { ops: ngFrontOps(type) },
     formatting: NG_FORMATTING,
     provenance: NG_PROVENANCE,
   };
@@ -526,7 +611,10 @@ export function libraryTemplate(id: string): Template | undefined {
   return TEMPLATE_LIBRARY.get(id);
 }
 
-/** The library template a document starts from: the Nigerian layer of its document type. */
-export function baseTemplateId(type: DocumentType): string {
-  return countryId("NG", type);
+/** Countries whose documents use the Nigerian layer. No country (an unset brief) keeps the Nigerian default. */
+const isNigeria = (country?: string | null) => !country?.trim() || /^(ng|nga|nigeria)$/i.test(country.trim());
+
+/** The library template a document starts from: the Nigerian layer for Nigeria (or no country), else the generic root. */
+export function baseTemplateId(type: DocumentType, country?: string | null): string {
+  return isNigeria(country) ? countryId("NG", type) : rootId(type);
 }

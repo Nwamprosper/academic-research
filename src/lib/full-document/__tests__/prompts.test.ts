@@ -26,7 +26,7 @@ describe("full document prompts", () => {
   it("asks for the chapter heading, the sections in order, the memory and the setup", () => {
     const ch2 = plan.find((s) => s.key === "ch2")!;
     const memory = mergeMemory(emptyMemory(), { aim: "Examine credit access", objectives: ["Identify sources of credit"] });
-    const request = chapterRequest({ segment: ch2, chaptered: true, documentLabel: "Project", outline: plan, setup: SETUP, memory, sources: { papers: 1, files: 0 } });
+    const request = chapterRequest({ segment: ch2, chaptered: true, documentLabel: "Project", outline: plan.map((s) => (s.key === "ch3" ? { ...s, kind: "fit_upload" as const } : s)), setup: SETUP, memory, sources: { papers: 1, files: 0 } });
     expect(request).toContain(`Chapter heading line: ${chapterHeading(ch2, true)}`);
     expect(chapterHeading(ch2, true)).toMatch(/^## Chapter 2: /);
     expect(request).toContain("Identify sources of credit");

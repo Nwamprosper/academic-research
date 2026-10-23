@@ -57,6 +57,9 @@ import {
   summariseReport,
   toDisplayContent,
 } from "./render";
+import { requestAdvance } from "@/lib/full-document/schedule";
+import { finishRun } from "./outcome";
+import { heartbeat, loadDoneSections, markSectionFailed, saveDoneSection, type SectionCitations } from "./sections";
 import { documentSources, ensureIngested, fileChunks, loadSelectedPapers, retrievalBackend, type UsageRecord } from "./store";
 import {
   ANALYSIS_KINDS,
@@ -197,7 +200,8 @@ export async function createGeneration(input: CreateInput): Promise<string> {
         model: route.model,
         promptVersion: PROMPT_VERSION,
         status: "pending",
-        inputPaperIds: presentation ? [] : loaded.papers.map((p) => p.id),
+        // Retracted ids stay frozen so the run can warn that they were dropped.
+        inputPaperIds: presentation ? [] : [...loaded.papers, ...loaded.retracted].map((p) => p.id),
         coinAction: action,
         coinCost: cost,
         analysisRunId,
@@ -222,7 +226,7 @@ function usageCostUsd(u: UsageRecord): number {
 
 type Emit = (event: StreamEvent) => void;
 
-type Totals = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; latencyMs: number };
+type Totals = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; latencyMs: number; truncated: boolean };
 
 type Written = { text: string; report: CitationReport; regenerated: boolean; model: string; quality?: QualityReport };
 
@@ -297,6 +301,8 @@ async function writeValidated(
     totals.cacheReadTokens += result.usage.cacheReadTokens;
     totals.cacheWriteTokens += result.usage.cacheWriteTokens;
     totals.latencyMs += result.latencyMs;
+    // Only the kept attempt counts: a later, complete attempt clears a cut-off one.
+    totals.truncated = result.truncated;
 
     const text = toMarkdown(task, result.data, result.text);
     if (prompt.schema) emit({ type: "delta", text });
@@ -525,14 +531,31 @@ async function cachedFileSections(userId: string, task: GenerationTask, model: s
   );
 }
 
+/** One step runs at most this long before it hands the rest to a new invocation (the route limit is 300 s). */
+const STEP_BUDGET_MS = 150_000;
+
+/** Ends a step early without failing the job: the user cancelled, or the step's time is used up. */
+class StopRun extends Error {
+  constructor(readonly reason: "cancelled" | "yielded") {
+    super(reason);
+  }
+}
+
+/** Starts (or continues) a job on the server in its own invocation; the client only watches. */
+export function scheduleGeneration(generationId: string, userId: string) {
+  return requestAdvance(generationId, () => runGeneration(generationId, userId, () => undefined), "generations");
+}
+
 /**
- * Runs a pending generation and streams progress. Always ends with a `done` or `error` event and
- * leaves the row in a final state; the work continues even if the client disconnects.
+ * Runs a pending generation in steps. Each finished section is saved at once; a step ends after about
+ * `STEP_BUDGET_MS` and the next one picks up at the first section that is not done. Progress is read from the
+ * database by whoever watches (the route's status stream); `emit` is only a convenience for tests and logs.
+ * A failed, paused or cancelled job keeps its finished sections and can be resumed.
  */
 export async function runGeneration(generationId: string, userId: string, emit: Emit): Promise<void> {
   const claimed = await db.generation.updateMany({
     where: { id: generationId, userId, status: "pending" },
-    data: { status: "streaming" },
+    data: { status: "streaming", lastHeartbeat: new Date(), attempts: { increment: 1 } },
   });
   if (claimed.count !== 1) {
     emit({ type: "error", message: OUTPUT_COPY.errors.alreadyStarted });
@@ -542,7 +565,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
   const task = generation.task as GenerationTask;
   const kind = kindOfTask(task);
   const usage: UsageRecord[] = [];
-  const totals: Totals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, latencyMs: 0 };
+  const totals: Totals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, latencyMs: 0, truncated: false };
   const startedAt = Date.now();
   const timings: StageTimings = { prepareMs: 0, ingestMs: 0, retrieveMs: 0, firstTokenMs: null, generateMs: 0, validateMs: 0, saveMs: 0, attempts: 0 };
   const timed = async <T,>(stage: "ingestMs" | "retrieveMs", work: Promise<T>): Promise<T> => {
@@ -556,6 +579,15 @@ export async function runGeneration(generationId: string, userId: string, emit: 
   const logTimings = (outcome: string) =>
     console.info(JSON.stringify({ event: "generation.timing", generationId, task, outcome, ...timings, totalMs: Date.now() - startedAt }));
   emit({ type: "generation", id: generationId });
+  const sliceCostUsd = () => roundUsd(usage.reduce((sum, u) => sum + usageCostUsd(u), 0));
+  /** Cost of the earlier steps of this job (their usage events are already saved) plus this step's. */
+  const totalCostUsd = async () => {
+    const prior = await db.usageEvent.aggregate({ where: { generationId }, _sum: { costUsd: true } });
+    return roundUsd(Number(prior._sum.costUsd ?? 0) + sliceCostUsd());
+  };
+  const isCancelled = async () => (await db.generation.findUnique({ where: { id: generationId }, select: { status: true } }))?.status === "cancelled";
+  /** Section being written, so a failure can be recorded against it. */
+  let current: { index: number; sourceKey: string; title: string } | null = null;
 
   try {
     emit({ type: "stage", stage: "preparing" });
@@ -618,9 +650,56 @@ export async function runGeneration(generationId: string, userId: string, emit: 
       const sources = await documentSources(papers.map((p) => p.id));
       const sections: Section[] = [];
       const basisById = new Map<string, ContextPaper["basis"]>();
+      const fileContexts: ContextFile[] = [];
+      const citedFileIds = new Set<string>();
+      const total = papers.length + files.length;
+      // Sections finished by an earlier step are kept as they are and never written again.
+      const done = await loadDoneSections(generationId);
+      /** Saves a finished section, marks the job alive, and ends the step when cancelled or out of time. */
+      const keep = async (index: number, section: Section, sectionRows: CitationRow[], cited: string[] = []) => {
+        const citations: SectionCitations = {
+          rows: sectionRows,
+          source: section.source,
+          cached: section.cached,
+          workType: section.workType,
+          fileVersion: section.fileVersion,
+          citedFileIds: cited,
+        };
+        await saveDoneSection(generationId, { index, sourceKey: section.paperId, title: section.title, content: section.content, rawContent: section.rawContent, citations, validation: section.validation });
+        await heartbeat(generationId);
+        current = null;
+        if (await isCancelled()) throw new StopRun("cancelled");
+        if (index < total - 1 && Date.now() - startedAt > STEP_BUDGET_MS) throw new StopRun("yielded");
+      };
+      /** A section from an earlier step, put back as it was. */
+      const restore = (index: number, paperId?: string) => {
+        const d = done.get(index)!;
+        const c = d.citations;
+        rows.push(...c.rows);
+        for (const id of c.citedFileIds) citedFileIds.add(id);
+        if (paperId) basisById.set(paperId, c.source as ContextPaper["basis"]);
+        sections.push({
+          paperId: d.sourceKey,
+          title: d.title,
+          source: c.source as Section["source"],
+          content: d.content,
+          rawContent: d.rawContent,
+          validation: d.validation as StoredValidation,
+          cached: c.cached,
+          workType: c.workType,
+          fileVersion: c.fileVersion,
+        });
+      };
+      /** A truncated section is flagged, so the job is not charged. */
+      const checked = (v: StoredValidation): StoredValidation => {
+        if (!totals.truncated) return v;
+        totals.truncated = false;
+        return { ...v, ok: false, warnings: [...(v.warnings ?? []), OUTPUT_COPY.truncated] };
+      };
       const summaryChunks = task === "paper-summary-basic" ? 8 : 16;
       // Every paper's cache lookup and retrieval start now, so later sections do not wait on them.
-      const prepared = papers.map((paper) => {
+      const prepared = papers.map((paper, i) => {
+        if (done.has(i)) return Promise.resolve({ source: "none" as const, cached: null, retrieval: null });
         const source = sources.get(paper.id) ?? "none";
         const work = (async () => {
           const cached = source === "none" ? null : await cachedSection(userId, task, route.model, paper.id, source, workType);
@@ -639,16 +718,23 @@ export async function runGeneration(generationId: string, userId: string, emit: 
         work.catch(() => {});
         return work;
       });
-      const total = papers.length + files.length;
       for (const [i, paper] of papers.entries()) {
+        if (done.has(i)) {
+          restore(i, paper.id);
+          continue;
+        }
+        current = { index: i, sourceKey: paper.id, title: paper.title };
         emit({ type: "stage", stage: "writing", detail: OUTPUT_COPY.summarisingDetail(i + 1, total) });
         emit({ type: "section", title: paper.title });
         const { cached, retrieval } = await timed("retrieveMs", prepared[i]);
         if (cached) {
           basisById.set(paper.id, cached.source);
           emit({ type: "delta", text: cached.content });
-          rows.push(...rowsFromTokens(cached.content));
-          sections.push({ ...cached, title: paper.title, cached: true });
+          const cachedRows = rowsFromTokens(cached.content);
+          rows.push(...cachedRows);
+          const section: Section = { ...cached, title: paper.title, cached: true };
+          sections.push(section);
+          await keep(i, section, cachedRows);
           continue;
         }
 
@@ -657,7 +743,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
           basisById.set(paper.id, "none");
           const empty = OUTPUT_COPY.flags.noText(1);
           emit({ type: "delta", text: empty });
-          sections.push({
+          const section: Section = {
             paperId: paper.id,
             title: paper.title,
             source: "none",
@@ -666,7 +752,9 @@ export async function runGeneration(generationId: string, userId: string, emit: 
             validation: emptyValidation(buildContext({ papers: [meta], chunks: [], maxTokens: 1000 }), [paper.id]),
             cached: false,
             workType,
-          });
+          };
+          sections.push(section);
+          await keep(i, section, []);
           continue;
         }
         const ctx = buildContext({ papers: [meta], chunks: retrieval.chunks, maxTokens: route.contextTokens });
@@ -674,36 +762,47 @@ export async function runGeneration(generationId: string, userId: string, emit: 
         const written = await writeValidated(task, { context: ctx, topic: project.topic, workType }, emit, usage, totals, timings);
         model = written.model;
         rows.push(...written.report.rows);
-        sections.push({
+        const section: Section = {
           paperId: paper.id,
           title: paper.title,
           source: ctx.papers[0].basis,
           content: toDisplayContent(written.text, written.report),
           rawContent: written.text,
-          validation: summariseReport(written.report, {
-            regenerated: written.regenerated,
-            papersWithoutText: [],
-            lowRelevance: retrieval.lowRelevance,
-          }),
+          validation: checked(
+            summariseReport(written.report, {
+              regenerated: written.regenerated,
+              papersWithoutText: [],
+              lowRelevance: retrieval.lowRelevance,
+            }),
+          ),
           cached: false,
           workType,
-        });
+        };
+        sections.push(section);
+        await keep(i, section, written.report.rows);
       }
       // Each ready uploaded file gets its own section, reused while the file row is unchanged.
-      const fileContexts: ContextFile[] = [];
-      const citedFileIds = new Set<string>();
       const fileVersions = new Map(fileRows.map((f) => [f.id, f.updatedAt.toISOString()]));
       const fileCache = files.length ? await cachedFileSections(userId, task, route.model, project.id, workType) : new Map<string, Section>();
       for (const [i, file] of files.entries()) {
-        emit({ type: "stage", stage: "writing", detail: OUTPUT_COPY.summarisingDetail(papers.length + i + 1, total) });
-        emit({ type: "section", title: file.name });
+        const index = papers.length + i;
         fileContexts.push({ number: i + 1, id: `F${i + 1}`, file, chunkCount: 0 });
+        if (done.has(index)) {
+          restore(index);
+          continue;
+        }
+        current = { index, sourceKey: fileRefKey(file.id), title: file.name };
+        emit({ type: "stage", stage: "writing", detail: OUTPUT_COPY.summarisingDetail(index + 1, total) });
+        emit({ type: "section", title: file.name });
         const fileVersion = fileVersions.get(file.id);
         const reused = fileCache.get(fileCacheKey(fileRefKey(file.id), fileVersion));
         if (reused) {
           emit({ type: "delta", text: reused.content });
-          if (reused.content.includes(`${fileRefKey(file.id)}@`)) citedFileIds.add(file.id);
-          sections.push({ ...reused, title: file.name, cached: true });
+          const reusedCited = reused.content.includes(`${fileRefKey(file.id)}@`);
+          if (reusedCited) citedFileIds.add(file.id);
+          const section: Section = { ...reused, title: file.name, cached: true };
+          sections.push(section);
+          await keep(index, section, [], reusedCited ? [file.id] : []);
           continue;
         }
         const retrieval = await timed(
@@ -721,7 +820,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
         if (!retrieval.chunks.length) {
           const empty = OUTPUT_COPY.flags.noText(1);
           emit({ type: "delta", text: empty });
-          sections.push({
+          const section: Section = {
             paperId: fileRefKey(file.id),
             title: file.name,
             source: "none",
@@ -730,7 +829,9 @@ export async function runGeneration(generationId: string, userId: string, emit: 
             validation: emptyValidation(buildContext({ papers: [], files: [file], chunks: [], maxTokens: 1000 }), []),
             cached: false,
             workType,
-          });
+          };
+          sections.push(section);
+          await keep(index, section, []);
           continue;
         }
         const ctx = buildContext({ papers: [], files: [file], chunks: retrieval.chunks, maxTokens: route.contextTokens });
@@ -738,27 +839,33 @@ export async function runGeneration(generationId: string, userId: string, emit: 
         model = written.model;
         rows.push(...written.report.rows);
         for (const id of written.report.citedFileIds) citedFileIds.add(id);
-        sections.push({
+        const section: Section = {
           paperId: fileRefKey(file.id),
           title: file.name,
           source: "upload",
           content: toDisplayContent(written.text, written.report),
           rawContent: written.text,
-          validation: summariseReport(written.report, {
-            regenerated: written.regenerated,
-            papersWithoutText: [],
-            lowRelevance: retrieval.lowRelevance,
-          }),
+          validation: checked(
+            summariseReport(written.report, {
+              regenerated: written.regenerated,
+              papersWithoutText: [],
+              lowRelevance: retrieval.lowRelevance,
+            }),
+          ),
           cached: false,
           workType,
           fileVersion,
-        });
+        };
+        sections.push(section);
+        await keep(index, section, written.report.rows, [...written.report.citedFileIds]);
       }
       if (sections.every((s) => s.source === "none")) throw new GenerationInputError(OUTPUT_COPY.errors.noText);
       freshWork = sections.some((s) => !s.cached && s.source !== "none");
       content = sections.map((s) => `## ${s.title.replace(/\s+/g, " ").trim()}\n\n[[paper:${s.paperId}]]\n\n${s.content}`).join("\n\n");
       rawContent = sections.map((s) => s.rawContent).join("\n\n---\n\n");
       validation = mergeValidations(sections.map((s) => s.validation));
+      const sectionWarnings = [...new Set(sections.flatMap((s) => s.validation.warnings ?? []))];
+      if (sectionWarnings.length) validation = { ...validation, warnings: sectionWarnings };
       regenerated = validation.regenerated;
       references.sections = sections;
       references.entries = buildReferences(
@@ -900,10 +1007,13 @@ export async function runGeneration(generationId: string, userId: string, emit: 
       references.entries = buildReferences(ctx.papers, written.report.citedPaperIds, ctx.files, written.report.citedFileIds);
     }
 
+    if (await isCancelled()) throw new StopRun("cancelled");
     const saveStart = performance.now();
     const allowed = new Set(papers.map((p) => p.id));
-    const status = validation.ok ? "complete" : "flagged";
-    const costEstimateUsd = roundUsd(usage.reduce((sum, u) => sum + usageCostUsd(u), 0));
+    const finished = finishRun(validation, { truncated: totals.truncated, retractedDropped: loaded.retracted.length });
+    validation = finished.validation;
+    const status = finished.status;
+    const costEstimateUsd = await totalCostUsd();
     await db.$transaction([
       db.generation.update({
         where: { id: generationId },
@@ -916,12 +1026,13 @@ export async function runGeneration(generationId: string, userId: string, emit: 
           regenerated,
           model,
           cacheKey: outputCacheKey({ task, model, paperIds: papers.map((p) => p.id) }),
-          inputTokens: totals.inputTokens,
-          outputTokens: totals.outputTokens,
-          cacheReadTokens: totals.cacheReadTokens,
-          cacheWriteTokens: totals.cacheWriteTokens,
+          inputTokens: { increment: totals.inputTokens },
+          outputTokens: { increment: totals.outputTokens },
+          cacheReadTokens: { increment: totals.cacheReadTokens },
+          cacheWriteTokens: { increment: totals.cacheWriteTokens },
           costEstimateUsd: costEstimateUsd.toFixed(6),
-          latencyMs: Date.now() - startedAt,
+          latencyMs: (generation.latencyMs ?? 0) + (Date.now() - startedAt),
+          lastHeartbeat: new Date(),
         },
       }),
       db.generationCitation.createMany({
@@ -931,13 +1042,40 @@ export async function runGeneration(generationId: string, userId: string, emit: 
       }),
       db.usageEvent.createMany({ data: usage.map((u) => usageRow(u, userId, generationId)) }),
     ], SAVE_TX);
-    const wallet = await chargeCompleted(generation, userId, { freshWork, costEstimateUsd });
+    // A flagged output (cut off, or its citations did not verify) is not charged; only "complete" work is.
+    const wallet = finished.charge ? await chargeCompleted(generation, userId, { freshWork, costEstimateUsd }) : undefined;
     if (status === "complete") await recordSuccess(userId);
     timings.saveMs = Math.round(performance.now() - saveStart);
     logTimings(status);
     emit({ type: "done", id: generationId, status, wallet });
   } catch (error) {
+    if (error instanceof StopRun) {
+      // Finished sections are already saved; keep this step's usage and, when out of time, queue the next step.
+      logTimings(error.reason);
+      const cost = await totalCostUsd().catch(() => sliceCostUsd());
+      await db
+        .$transaction([
+          db.generation.update({
+            where: { id: generationId },
+            data: {
+              ...(error.reason === "yielded" ? { status: "pending" } : {}),
+              lastHeartbeat: new Date(),
+              inputTokens: { increment: totals.inputTokens },
+              outputTokens: { increment: totals.outputTokens },
+              cacheReadTokens: { increment: totals.cacheReadTokens },
+              cacheWriteTokens: { increment: totals.cacheWriteTokens },
+              costEstimateUsd: cost.toFixed(6),
+              latencyMs: (generation.latencyMs ?? 0) + (Date.now() - startedAt),
+            },
+          }),
+          db.usageEvent.createMany({ data: usage.map((u) => usageRow(u, userId, generationId)) }),
+        ], SAVE_TX)
+        .catch(() => {});
+      if (error.reason === "yielded") await scheduleGeneration(generationId, userId);
+      return;
+    }
     logTimings("failed");
+    if (current) await markSectionFailed(generationId, current.index, current.sourceKey, current.title).catch(() => {});
     const message = publicErrorMessage(error);
     if (!(error instanceof GenerationInputError) && !(error instanceof AIConfigError)) {
       console.error(JSON.stringify({ event: "generation.failed", generationId, task, error: errorName(error) }));
@@ -950,7 +1088,7 @@ export async function runGeneration(generationId: string, userId: string, emit: 
             status: "failed",
             error: message,
             latencyMs: Date.now() - startedAt,
-            costEstimateUsd: roundUsd(usage.reduce((sum, u) => sum + usageCostUsd(u), 0)).toFixed(6),
+            costEstimateUsd: (await totalCostUsd().catch(() => sliceCostUsd())).toFixed(6),
           },
         }),
         db.usageEvent.createMany({ data: usage.map((u) => usageRow(u, userId, generationId)) }),

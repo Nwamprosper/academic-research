@@ -6,7 +6,8 @@ import { OUTPUT_COPY } from "@/lib/copy";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { kindOfTask, publicErrorMessage } from "./config";
-import { createGeneration, runGeneration } from "./pipeline";
+import { createGeneration, scheduleGeneration } from "./pipeline";
+import { watchGeneration } from "./watch";
 import { HIDDEN_TASKS, MAX_QUESTION_LENGTH, type OutputKind, type StreamEvent, type SummaryFormat } from "./types";
 
 const bodySchema = z.object({
@@ -75,33 +76,11 @@ export function generationRoute(kind: OutputKind) {
     }
 
     const id = generationId;
-    const encoder = new TextEncoder();
-    let open = true;
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        const emit = (event: StreamEvent) => {
-          if (!open) return;
-          try {
-            controller.enqueue(encoder.encode(line(event)));
-          } catch {
-            open = false;
-          }
-        };
-        // Not tied to the client: a closed tab still lets the output finish and be saved.
-        runGeneration(id, user.id, emit)
-          .catch((error) => emit({ type: "error", message: publicErrorMessage(error) }))
-          .finally(() => {
-            if (!open) return;
-            open = false;
-            try {
-              controller.close();
-            } catch {}
-          });
-      },
-      cancel() {
-        open = false;
-      },
-    });
+    // The work runs on the server in its own invocation (see scheduleGeneration); this response only watches it,
+    // so a closed tab changes nothing and a reload simply watches again.
+    const current = await db.generation.findFirst({ where: { id, userId: user.id }, select: { status: true } });
+    if (current?.status === "pending") await scheduleGeneration(id, user.id);
+    const stream = watchGeneration(id, user.id, request.signal);
     return new Response(stream, { headers: HEADERS });
   };
 }

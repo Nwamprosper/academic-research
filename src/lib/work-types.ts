@@ -103,7 +103,7 @@ export function normaliseWorkType(value: string | null | undefined): WorkType {
   if (!v) return DEFAULT_WORK_TYPE;
   if (isWorkType(v)) return v;
   if (LEGACY[v]) return LEGACY[v];
-  if (/^(it(-|$)|siwes|industrial-training|internship)/.test(v)) return "it-report";
+  if (/^(siwes|industrial-training|internship)/.test(v)) return "it-report";
   if (/(powerpoint|presentation|slides?)/.test(v)) return "presentation";
   if (/capstone/.test(v)) return "capstone-project";
   if (/case-stud/.test(v)) return "case-study";
@@ -114,6 +114,7 @@ export function normaliseWorkType(value: string | null | undefined): WorkType {
   if (/(master|msc|mba|ma-|dissertation)/.test(v)) return "masters-dissertation";
   if (/(^nd|ordinary-national-diploma)/.test(v)) return "nd-project";
   if (/(bsc|hnd|undergraduate|final-year|ba-|beng)/.test(v)) return "undergraduate-project";
+  if (/(^|-)project$/.test(v)) return "undergraduate-project";
   if (/(grant|funding)/.test(v)) return "grant-proposal";
   if (/proposal/.test(v)) return "research-proposal";
   if (/seminar/.test(v)) return "seminar-paper";

@@ -109,12 +109,14 @@ describe("template library", () => {
     expect(t.structure.back_matter.map((b) => b.type)).toEqual(["references", "appendices"]);
   });
 
-  it("asks the student to upload Methodology and Results in a project, dissertation and thesis", () => {
+  it("offers an optional upload for Methodology and Results in a project, dissertation and thesis, labelled when the AI writes them", () => {
     for (const type of ["project", "dissertation", "thesis"] as const) {
       const { t } = resolveType(type);
       const ch = (id: string) => t.structure.body.find((c: Chapter) => c.id === id);
-      expect([ch("ch3")?.content_source, ch("ch4")?.content_source], type).toEqual(["user_upload", "user_upload"]);
-      expect(ch("ch3")?.upload_request).toMatchObject({ blocking: true, ai_role: "restructure_to_template" });
+      expect([ch("ch3")?.content_source, ch("ch4")?.content_source], type).toEqual(["user_upload_or_ai", "user_upload_or_ai"]);
+      expect(ch("ch3")?.upload_request).toMatchObject({ blocking: false, allow_skip: true, ai_role: "restructure_to_template" });
+      expect(ch("ch3")?.ai_label).toBe("Planned method, no data collected");
+      expect(ch("ch4")?.ai_label).toBe("Illustrative, not your data");
       expect(ch("ch4")?.upload_request?.checks).toContain("required_sections_present");
       expect(ch("ch1")?.content_source, type).toBeUndefined();
     }
@@ -174,8 +176,8 @@ describe("template library", () => {
     expect(t.structure.body.map((c) => [c.id, c.title, c.content_source ?? "ai_generated"])).toEqual([
       ["ch1", "Introduction", "ai_generated"],
       ["ch2", "Literature Review", "ai_generated"],
-      ["ch3", "Research Methodology", "user_upload"],
-      ["ch4", "Data Presentation and Analysis", "user_upload"],
+      ["ch3", "Research Methodology", "user_upload_or_ai"],
+      ["ch4", "Data Presentation and Analysis", "user_upload_or_ai"],
       ["ch5", "Discussion of Findings", "user_upload_or_ai"],
       ["ch6", "Summary, Conclusions, Contribution to Knowledge and Recommendations", "ai_generated"],
     ]);

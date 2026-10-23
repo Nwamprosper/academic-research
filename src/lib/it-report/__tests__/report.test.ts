@@ -109,11 +109,16 @@ describe("citation check for IT reports", () => {
     maxTokens: 10_000,
   });
 
-  it("passes a report with zero citations and many uncited sentences", () => {
+  it("does not require citations or regenerate, but flags a report that is mostly uncited claims", () => {
     const report = validateCitations(REPORT.replace(" [F1:c0]", ""), empty, validationOptionsFor("it-report"));
     expect(report.totalRefs).toBe(0);
-    expect(report.ok).toBe(true);
     expect(report.shouldRegenerate).toBe(false);
+    expect(report.ok).toBe(false);
+  });
+
+  it("passes a report with no citations when few of its sentences are claims", () => {
+    const text = "During the attachment I worked with the network team at the head office every day. I installed and configured the new office switches and wrote the weekly activity logs for my supervisor.";
+    expect(validateCitations(`${text} [F1:c0]`, withFile, validationOptionsFor("it-report")).ok).toBe(true);
   });
 
   it("the default options would flag the same report", () => {
@@ -122,7 +127,7 @@ describe("citation check for IT reports", () => {
   });
 
   it("still validates every marker that is present", () => {
-    expect(validateCitations(REPORT, withFile, validationOptionsFor("it-report"))).toMatchObject({ ok: true, invalidRefs: 0, citedFileIds: ["f1"] });
+    expect(validateCitations(REPORT, withFile, validationOptionsFor("it-report"))).toMatchObject({ invalidRefs: 0, citedFileIds: ["f1"] });
     const bad = validateCitations(REPORT.replace("[F1:c0]", "[F4:c9]"), withFile, validationOptionsFor("it-report"));
     expect(bad.ok).toBe(false);
     expect(bad.invalidRefs).toBe(1);

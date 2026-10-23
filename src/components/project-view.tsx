@@ -70,6 +70,7 @@ async function formatGuideView(
     kind: "full-document",
     project,
     documentFormat: brief?.document_format,
+    country: brief?.country,
     citationStyle: citationStyleOf(project.citationStyle),
     read: false,
   });
@@ -101,6 +102,7 @@ async function loadFiguresSection(
           kind: "full-document",
           project,
           documentFormat: brief?.document_format,
+          country: brief?.country,
           citationStyle: citationStyleOf(project.citationStyle),
           read: false,
         }).then(({ layout }) => planSegments(layout.template, { workType: project.projectType ?? "", studyType: "quantitative" }).filter((s) => s.role === "chapter").length),
