@@ -180,7 +180,6 @@ export const OUTPUT_COPY = {
   inProgress: "This document is still being written. The page will update when it is ready.",
   paused: "Writing was interrupted. The sections already written are saved. Resume to continue from where it stopped; you will not be charged again.",
   cancelled: "Writing was cancelled. The sections already written are saved. Resume to continue from where it stopped.",
-  resume: "Resume",
   cancel: "Cancel",
   documentLabel: "Document",
   /** Required: the one disclosure on finished documents, shown on the output page and appended to copied text. */

@@ -699,9 +699,10 @@ export async function runGeneration(generationId: string, userId: string, emit: 
       const summaryChunks = task === "paper-summary-basic" ? 8 : 16;
       // Every paper's cache lookup and retrieval start now, so later sections do not wait on them.
       const prepared = papers.map((paper, i) => {
-        if (done.has(i)) return Promise.resolve({ source: "none" as const, cached: null, retrieval: null });
         const source = sources.get(paper.id) ?? "none";
         const work = (async () => {
+          // Sections finished by an earlier step need no lookup or retrieval.
+          if (done.has(i)) return { source, cached: null, retrieval: null };
           const cached = source === "none" ? null : await cachedSection(userId, task, route.model, paper.id, source, workType);
           if (cached) return { source, cached, retrieval: null };
           const retrieval = await retrieveChunks({
