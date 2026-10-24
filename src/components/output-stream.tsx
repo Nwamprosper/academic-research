@@ -73,10 +73,14 @@ export function OutputStream({
   const [sections, setSections] = useState<Section[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
+  /** The stream ended without a result (the connection dropped): the output may still be written on the server. */
+  const [lost, setLost] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    let finished = false;
 
     const handle = (event: StreamEvent) => {
       switch (event.type) {
@@ -106,10 +110,12 @@ export function OutputStream({
           });
           break;
         case "done":
+          finished = true;
           if (event.wallet) window.dispatchEvent(new CustomEvent(WALLET_EVENT, { detail: event.wallet }));
           router.refresh();
           break;
         case "error":
+          finished = true;
           setError(event.message);
           router.refresh();
           break;
@@ -139,13 +145,33 @@ export function OutputStream({
           }
         }
         if (buffer.trim()) handle(JSON.parse(buffer) as StreamEvent);
+        // The stream closed with no "done" or "error": say so, instead of staying on the stage list forever.
+        if (!finished) setLost(true);
       } catch {
         setError(OUTPUT_COPY.errors.connection);
       }
     })();
-  }, [endpoint, outputId, router]);
+  }, [endpoint, outputId, router, attempt]);
 
   if (error) return <FailureCard message={error} projectId={projectId} />;
+  if (lost) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-paywall/40 bg-paywall-bg p-4 text-sm text-paywall">
+        <span>{OUTPUT_COPY.lostConnection}</span>
+        <button
+          type="button"
+          className={buttonClass("secondary", "sm")}
+          onClick={() => {
+            setLost(false);
+            started.current = false;
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {OUTPUT_COPY.checkAgain}
+        </button>
+      </div>
+    );
+  }
 
   const markdown = sections.map((s) => (s.title ? `## ${s.title}\n\n${s.text}` : s.text)).join("\n\n");
   return (
@@ -226,14 +252,20 @@ export function FailureCard({ message, projectId, retry }: { message: string; pr
 /** Another tab (or an earlier visit) is still writing this output: refresh until it is saved. */
 export function StillWriting() {
   const router = useRouter();
+  const [long, setLong] = useState(false);
   useEffect(() => {
     const id = setInterval(() => router.refresh(), 4000);
-    return () => clearInterval(id);
+    // Past the step limit the server ends the job as failed or paused; until then, say it is slow rather than nothing.
+    const slow = setTimeout(() => setLong(true), 5 * 60 * 1000);
+    return () => {
+      clearInterval(id);
+      clearTimeout(slow);
+    };
   }, [router]);
   return (
     <div role="status" className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-4 text-sm text-muted shadow-soft">
       <Loader silent className="text-accent" />
-      {OUTPUT_COPY.inProgress}
+      {long ? OUTPUT_COPY.stillWritingLong : OUTPUT_COPY.inProgress}
     </div>
   );
 }

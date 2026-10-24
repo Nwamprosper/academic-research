@@ -1,10 +1,11 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { OUTPUT_COPY } from "@/lib/copy";
 import { scheduleGeneration } from "./pipeline";
+import { MAX_AUTO_ATTEMPTS } from "./stale";
 import { HIDDEN_TASKS } from "./types";
 
-/** Automatic resumes of a paused job stop after this many starts; a manual resume starts the count again. */
-export const MAX_AUTO_ATTEMPTS = 3;
+export { MAX_AUTO_ATTEMPTS };
 
 const CANCELLABLE = ["pending", "streaming", "validating", "paused"];
 const RESUMABLE = ["paused", "cancelled", "failed"];
@@ -53,7 +54,12 @@ export async function resumeGeneration(userId: string, generationId: string, opt
 const AUTO_RESUME_WINDOW_MS = 6 * 60 * 60 * 1000;
 
 /** Run by the 10-minute watch: picks up jobs a restart or timeout left paused. */
-export async function resumeStalledGenerations(now = new Date()): Promise<{ resumed: number }> {
+export async function resumeStalledGenerations(now = new Date()): Promise<{ resumed: number; failed: number }> {
+  // Paused jobs that used up their automatic resumes end as failed, so they show a message and Retry rather than waiting.
+  const exhausted = await db.generation.updateMany({
+    where: { status: "paused", attempts: { gte: MAX_AUTO_ATTEMPTS }, task: { notIn: HIDDEN_TASKS } },
+    data: { status: "failed", error: OUTPUT_COPY.tookTooLong },
+  });
   const paused = await db.generation.findMany({
     where: { status: "paused", attempts: { gte: 1, lt: MAX_AUTO_ATTEMPTS }, task: { notIn: HIDDEN_TASKS }, updatedAt: { gt: new Date(now.getTime() - AUTO_RESUME_WINDOW_MS) } },
     select: { id: true, userId: true },
@@ -61,8 +67,11 @@ export async function resumeStalledGenerations(now = new Date()): Promise<{ resu
   });
   let resumed = 0;
   for (const job of paused) {
-    const result = await resumeGeneration(job.userId, job.id, { automatic: true }).catch(() => null);
+    const result = await resumeGeneration(job.userId, job.id, { automatic: true }).catch((error) => {
+      console.error(JSON.stringify({ event: "generation.auto_resume_failed", generationId: job.id, error: error instanceof Error ? error.name : "UnknownError" }));
+      return null;
+    });
     if (result?.ok) resumed++;
   }
-  return { resumed };
+  return { resumed, failed: exhausted.count };
 }

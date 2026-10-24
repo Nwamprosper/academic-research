@@ -381,6 +381,8 @@ model FullDocument {
   setup            Json
   /// Neutral, user-safe message when failed.
   error            String?
+  /// Hand-offs to the next segment that were lost since a segment last started (src/lib/full-document/runner.ts).
+  handoffs         Int       @default(0)
   /// The assembled document (hidden Generation, task "full-document"), set when complete; used for viewing,
   /// chapter rewrites after completion and PDF export.
   outputId         String?   @unique

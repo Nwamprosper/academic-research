@@ -43,9 +43,10 @@ describe("stale jobs", () => {
   it("become paused, not failed, so finished sections can be resumed", async () => {
     mocks.db.generation.updateMany.mockResolvedValue({ count: 2 });
     const now = new Date("2026-10-23T12:00:00Z");
-    expect(await expireStaleGenerations(now)).toEqual({ expired: 2 });
-    const call = mocks.db.generation.updateMany.mock.calls[0][0];
-    expect(call.data).toEqual({ status: "paused" });
+    expect(await expireStaleGenerations(now)).toEqual({ expired: 2, failed: 2 });
+    const call = mocks.db.generation.updateMany.mock.calls.at(-1)![0];
+    expect(call.data.status).toBe("paused");
+    expect(call.data.error).toEqual(expect.any(String));
     expect(call.where.status).toEqual({ in: ["pending", "streaming", "validating"] });
   });
 

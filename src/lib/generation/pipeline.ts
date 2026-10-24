@@ -7,7 +7,6 @@ import { recordSuccess } from "@/lib/feedback/rating";
 import "server-only";
 import type { Paper } from "@/generated/prisma/client";
 import { validateCitations, type CitationReport, type CitationRow } from "@/lib/ai/citations";
-import { AIConfigError } from "@/lib/ai/errors";
 import { generate } from "@/lib/ai/generate";
 import type { ChatMessage } from "@/lib/ai/types";
 import { resolveRoute, TASK_ROUTES, type GenerationTask, type TaskKind } from "@/lib/ai/models";
@@ -59,6 +58,7 @@ import {
 } from "./render";
 import { requestAdvance } from "@/lib/full-document/schedule";
 import { finishRun } from "./outcome";
+import { markGenerationFailed, persistState, STEP_TIMEOUT_MESSAGE, StepTimeoutError, withStepLimit } from "./limits";
 import { heartbeat, loadDoneSections, markSectionFailed, saveDoneSection, type SectionCitations } from "./sections";
 import { documentSources, ensureIngested, fileChunks, loadSelectedPapers, retrievalBackend, type UsageRecord } from "./store";
 import {
@@ -553,6 +553,23 @@ export function scheduleGeneration(generationId: string, userId: string) {
  * A failed, paused or cancelled job keeps its finished sections and can be resumed.
  */
 export async function runGeneration(generationId: string, userId: string, emit: Emit): Promise<void> {
+  try {
+    await withStepLimit(runGenerationStep(generationId, userId, emit));
+  } catch (error) {
+    if (!(error instanceof StepTimeoutError)) {
+      // The step handles its own failures; anything that still escapes must not leave the job looking busy.
+      console.error(JSON.stringify({ event: "generation.step_escaped", generationId, error: errorName(error), message: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500) }));
+      await markGenerationFailed(generationId, OUTPUT_COPY.errors.failed);
+      emit({ type: "error", message: OUTPUT_COPY.errors.failed });
+      return;
+    }
+    console.error(JSON.stringify({ event: "generation.step_timeout", generationId }));
+    await markGenerationFailed(generationId, STEP_TIMEOUT_MESSAGE);
+    emit({ type: "error", message: STEP_TIMEOUT_MESSAGE });
+  }
+}
+
+async function runGenerationStep(generationId: string, userId: string, emit: Emit): Promise<void> {
   const claimed = await db.generation.updateMany({
     where: { id: generationId, userId, status: "pending" },
     data: { status: "streaming", lastHeartbeat: new Date(), attempts: { increment: 1 } },
@@ -561,7 +578,16 @@ export async function runGeneration(generationId: string, userId: string, emit: 
     emit({ type: "error", message: OUTPUT_COPY.errors.alreadyStarted });
     return;
   }
-  const generation = await db.generation.findFirstOrThrow({ where: { id: generationId, userId } });
+  const generation = await db.generation.findFirstOrThrow({ where: { id: generationId, userId } }).catch(async (error) => {
+    // Claimed but unreadable: end it visibly rather than leaving it "streaming".
+    console.error(JSON.stringify({ event: "generation.load_failed", generationId, error: errorName(error) }));
+    await markGenerationFailed(generationId, OUTPUT_COPY.errors.failed);
+    return null;
+  });
+  if (!generation) {
+    emit({ type: "error", message: OUTPUT_COPY.errors.failed });
+    return;
+  }
   const task = generation.task as GenerationTask;
   const kind = kindOfTask(task);
   const usage: UsageRecord[] = [];
@@ -1078,23 +1104,20 @@ export async function runGeneration(generationId: string, userId: string, emit: 
     logTimings("failed");
     if (current) await markSectionFailed(generationId, current.index, current.sourceKey, current.title).catch(() => {});
     const message = publicErrorMessage(error);
-    if (!(error instanceof GenerationInputError) && !(error instanceof AIConfigError)) {
-      console.error(JSON.stringify({ event: "generation.failed", generationId, task, error: errorName(error) }));
-    }
-    await db
-      .$transaction([
+    // Every failure is logged with its real cause (known or not); the student sees only the safe message.
+    console.error(JSON.stringify({ event: "generation.failed", generationId, task, error: errorName(error), message: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500) }));
+    const failureCost = (await totalCostUsd().catch(() => sliceCostUsd())).toFixed(6);
+    const saved = await persistState("failed_state", () =>
+      db.$transaction([
         db.generation.update({
           where: { id: generationId },
-          data: {
-            status: "failed",
-            error: message,
-            latencyMs: Date.now() - startedAt,
-            costEstimateUsd: (await totalCostUsd().catch(() => sliceCostUsd())).toFixed(6),
-          },
+          data: { status: "failed", error: message, latencyMs: Date.now() - startedAt, costEstimateUsd: failureCost },
         }),
         db.usageEvent.createMany({ data: usage.map((u) => usageRow(u, userId, generationId)) }),
-      ], SAVE_TX)
-      .catch(() => {});
+      ], SAVE_TX),
+    );
+    // The usage rows may be what failed: the failed state itself must still land.
+    if (!saved) await markGenerationFailed(generationId, message, { latencyMs: Date.now() - startedAt, costEstimateUsd: failureCost });
     emit({ type: "error", message });
   }
 }

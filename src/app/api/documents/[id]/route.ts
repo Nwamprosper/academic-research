@@ -15,8 +15,11 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/documents/[
   let view = await getDocumentView(user.id, id);
   if (!view) return Response.json({ error: FULL_DOCUMENT_COPY.errors.notFound }, { status: 404, headers: NO_STORE });
   if (!FINISHED_STATUSES.has(view.status)) {
-    const resumed = await resumeStuckDocuments(new Date(), { documentId: id }).catch(() => null);
-    if (resumed && resumed.retried + resumed.failed + resumed.continued > 0) view = (await getDocumentView(user.id, id)) ?? view;
+    const resumed = await resumeStuckDocuments(new Date(), { documentId: id }).catch((error) => {
+      console.error(JSON.stringify({ event: "full_document.sweep_failed", documentId: id, error: error instanceof Error ? error.name : "UnknownError" }));
+      return null;
+    });
+    if (resumed && resumed.retried + resumed.failed + resumed.continued + resumed.resumed + resumed.started > 0) view = (await getDocumentView(user.id, id)) ?? view;
   }
   // Chapter text travels only for a chapter waiting for approval; the rest is read from the page.
   const segments = view.segments.map((s) =>

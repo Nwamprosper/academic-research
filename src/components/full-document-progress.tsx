@@ -6,6 +6,8 @@ import {
   approveSegmentAction,
   attachChapterUploadAction,
   cancelDocumentAction,
+  continueWithPlaceholderAction,
+  nudgeDocumentAction,
   removeChapterUploadAction,
   retryDocumentAction,
   rewriteSegmentAction,
@@ -15,7 +17,7 @@ import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import type { StoredReference } from "@/lib/generation/types";
 import type { ConsistencyChecks, DocumentStatus, FitChecks, SegmentStatus } from "@/lib/full-document/types";
-import { isSettled, MAX_SEGMENT_REWRITES } from "@/lib/full-document/types";
+import { DOCUMENT_STATUSES, isSettled, MAX_SEGMENT_REWRITES } from "@/lib/full-document/types";
 import { acceptAttribute, kindFromName, type UploadKind } from "@/lib/uploads/kinds";
 import { AlertIcon, CheckIcon, LockIcon, UploadIcon } from "./icons";
 import { Loader } from "./loader";
@@ -26,6 +28,15 @@ import { useUpgradePrompt } from "./upgrade-prompt";
 
 const P = FULL_DOCUMENT_COPY.progress;
 const POLL_MS = 4_000;
+/** Failed checks in a row before the page says it cannot reach the server. */
+const POLL_FAILURES_SHOWN = 3;
+/** A running document whose steps have not changed for this long is shown as stalled, with a way to retry. */
+const STALL_MS = 3 * 60 * 1000;
+
+const isKnownStatus = (status: string) => (DOCUMENT_STATUSES as readonly string[]).includes(status);
+
+/** What changes when a document makes progress (a step starts, ends or waits). */
+const progressSignature = (view: { status: string; segments: { key: string; status: string }[] }) => `${view.status}|${view.segments.map((s) => `${s.key}:${s.status}`).join(",")}`;
 
 export type ProgressSegment = {
   id: string;
@@ -81,11 +92,32 @@ export function FullDocumentProgress({
   const [pending, startTransition] = useTransition();
   const finished = isSettled(view.status);
   const lastStatus = useRef(initial.status);
+  const [pollProblem, setPollProblem] = useState<"signed-out" | "unreachable" | null>(null);
+  const [stalled, setStalled] = useState(false);
+  const failures = useRef(0);
+  // `at` is set on the first check (reading the clock while rendering is not allowed).
+  const progress = useRef({ signature: progressSignature(initial), at: 0 });
 
   const refresh = useCallback(async () => {
     const response = await fetch(`/api/documents/${encodeURIComponent(view.id)}`, { cache: "no-store" }).catch(() => null);
-    if (!response?.ok) return;
-    const data = (await response.json()) as Omit<ProgressView, "segments"> & { segments: Omit<ProgressSegment, "label">[] };
+    if (!response?.ok) {
+      // Never silent: after a few failed checks the page says so (and keeps trying until the document is in a final state).
+      failures.current += 1;
+      if (response?.status === 401) setPollProblem("signed-out");
+      else if (failures.current >= POLL_FAILURES_SHOWN) setPollProblem("unreachable");
+      return;
+    }
+    const data = (await response.json().catch(() => null)) as (Omit<ProgressView, "segments"> & { segments: Omit<ProgressSegment, "label">[] }) | null;
+    if (!data) {
+      failures.current += 1;
+      if (failures.current >= POLL_FAILURES_SHOWN) setPollProblem("unreachable");
+      return;
+    }
+    failures.current = 0;
+    setPollProblem(null);
+    const signature = progressSignature(data);
+    if (progress.current.at === 0 || signature !== progress.current.signature) progress.current = { signature, at: Date.now() };
+    setStalled(data.status === "running" && Date.now() - progress.current.at > STALL_MS);
     setView({ ...data, segments: data.segments.map((s) => ({ ...s, label: labels[s.key] ?? s.title })) });
     if (data.status !== lastStatus.current) {
       lastStatus.current = data.status;
@@ -152,6 +184,37 @@ export function FullDocumentProgress({
       </div>
       {view.status === "failed" && view.error && <FormMessage error={view.error} />}
       {error && <FormMessage error={error} />}
+      {!finished && !isKnownStatus(view.status) && <FormMessage error={P.unknownStatus} />}
+      {pollProblem && !finished && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-paywall/40 bg-paywall-bg px-5 py-3 text-sm text-paywall" role="alert">
+          <span>{pollProblem === "signed-out" ? P.pollSignedOut : P.pollFailed}</span>
+          {pollProblem === "unreachable" && (
+            <Button type="button" size="sm" variant="secondary" onClick={() => void refresh()}>
+              {P.checkAgain}
+            </Button>
+          )}
+        </div>
+      )}
+      {stalled && !finished && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-paywall/40 bg-paywall-bg px-5 py-3 text-sm text-paywall" role="alert">
+          <span>{P.noProgress}</span>
+          <Button
+            type="button"
+            size="sm"
+            disabled={pending}
+            onClick={() =>
+              act("nudge", async () => {
+                const result = await nudgeDocumentAction(view.id);
+                progress.current = { ...progress.current, at: Date.now() };
+                setStalled(false);
+                return result;
+              })
+            }
+          >
+            {busy === "nudge" ? <Loader label={P.nudging} showLabel /> : P.nudge}
+          </Button>
+        </div>
+      )}
       {!finished && <p className="text-xs text-faint">{P.updated}</p>}
       {view.status === "preview" && (
         <div className="rounded-2xl border border-accent/40 bg-accent-soft/40 px-5 py-4">
@@ -318,9 +381,34 @@ function SegmentRow({
         )}
         {segment.kind === "fit_upload" && segment.status === "complete" && <FitResults checks={segment.checks as FitChecks | null} />}
         {segment.role === "consistency" && segment.status === "complete" && <ConsistencyResults checks={segment.checks as ConsistencyChecks | null} />}
-        {segment.status === "awaiting_approval" && !finished && <Approval segment={segment} documentId={documentId} pending={pending} busy={busy} act={act} />}
+        {segment.status === "awaiting_upload" && !finished && <NeedsUpload segment={segment} documentId={documentId} pending={pending} busy={busy} act={act} />}
+        {segment.status === "awaiting_approval" && !finished && (
+          <>
+            <p className="mt-2 text-xs text-muted">{P.approvalNeeds}</p>
+            <Approval segment={segment} documentId={documentId} pending={pending} busy={busy} act={act} />
+          </>
+        )}
       </div>
     </li>
+  );
+}
+
+/** Needs Input: what the chapter needs, and the way to carry on without it. */
+function NeedsUpload({ segment, documentId, pending, busy, act }: { segment: ProgressSegment; documentId: string; pending: boolean; busy: string | null; act: Act }) {
+  const formats = (segment.upload?.formats ?? []).join(", ").toUpperCase();
+  return (
+    <div className="mt-3 rounded-xl bg-sunken/70 px-3 py-2.5">
+      <p className="text-xs font-semibold text-ink">{P.needsInputTitle}</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">
+        <li>{segment.upload?.blocking === false ? P.needsUploadOptional : P.needsUpload(formats || "DOCX, PDF, TXT")}</li>
+      </ul>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => act(`placeholder:${segment.key}`, () => continueWithPlaceholderAction(documentId, segment.key))}>
+          {busy === `placeholder:${segment.key}` ? <Loader label={P.placeholdering} showLabel /> : P.placeholder}
+        </Button>
+        <span className="text-[0.6875rem] text-faint">{P.placeholderHint}</span>
+      </div>
+    </div>
   );
 }
 

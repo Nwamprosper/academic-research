@@ -1,7 +1,8 @@
 name: Control Room watch
 
 # Every 10 minutes: scheduled changes, groups, alerts, and resuming writing jobs that were interrupted
-# (a job with no heartbeat for 15 minutes is paused, then resumed from its first unfinished section).
+# (a job with no heartbeat for 6 minutes is paused, then resumed from its first unfinished section), and full
+# documents that stopped between chapters. The job fails when its secrets are missing, so recovery is never silently off.
 
 on:
   schedule:
@@ -21,8 +22,8 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "APP_URL or CRON_SECRET is not set; skipping."
-            exit 0
+            echo "::error::APP_URL or CRON_SECRET is not set, so interrupted writing jobs are not being recovered. Add both repository secrets."
+            exit 1
           fi
           curl --fail --silent --show-error --max-time 90 \
             -H "Authorization: Bearer $CRON_SECRET" \

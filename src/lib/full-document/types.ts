@@ -33,8 +33,16 @@ export type SegmentKind = "write" | "fit_upload" | "check";
 export const MAX_SEGMENT_REWRITES = 2;
 /** A segment is tried this many times before the document fails. */
 export const MAX_SEGMENT_ATTEMPTS = 2;
-/** A segment still writing after this long was interrupted. */
-export const STUCK_MS = 15 * 60 * 1000;
+/** Longest one segment may take: under the advance route's 300 s limit, so a slow stage fails visibly instead of being cut off. */
+export const STAGE_TIMEOUT_MS = 240_000;
+/** A segment still writing after this long was interrupted (the route limit plus a margin). */
+export const STUCK_MS = 6 * 60 * 1000;
+/** A running document with no segment writing and no change for this long lost its hand-off to the next segment. */
+export const HANDOFF_IDLE_MS = 2 * 60 * 1000;
+/** Hand-offs retried before the document fails with a message. */
+export const MAX_HANDOFFS = 3;
+/** A document still in "setup" after this long never finished starting. */
+export const SETUP_STALE_MS = 5 * 60 * 1000;
 
 /** Selected papers plus ready uploads needed before a higher-degree document can start. */
 export const SOURCE_MINIMUM: Partial<Record<FullDocumentAction, number>> = {

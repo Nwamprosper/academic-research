@@ -7,12 +7,15 @@ import {
   approveSegment,
   attachChapterUpload,
   cancelDocument,
+  continueWithPlaceholder,
+  nudgeDocument,
   removeChapterUpload,
   retryDocument,
   rewriteSegment,
   startFullDocument,
   unlockPreview,
   type ActionResult,
+  type NeededInput,
 } from "@/lib/full-document/runner";
 import { MAX_SETUP_TEXT, setupInputSchema } from "@/lib/full-document/types";
 import { getCurrentUser } from "@/lib/session";
@@ -21,7 +24,7 @@ const E = FULL_DOCUMENT_COPY.errors;
 const idSchema = z.string().min(1).max(64);
 const keySchema = z.string().regex(/^(prelims|ch\d{1,2}|abstract|consistency)$/);
 
-export type StartDocumentResult = { ok: true; documentId: string } | { ok: false; message: string; upgrade?: boolean; documentId?: string };
+export type StartDocumentResult = { ok: true; documentId: string } | { ok: false; message: string; upgrade?: boolean; documentId?: string; needs?: NeededInput[] };
 
 /** Starts a full document from the setup screen. */
 export async function startFullDocumentAction(projectId: string, input: unknown): Promise<StartDocumentResult> {
@@ -32,11 +35,11 @@ export async function startFullDocumentAction(projectId: string, input: unknown)
   if (!id.success || !setup.success) return { ok: false, message: E.invalid };
   try {
     const result = await startFullDocument(user.id, id.data, setup.data);
-    if (!result.ok) return { ok: false, message: result.message, upgrade: result.reason === "NEED_UPGRADE", documentId: result.documentId };
+    if (!result.ok) return { ok: false, message: result.message, upgrade: result.reason === "NEED_UPGRADE", documentId: result.documentId, needs: result.needs };
     revalidatePath(`/projects/${id.data}`);
     return { ok: true, documentId: result.documentId };
   } catch (error) {
-    console.error(JSON.stringify({ event: "full_document.start_failed", error: error instanceof Error ? error.name : "UnknownError" }));
+    console.error(JSON.stringify({ event: "full_document.start_failed", error: error instanceof Error ? error.name : "UnknownError", message: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500) }));
     return { ok: false, message: E.generic };
   }
 }
@@ -48,7 +51,7 @@ async function run(documentId: string, action: (userId: string, documentId: stri
   try {
     return await action(user.id, id.data);
   } catch (error) {
-    console.error(JSON.stringify({ event: "full_document.action_failed", error: error instanceof Error ? error.name : "UnknownError" }));
+    console.error(JSON.stringify({ event: "full_document.action_failed", error: error instanceof Error ? error.name : "UnknownError", message: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500) }));
     return { ok: false, message: E.generic };
   }
 }
@@ -84,7 +87,7 @@ export async function unlockPreviewAction(documentId: string): Promise<ActionRes
     if (!result.ok && result.reason === "NEED_UPGRADE") return { ok: false, message: result.message, upgrade: true };
     return result.ok ? { ok: true } : { ok: false, message: result.message };
   } catch (error) {
-    console.error(JSON.stringify({ event: "full_document.unlock_failed", error: error instanceof Error ? error.name : "UnknownError" }));
+    console.error(JSON.stringify({ event: "full_document.unlock_failed", error: error instanceof Error ? error.name : "UnknownError", message: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500) }));
     return { ok: false, message: E.generic };
   }
 }
@@ -100,4 +103,16 @@ export async function removeChapterUploadAction(documentId: string, key: string)
   const k = keySchema.safeParse(key);
   if (!k.success) return { ok: false, message: E.notWaiting };
   return run(documentId, (userId, id) => removeChapterUpload(userId, id, k.data));
+}
+
+/** Needs Input: carry on without the student's own chapter (written as a labelled placeholder). */
+export async function continueWithPlaceholderAction(documentId: string, key: string): Promise<ActionResult> {
+  const k = keySchema.safeParse(key);
+  if (!k.success) return { ok: false, message: E.notWaiting };
+  return run(documentId, (userId, id) => continueWithPlaceholder(userId, id, k.data));
+}
+
+/** "Retry this step" for a document that stopped moving. */
+export async function nudgeDocumentAction(documentId: string): Promise<ActionResult> {
+  return run(documentId, nudgeDocument);
 }

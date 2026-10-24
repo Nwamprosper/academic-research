@@ -43,7 +43,7 @@ function apply(row: Row, data: Record<string, unknown>) {
 }
 
 const DEFAULTS: Record<string, Record<string, unknown>> = {
-  fullDocument: { status: "setup", coinsReserved: 0, coinsCharged: 0, error: null, outputId: null, completedAt: null },
+  fullDocument: { status: "setup", coinsReserved: 0, coinsCharged: 0, error: null, outputId: null, completedAt: null, handoffs: 0 },
   documentSegment: { status: "queued", uploadFileIds: [], content: null, rawContent: null, references: null, memory: null, checks: null, coins: 0, attempts: 0, error: null, generationId: null },
   generation: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costEstimateUsd: null },
 };
@@ -257,7 +257,7 @@ describe("starting a full document", () => {
     expect(doc(id).status).toBe("running");
     expect((doc(id).setup as { sourceOrder: { paperIds: string[] }; price: number }).sourceOrder.paperIds).toEqual(["p1", "p2", "p3"]);
     expect(billing.reserveFullDocument).toHaveBeenCalledWith(USER, id, "full-project", { previewOf: expect.any(Function) });
-    expect(schedule.requestAdvance).toHaveBeenCalledWith(id, expect.any(Function));
+    expect(schedule.requestAdvance).toHaveBeenCalledWith(id, expect.any(Function), "documents", {});
   });
 
   it("refuses without enough sources, without a brief, or with a document already in progress", async () => {
@@ -324,7 +324,7 @@ describe("running segments", () => {
     tables.projectFile[1].status = "ready";
     schedule.requestAdvance.mockClear();
     await runner.chapterUploadReady("f4");
-    expect(schedule.requestAdvance).toHaveBeenCalledWith(id, expect.any(Function));
+    expect(schedule.requestAdvance).toHaveBeenCalledWith(id, expect.any(Function), "documents", {});
     await runUntilStop(id);
 
     expect(doc(id).status).toBe("complete");
@@ -516,6 +516,6 @@ describe("recovering interrupted segments", () => {
     schedule.requestAdvance.mockClear();
     const result = await runner.resumeStuckDocuments(new Date(Date.now() + 16 * 60 * 1000));
     expect(result.continued).toBe(1);
-    expect(schedule.requestAdvance).toHaveBeenCalledWith(id, expect.any(Function));
+    expect(schedule.requestAdvance).toHaveBeenCalledWith(id, expect.any(Function), "documents", {});
   });
 });

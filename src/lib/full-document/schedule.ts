@@ -1,5 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { after } from "next/server";
 
 /**
  * Chaining full document segments. Each segment runs in its own invocation of the internal route
@@ -48,8 +49,17 @@ export function selfOrigin(): string {
 /**
  * Requests the next segment of a document. Resolves once the route accepted it (or the local fallback
  * started). `local` runs a segment in this process; it is only used when the route cannot be reached.
+ * Inside a request the fallback is registered with `after()` so the platform keeps the invocation alive for
+ * it. The advance route itself passes `fallback: "none"`: it has already used its time, so a lost hand-off is
+ * left to the recovery sweep (`resumeStuckDocuments`), which counts it and ends the document with a message
+ * when it keeps failing. Returns "failed" in that case.
  */
-export async function requestAdvance(documentId: string, local: () => Promise<unknown>, route: "documents" | "generations" = "documents"): Promise<"requested" | "local"> {
+export async function requestAdvance(
+  documentId: string,
+  local: () => Promise<unknown>,
+  route: "documents" | "generations" = "documents",
+  options: { fallback?: "local" | "none" } = {},
+): Promise<"requested" | "local" | "failed"> {
   const token = advanceToken(documentId);
   if (token && process.env.FULL_DOCUMENT_INLINE !== "1") {
     try {
@@ -65,8 +75,16 @@ export async function requestAdvance(documentId: string, local: () => Promise<un
       console.error(JSON.stringify({ event: "full_document.advance_unreachable", documentId, error: error instanceof Error ? error.name : "UnknownError" }));
     }
   }
-  void local().catch((error) => {
-    console.error(JSON.stringify({ event: "full_document.local_advance_failed", documentId, error: error instanceof Error ? error.name : "UnknownError" }));
-  });
+  if (options.fallback === "none") return "failed";
+  const run = () =>
+    local().catch((error) => {
+      console.error(JSON.stringify({ event: "full_document.local_advance_failed", documentId, error: error instanceof Error ? error.name : "UnknownError" }));
+    });
+  try {
+    after(run);
+  } catch {
+    // Outside a request (scripts, tests): nothing keeps the process alive for us, so run it here.
+    void run();
+  }
   return "local";
 }

@@ -241,6 +241,12 @@ export const OUTPUT_COPY = {
   retrying: "Starting again…",
   /** Shown for an output that stayed unfinished for more than 15 minutes. */
   stale: "This document could not be completed. Please try again.",
+  /** An interrupted job that is paused, and one that kept being interrupted. */
+  interrupted: "Writing was interrupted. The sections already written are saved. Resume to continue.",
+  tookTooLong: "This output took too long to write. Please try again; sections already written are kept where possible.",
+  stillWritingLong: "This is taking longer than usual. You can wait, or cancel and try again.",
+  lostConnection: "The connection to the writing service was lost. Your output may still be saved.",
+  checkAgain: "Check again",
   errors: {
     notConfigured: "This feature is temporarily unavailable. Please try again later.",
     busy: "The service is busy at the moment. Please try again in a few minutes.",

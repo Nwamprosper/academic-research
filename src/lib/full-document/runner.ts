@@ -19,10 +19,11 @@ import {
   type FullDocumentReason,
 } from "@/lib/billing/full-document";
 import { storedBrief, type Brief } from "@/lib/brief/schema";
+import { OUTPUT_COPY } from "@/lib/copy";
 import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
 import { db } from "@/lib/db";
 import { citationStyleOf } from "@/lib/export/references";
-import { GenerationInputError, missingConfig } from "@/lib/generation/config";
+import { GenerationInputError, missingConfig, publicErrorMessage } from "@/lib/generation/config";
 import type { UsageRecord } from "@/lib/generation/store";
 import { loadSelectedPapers } from "@/lib/generation/store";
 import { FULL_DOCUMENT_TASK, type StoredReference } from "@/lib/generation/types";
@@ -31,16 +32,20 @@ import type { ResolvedTemplate } from "@/lib/templates/schema";
 import { isHigherDegree } from "@/lib/work-types";
 import { joinSegments, mergeReferences, sortReferences } from "./assemble";
 import { readMemory, seedMemory, type ProjectMemory } from "./memory";
-import { chapterCount, findPlanned, nextStep, planSegments, planShares, previewKeys, previewPrice, type PlannedSegment } from "./plan";
+import { chapterCount, chapterTask, findPlanned, nextStep, planSegments, planShares, previewKeys, previewPrice, type PlannedSegment } from "./plan";
 import { requestAdvance } from "./schedule";
 import {
   FINISHED_STATUSES,
+  HANDOFF_IDLE_MS,
   isChapteredWorkType,
   isSettled,
+  MAX_HANDOFFS,
   MAX_SEGMENT_ATTEMPTS,
   MAX_SEGMENT_REWRITES,
   readSetup,
+  SETUP_STALE_MS,
   sourceMinimum,
+  STAGE_TIMEOUT_MS,
   STUCK_MS,
   type DocumentSetup,
   type SetupInput,
@@ -157,11 +162,57 @@ function log(event: string, data: Record<string, unknown>) {
   console.info(JSON.stringify({ event: `full_document.${event}`, ...data }));
 }
 
+/** What a failure logs: its class and message (cut short), never a prompt or a key. */
+function describeError(error: unknown) {
+  return { error: error instanceof Error ? error.name : "UnknownError", message: (error instanceof Error ? error.message : String(error)).slice(0, 500) };
+}
+
+/** A stage that ran past `STAGE_TIMEOUT_MS`. */
+export class StageTimeoutError extends Error {
+  constructor() {
+    super("The stage timed out");
+    this.name = "StageTimeoutError";
+  }
+}
+
+/** Runs `work` against a deadline: the model calls get an abort signal, and a stage that ignores it is still cut off. */
+async function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms = STAGE_TIMEOUT_MS): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new StageTimeoutError());
+    }, ms);
+  });
+  try {
+    return await Promise.race([work(controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Writes a state change that must not be lost: retried, and logged when it still fails. */
+async function persist(label: string, write: () => Promise<unknown>, attempts = 3): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      await write();
+      return true;
+    } catch (error) {
+      if (i === attempts - 1) console.error(JSON.stringify({ event: `full_document.${label}_not_saved`, ...describeError(error) }));
+    }
+  }
+  return false;
+}
+
 /* ---------------------------------------------------------------- start */
 
 export type StartResult =
   | { ok: true; documentId: string }
-  | { ok: false; message: string; reason?: FullDocumentReason | "BRIEF" | "SOURCES" | "RUNNING"; documentId?: string };
+  | { ok: false; message: string; reason?: FullDocumentReason | "BRIEF" | "SOURCES" | "RUNNING"; documentId?: string; needs?: NeededInput[] };
+
+/** Needs Input before a document can start: what is missing, so the screen can list it. */
+export type NeededInput = { field: "brief" | "sources"; label: string; have?: number; need?: number };
 
 /** Picked papers (in pick order) and ready material files: the sources every segment numbers the same way. */
 async function sourceOrderFor(userId: string, projectId: string) {
@@ -202,14 +253,14 @@ export async function startFullDocument(
   const check = await canStartFullDocument(userId, project.projectType, { partOf: requestedPart });
   if (!check.ok) return { ok: false, message: check.message, reason: check.reason };
   const brief = storedBrief(project);
-  if (!brief) return { ok: false, message: E.needBrief, reason: "BRIEF" };
+  if (!brief) return { ok: false, message: E.needBrief, reason: "BRIEF", needs: [{ field: "brief", label: E.needBriefFields }] };
   const running = await activeDocument(userId, projectId);
   if (running) return { ok: false, message: E.alreadyRunning, reason: "RUNNING", documentId: running.id };
 
   const sourceOrder = await sourceOrderFor(userId, projectId);
   const need = sourceMinimum(check.action, project.projectType);
   const have = sourceOrder.paperIds.length + sourceOrder.fileIds.length + (brief.own_work ? 1 : 0);
-  if (have < need) return { ok: false, message: E.tooFewSources(need, have), reason: "SOURCES" };
+  if (have < need) return { ok: false, message: E.tooFewSources(need, have), reason: "SOURCES", needs: [{ field: "sources", label: E.needSourcesFields, have, need }] };
   const missing = missingConfig("full-chapter");
   if (missing) return { ok: false, message: missing.message };
 
@@ -280,8 +331,8 @@ export async function startFullDocument(
 export type AdvanceResult = { continue: boolean };
 
 /** Schedules the next segment in its own invocation (or runs the chain here when that is not possible). */
-export async function continueDocument(documentId: string): Promise<void> {
-  await requestAdvance(documentId, () => runChain(documentId));
+export async function continueDocument(documentId: string, options: { fallback?: "local" | "none" } = {}): Promise<"requested" | "local" | "failed"> {
+  return requestAdvance(documentId, () => runChain(documentId), "documents", options);
 }
 
 /** Runs segments one after another in this process until the document waits, fails or finishes. */
@@ -319,6 +370,14 @@ export async function advanceOnce(documentId: string): Promise<AdvanceResult> {
         ...(segment.status === "queued" ? [db.documentSegment.update({ where: { id: segment.id }, data: { status: step.status } })] : []),
         db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: step.status } }),
       ]);
+      // The upload may have become ready while this was deciding to wait; its "ready" signal found nothing to resume.
+      if (step.status === "awaiting_upload") {
+        const nowReady = await readyUploadIds(doc);
+        if (segment.uploadFileIds.some((id) => nowReady.has(id))) {
+          await db.fullDocument.updateMany({ where: { id: doc.id, status: "awaiting_upload" }, data: { status: "running" } });
+          return { continue: true };
+        }
+      }
       return { continue: false };
     }
     case "run":
@@ -351,7 +410,8 @@ async function runSegment(doc: DocRow, key: string): Promise<AdvanceResult> {
   const plan = planOf(doc);
   const planned = findPlanned(plan, key);
   if (!planned) {
-    await failDocument(doc.id, E.failed);
+    await persist("segment_failed", () => db.documentSegment.update({ where: { id: row.id }, data: { status: "failed", error: E.planMissing } }));
+    await failDocument(doc.id, E.planMissing);
     return { continue: false };
   }
   const claimed = await db.documentSegment.updateMany({
@@ -360,39 +420,48 @@ async function runSegment(doc: DocRow, key: string): Promise<AdvanceResult> {
   });
   if (!claimed.count) return { continue: false };
 
-  const segment: PlannedSegment = { ...planned, kind: row.kind as PlannedSegment["kind"], task: row.kind === "fit_upload" ? "full-fit-upload" : planned.task };
-  const route = resolveRoute(segment.task);
-  // The status update and the generation row do not depend on each other, so they share one round trip.
-  const [, generation] = await Promise.all([
-    db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "running" } }),
-    db.generation.create({
-      data: {
-        userId: doc.userId,
-        projectId: doc.projectId,
-        task: segment.task,
-        provider: route.provider,
-        model: route.model,
-        promptVersion: PROMPT_VERSION,
-        status: "streaming",
-        inputPaperIds: readSetup(doc.setup).sourceOrder.paperIds,
-        coinAction: doc.coinAction,
-        coinCost: null,
-        section: row.key,
-      },
-      select: { id: true },
-    }),
-  ]);
-  await db.documentSegment.update({ where: { id: row.id }, data: { generationId: generation.id } });
-
+  // A chapter the student chose to have written without an upload: a normal written chapter, labelled.
+  const placeholder = planned.kind === "fit_upload" && row.kind === "write";
+  const segment: PlannedSegment = {
+    ...planned,
+    kind: row.kind as PlannedSegment["kind"],
+    task: row.kind === "fit_upload" ? "full-fit-upload" : placeholder ? chapterTask(doc.workType, planned.number ?? 1) : planned.task,
+    ...(placeholder && !planned.aiLabel ? { aiLabel: E.placeholderLabel } : {}),
+  };
   const usage: UsageRecord[] = [];
-  const ctx = contextFor(doc, plan, usage);
   const startedAt = Date.now();
-  const meta = segmentMeta(row.checks);
+  let generationId: string | null = null;
+  // Everything after the claim is inside the try: whatever goes wrong ends in a saved failure, never a segment left "writing".
   try {
-    const { output, memory } = await executeSegment(doc, row, segment, ctx, meta);
+    const route = resolveRoute(segment.task);
+    // The status update and the generation row do not depend on each other, so they share one round trip.
+    const [, generation] = await Promise.all([
+      db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "running", handoffs: 0 } }),
+      db.generation.create({
+        data: {
+          userId: doc.userId,
+          projectId: doc.projectId,
+          task: segment.task,
+          provider: route.provider,
+          model: route.model,
+          promptVersion: PROMPT_VERSION,
+          status: "streaming",
+          inputPaperIds: readSetup(doc.setup).sourceOrder.paperIds,
+          coinAction: doc.coinAction,
+          coinCost: null,
+          section: row.key,
+        },
+        select: { id: true },
+      }),
+    ]);
+    generationId = generation.id;
+    await db.documentSegment.update({ where: { id: row.id }, data: { generationId: generation.id } });
+
+    const meta = segmentMeta(row.checks);
+    const { output, memory } = await withDeadline((signal) => executeSegment(doc, row, segment, { ...contextFor(doc, plan, usage), signal }, meta));
     return await saveSuccess(doc, row, segment, plan, { generationId: generation.id, output, memory, usage, startedAt, meta });
   } catch (error) {
-    return saveFailure(doc, row, segment, { generationId: generation.id, error, usage, startedAt });
+    return saveFailure(doc, row, segment, { generationId, error, usage, startedAt });
   }
 }
 
@@ -498,6 +567,8 @@ async function saveSuccess(
           error: null,
         },
       }),
+      // Progress marker: "idle" is measured from here, so the hand-off to the next segment has a fresh clock.
+      db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { handoffs: 0 } }),
       ...fixes.flatMap((fix) => {
         const target = doc.segments.find((s) => s.key === fix.key);
         return target
@@ -509,76 +580,104 @@ async function saveSuccess(
   );
   log("segment_done", { documentId: doc.id, key: row.key, kind: row.kind, ms: Date.now() - input.startedAt, costUsd, fixes: fixes.length });
 
-  // A rewrite of a chapter already charged is free (the charge is idempotent per segment).
-  const fresh = await db.fullDocument.findUnique({ where: { id: doc.id }, select: { status: true } });
-  if (fresh && fresh.status !== "cancelled") {
-    const share = planShares(doc.coinAction as FullDocumentAction, plan, readSetup(doc.setup).price).get(row.key) ?? 0;
-    try {
-      await chargeSegment(doc.userId, doc.id, row.id, share, { apiCostUsd: costUsd });
-    } catch (error) {
-      console.error(JSON.stringify({ event: "full_document.charge_failed", documentId: doc.id, key: row.key, error: error instanceof Error ? error.name : "UnknownError" }));
+  // The segment is saved: nothing below may send it back to "queued". A failure here is logged and the run goes on,
+  // and the recovery sweep re-checks anything left behind.
+  try {
+    // A rewrite of a chapter already charged is free (the charge is idempotent per segment).
+    const fresh = await db.fullDocument.findUnique({ where: { id: doc.id }, select: { status: true } });
+    if (fresh && fresh.status !== "cancelled") {
+      const share = planShares(doc.coinAction as FullDocumentAction, plan, readSetup(doc.setup).price).get(row.key) ?? 0;
+      try {
+        await chargeSegment(doc.userId, doc.id, row.id, share, { apiCostUsd: costUsd });
+      } catch (error) {
+        console.error(JSON.stringify({ event: "full_document.charge_failed", documentId: doc.id, key: row.key, ...describeError(error) }));
+      }
     }
-  }
-  if (!fresh || FINISHED_STATUSES.has(fresh.status)) return { continue: false };
-  if (approval) {
-    await db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "awaiting_approval" } });
-    return { continue: false };
+    if (!fresh || FINISHED_STATUSES.has(fresh.status)) return { continue: false };
+    if (approval) {
+      await db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "awaiting_approval" } });
+      return { continue: false };
+    }
+  } catch (error) {
+    console.error(JSON.stringify({ event: "full_document.after_save_failed", documentId: doc.id, key: row.key, ...describeError(error) }));
+    return { continue: !approval };
   }
   return { continue: true };
+}
+
+const OUTPUT_FAILED = OUTPUT_COPY.errors.failed;
+
+/** The message the student sees for a failed segment: specific where it is safe to be, generic otherwise. */
+function failureMessage(error: unknown): string {
+  if (error instanceof StageTimeoutError) return E.timeout;
+  if (error instanceof GenerationInputError) return error.message;
+  if (error instanceof AIConfigError) return E.notConfigured;
+  const message = publicErrorMessage(error);
+  return message === OUTPUT_FAILED ? E.failed : message;
 }
 
 async function saveFailure(
   doc: DocRow,
   row: DocumentSegment,
   segment: PlannedSegment,
-  input: { generationId: string; error: unknown; usage: UsageRecord[]; startedAt: number },
+  input: { generationId: string | null; error: unknown; usage: UsageRecord[]; startedAt: number },
 ): Promise<AdvanceResult> {
   const { error, usage } = input;
+  const timedOut = error instanceof StageTimeoutError;
   const known = error instanceof GenerationInputError || error instanceof AIConfigError;
-  const message = error instanceof GenerationInputError ? error.message : E.failed;
-  if (!known) console.error(JSON.stringify({ event: "full_document.segment_failed", documentId: doc.id, key: row.key, error: error instanceof Error ? error.name : "UnknownError" }));
-  await db
-    .$transaction(
-      [
-        db.generation.update({
-          where: { id: input.generationId },
-          data: {
-            status: "failed",
-            error: message,
-            latencyMs: Date.now() - input.startedAt,
-            costEstimateUsd: roundUsd(usage.reduce((sum, u) => sum + usageCostUsd(u), 0)).toFixed(6),
-          },
-        }),
-        db.usageEvent.createMany({ data: usageRows(usage, doc.userId, input.generationId) }),
-      ],
-      SAVE_TX,
-    )
-    .catch(() => {});
+  const message = failureMessage(error);
+  // Every failure is logged with its real cause, known or not; the student sees only the safe message.
+  console.error(JSON.stringify({ event: timedOut ? "full_document.segment_timeout" : "full_document.segment_failed", documentId: doc.id, key: row.key, attempt: row.attempts + 1, ...describeError(error) }));
+  if (input.generationId) {
+    const generationId = input.generationId;
+    await persist("generation_failed", () =>
+      db.$transaction(
+        [
+          db.generation.update({
+            where: { id: generationId },
+            data: {
+              status: "failed",
+              error: message,
+              latencyMs: Date.now() - input.startedAt,
+              costEstimateUsd: roundUsd(usage.reduce((sum, u) => sum + usageCostUsd(u), 0)).toFixed(6),
+            },
+          }),
+          db.usageEvent.createMany({ data: usageRows(usage, doc.userId, generationId) }),
+        ],
+        SAVE_TX,
+      ),
+    );
+  }
 
   // An unreadable upload waits for a new file rather than failing the document.
   if (error instanceof GenerationInputError && row.kind === "fit_upload" && segment.role === "chapter") {
-    await db.$transaction([
-      db.documentSegment.update({ where: { id: row.id }, data: { status: "awaiting_upload", uploadFileIds: [], error: message, attempts: 0 } }),
-      db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "awaiting_upload" } }),
-    ]);
-    return { continue: false };
+    const saved = await persist("segment_waiting", () =>
+      db.$transaction([
+        db.documentSegment.update({ where: { id: row.id }, data: { status: "awaiting_upload", uploadFileIds: [], error: message, attempts: 0 } }),
+        db.fullDocument.updateMany({ where: { id: doc.id, status: { notIn: FINISHED } }, data: { status: "awaiting_upload" } }),
+      ]),
+    );
+    if (saved) return { continue: false };
   }
   const attempts = row.attempts + 1;
-  if (attempts < MAX_SEGMENT_ATTEMPTS && !known) {
-    await db.documentSegment.update({ where: { id: row.id }, data: { status: "queued" } });
-    return { continue: true };
+  if (attempts < MAX_SEGMENT_ATTEMPTS && !known && !timedOut) {
+    if (await persist("segment_requeue", () => db.documentSegment.update({ where: { id: row.id }, data: { status: "queued" } }))) return { continue: true };
   }
-  await db.documentSegment.update({ where: { id: row.id }, data: { status: "failed", error: message } });
+  // The final state must land: retried here, and the sweep fails any segment still "writing" past its limit.
+  await persist("segment_failed", () => db.documentSegment.update({ where: { id: row.id }, data: { status: "failed", error: message } }));
   await failDocument(doc.id, message);
   return { continue: false };
 }
 
 /** Marks the document failed and releases what it still holds. */
 async function failDocument(documentId: string, message: string) {
-  const moved = await db.fullDocument.updateMany({ where: { id: documentId, status: { notIn: FINISHED } }, data: { status: "failed", error: message } });
+  let moved: { count: number } = { count: 0 };
+  await persist("document_failed", async () => {
+    moved = await db.fullDocument.updateMany({ where: { id: documentId, status: { notIn: FINISHED } }, data: { status: "failed", error: message } });
+  });
   if (moved.count) {
-    await releaseFullDocument(documentId).catch(() => {});
-    log("failed", { documentId });
+    await releaseFullDocument(documentId).catch((error) => console.error(JSON.stringify({ event: "full_document.release_failed", documentId, ...describeError(error) })));
+    log("failed", { documentId, message });
   }
 }
 
@@ -793,50 +892,125 @@ export async function chapterUploadReady(fileId: string): Promise<void> {
 
 /* ---------------------------------------------------------------- recovery */
 
+export type SweepOptions = {
+  documentId?: string;
+  /** The student asked to retry a stalled step: shorter limits, so a stage that is merely slow is not left waiting. */
+  force?: boolean;
+};
+
+export type SweepResult = { retried: number; failed: number; continued: number; resumed: number; started: number };
+
 /**
- * Segments still writing after `STUCK_MS` were interrupted (a timeout or a restart): each gets one more
- * try; a segment already tried twice fails its document with "Try again". Running documents with no
- * segment writing (a lost hand-off) are continued too.
+ * Recovery for documents that stopped moving without reaching a final state. Run by the progress page's
+ * poll, the 10-minute watch and the daily clean-up.
+ *  - A segment still "writing" after `STUCK_MS` was interrupted: it gets one more try; a segment already tried
+ *    `MAX_SEGMENT_ATTEMPTS` times fails its document with "Try again".
+ *  - A running document with no segment writing and no change for `HANDOFF_IDLE_MS` lost its hand-off to the
+ *    next segment: it is continued, and after `MAX_HANDOFFS` lost hand-offs it fails with a message.
+ *  - A document still in "setup" after `SETUP_STALE_MS` never finished starting: it fails and its hold is released.
+ *  - A document waiting for an upload that is already ready is continued.
  */
-export async function resumeStuckDocuments(now = new Date(), scope: { documentId?: string } = {}): Promise<{ retried: number; failed: number; continued: number }> {
-  const cutoff = new Date(now.getTime() - STUCK_MS);
+export async function resumeStuckDocuments(now = new Date(), scope: SweepOptions = {}): Promise<SweepResult> {
+  const cutoff = new Date(now.getTime() - (scope.force ? 30_000 : STUCK_MS));
+  const idleCutoff = new Date(now.getTime() - (scope.force ? 0 : HANDOFF_IDLE_MS));
+  const setupCutoff = new Date(now.getTime() - SETUP_STALE_MS);
+  const only = scope.documentId ? { documentId: scope.documentId } : {};
+  const result: SweepResult = { retried: 0, failed: 0, continued: 0, resumed: 0, started: 0 };
+
   const stuck = await db.documentSegment.findMany({
-    where: { status: "writing", updatedAt: { lt: cutoff }, ...(scope.documentId ? { documentId: scope.documentId } : {}), document: { status: { notIn: FINISHED } } },
+    where: { status: "writing", updatedAt: { lt: cutoff }, ...only, document: { status: { notIn: FINISHED } } },
     select: { id: true, documentId: true, attempts: true },
     take: 50,
   });
-  let retried = 0;
-  let failed = 0;
   for (const s of stuck) {
     if (s.attempts < MAX_SEGMENT_ATTEMPTS) {
       const moved = await db.documentSegment.updateMany({ where: { id: s.id, status: "writing" }, data: { status: "queued" } });
       if (moved.count) {
-        retried++;
+        result.retried++;
         await continueDocument(s.documentId);
       }
     } else {
       const moved = await db.documentSegment.updateMany({ where: { id: s.id, status: "writing" }, data: { status: "failed", error: E.stuck } });
       if (moved.count) {
-        failed++;
+        result.failed++;
         await failDocument(s.documentId, E.stuck);
       }
     }
   }
+
   const idle = await db.fullDocument.findMany({
     where: {
       status: "running",
-      updatedAt: { lt: cutoff },
+      updatedAt: { lt: idleCutoff },
       ...(scope.documentId ? { id: scope.documentId } : {}),
       segments: { none: { status: "writing" } },
     },
-    select: { id: true },
+    select: { id: true, handoffs: true },
     take: 20,
   });
   for (const d of idle) {
-    await db.fullDocument.update({ where: { id: d.id }, data: { updatedAt: now } });
+    if (d.handoffs >= MAX_HANDOFFS) {
+      await failDocument(d.id, E.handoff);
+      result.failed++;
+      continue;
+    }
+    await db.fullDocument.updateMany({ where: { id: d.id, status: "running" }, data: { handoffs: { increment: 1 } } });
+    log("handoff_retried", { documentId: d.id, attempt: d.handoffs + 1 });
     await continueDocument(d.id);
+    result.continued++;
   }
-  return { retried, failed, continued: idle.length };
+
+  const unstarted = await db.fullDocument.findMany({
+    where: { status: "setup", updatedAt: { lt: scope.force ? now : setupCutoff }, ...(scope.documentId ? { id: scope.documentId } : {}) },
+    select: { id: true },
+    take: 20,
+  });
+  for (const d of unstarted) {
+    await failDocument(d.id, E.setupStuck);
+    result.started++;
+  }
+
+  const waiting = await db.fullDocument.findMany({
+    where: { status: "awaiting_upload", ...(scope.documentId ? { id: scope.documentId } : {}) },
+    select: { id: true },
+    take: 20,
+  });
+  for (const d of waiting) {
+    const full = await loadDocument(d.id);
+    if (!full) continue;
+    const ready = await readyUploadIds(full);
+    const first = full.segments.sort((x, y) => x.order - y.order).find((s) => s.status !== "complete");
+    if (first && first.uploadFileIds.some((id) => ready.has(id))) {
+      await resumeIfWaiting(d.id);
+      result.resumed++;
+    }
+  }
+  return result;
+}
+
+/** "Retry this step" on a document that stopped moving: checks it now with the short limits. */
+export async function nudgeDocument(userId: string, documentId: string): Promise<ActionResult> {
+  const doc = await ownedDocument(userId, documentId);
+  if (!doc) return { ok: false, message: E.notFound };
+  if (FINISHED_STATUSES.has(doc.status)) return { ok: false, message: E.finished };
+  await resumeStuckDocuments(new Date(), { documentId, force: true });
+  return { ok: true };
+}
+
+/**
+ * Needs Input, second way out: carry on without the student's own chapter. The chapter becomes a written
+ * chapter, labelled as a placeholder (or with its template label), and the run continues.
+ */
+export async function continueWithPlaceholder(userId: string, documentId: string, key: string): Promise<ActionResult> {
+  const doc = await ownedDocument(userId, documentId);
+  if (!doc) return { ok: false, message: E.notFound };
+  if (FINISHED_STATUSES.has(doc.status)) return { ok: false, message: E.finished };
+  const segment = doc.segments.find((s) => s.key === key);
+  const planned = findPlanned(planOf(doc), key);
+  if (!segment || !planned || planned.role !== "chapter" || !["queued", "awaiting_upload"].includes(segment.status)) return { ok: false, message: E.notWaiting };
+  await db.documentSegment.update({ where: { id: segment.id }, data: { kind: "write", uploadFileIds: [], status: "queued", error: null, attempts: 0 } });
+  await resumeIfWaiting(documentId);
+  return { ok: true };
 }
 
 /* ---------------------------------------------------------------- queries */

@@ -77,7 +77,9 @@ export function FullDocumentSetup({ view }: { view: SetupView }) {
         return;
       }
       if (result.upgrade) openUpgrade({ reason: "NEED_UPGRADE" });
-      setError(result.message);
+      // Needs Input: name what is missing, not only that something is.
+      const missing = result.needs?.map((n) => n.label).join(", ");
+      setError(missing ? `${result.message} (${missing})` : result.message);
     }, failed);
   }
 

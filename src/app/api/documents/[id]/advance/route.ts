@@ -19,9 +19,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/documents/[
   after(async () => {
     try {
       const result = await advanceOnce(id);
-      if (result.continue) await continueDocument(id);
+      // No local fallback here: this invocation has spent its time. A lost hand-off is counted and retried by the recovery sweep.
+      if (result.continue) await continueDocument(id, { fallback: "none" });
     } catch (error) {
-      console.error(JSON.stringify({ event: "full_document.advance_failed", documentId: id, error: error instanceof Error ? error.name : "UnknownError" }));
+      console.error(JSON.stringify({ event: "full_document.advance_failed", documentId: id, error: error instanceof Error ? error.name : "UnknownError", message: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500) }));
     }
   });
   return Response.json({ accepted: true }, { status: 202, headers: NO_STORE });
