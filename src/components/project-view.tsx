@@ -21,6 +21,7 @@ import { db } from "@/lib/db";
 import { relativeDay } from "@/lib/format";
 import { expireStaleGenerations } from "@/lib/generation/stale";
 import { fullDocumentOffer, fullDocumentOutputs } from "@/lib/full-document/offer";
+import { schoolFor } from "@/lib/templates/schools";
 import { HIDDEN_TASKS, outputKindOf, outputTitle } from "@/lib/generation/types";
 import { isGuidedWorkType, isMaterialsFirst, normaliseWorkType } from "@/lib/work-types";
 import { CitationExportButton } from "./citation-export-button";
@@ -30,6 +31,7 @@ import { GuidedProject } from "./guided-project";
 import { MaterialsProject, type GuideView } from "./materials-project";
 import type { ProjectPanelData } from "./next-step-bar";
 import { QualityTierSelect } from "./quality-tier-select";
+import { SchoolFormatSelect } from "./school-format-select";
 import { WorkTypeSelect } from "./work-type-select";
 import { effectiveTier, suggestTier } from "@/lib/quality/tier";
 import { requireUser } from "@/lib/session";
@@ -196,6 +198,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
   const workTypeControl = (
     <>
       <WorkTypeSelect key={workType} projectId={project.id} value={workType} lockedTypes={lockedWorkTypes(plan)} />
+      {workType === "seminar-paper" && <SchoolFormatSelect projectId={project.id} value={schoolFor(project.schoolFormat)?.id ?? null} />}
       <QualityTierSelect
         key={tier}
         projectId={project.id}

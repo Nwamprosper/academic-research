@@ -29,6 +29,8 @@ import { loadSelectedPapers } from "@/lib/generation/store";
 import { FULL_DOCUMENT_TASK, type StoredReference } from "@/lib/generation/types";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import type { ResolvedTemplate } from "@/lib/templates/schema";
+import { structureForDocumentType } from "@/lib/templates/library";
+import { applySchool, schoolOf } from "@/lib/templates/schools";
 import { isHigherDegree } from "@/lib/work-types";
 import { joinSegments, mergeReferences, sortReferences } from "./assemble";
 import { readMemory, seedMemory, type ProjectMemory } from "./memory";
@@ -77,7 +79,7 @@ const FINISHED = [...FINISHED_STATUSES];
 
 type DocRow = FullDocument & {
   segments: DocumentSegment[];
-  project: { id: string; topic: string; title: string | null; projectType: string | null; qualityTier: string | null; briefJson: unknown; briefConfirmedAt: Date | null };
+  project: { id: string; topic: string; title: string | null; projectType: string | null; schoolFormat: string | null; qualityTier: string | null; briefJson: unknown; briefConfirmedAt: Date | null };
 };
 
 /** What a segment row keeps besides its checks: rewrite count, revision request and finished batches. */
@@ -113,7 +115,7 @@ async function loadDocument(documentId: string): Promise<DocRow | null> {
     where: { id: documentId },
     include: {
       segments: { orderBy: { order: "asc" } },
-      project: { select: { id: true, topic: true, title: true, projectType: true, qualityTier: true, briefJson: true, briefConfirmedAt: true } },
+      project: { select: { id: true, topic: true, title: true, projectType: true, schoolFormat: true, qualityTier: true, briefJson: true, briefConfirmedAt: true } },
     },
   });
 }
@@ -138,6 +140,7 @@ function contextFor(doc: DocRow, plan: PlannedSegment[], usage: UsageRecord[]): 
     userId: doc.userId,
     projectId: doc.projectId,
     workType: doc.workType,
+    school: schoolOf(doc.workType, doc.project.schoolFormat),
     topic: doc.project.title || doc.project.topic,
     template: doc.templateSnapshot as ResolvedTemplate,
     setup,
@@ -245,7 +248,7 @@ export async function startFullDocument(
 ): Promise<StartResult> {
   const project = await db.project.findFirst({
     where: { id: projectId, userId },
-    select: { id: true, topic: true, title: true, projectType: true, formatCache: true, briefJson: true, briefConfirmedAt: true, citationStyle: true },
+    select: { id: true, topic: true, title: true, projectType: true, schoolFormat: true, formatCache: true, briefJson: true, briefConfirmedAt: true, citationStyle: true },
   });
   if (!project) return { ok: false, message: E.notFound };
   const action = fullDocumentActionFor(project.projectType);
@@ -273,7 +276,8 @@ export async function startFullDocument(
     citationStyle: citationStyleOf(project.citationStyle),
     read: true,
   });
-  const template = layout.template;
+  const school = schoolOf(project.projectType, project.schoolFormat);
+  const template = applySchool(layout.template, school, structureForDocumentType("seminar_paper")?.chapters.map((c) => c.title) ?? []);
   const workType = project.projectType ?? "";
   const lengthScale = options.lengthScale && options.lengthScale > 0 && options.lengthScale <= 1 ? options.lengthScale : undefined;
   const plan = planSegments(template, { workType, studyType: setupInput.studyType, lengthScale });

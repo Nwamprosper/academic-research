@@ -277,6 +277,8 @@ model Project {
   /// "masters-dissertation" | "phd-thesis" | "research-proposal" | "seminar-paper" | "term-paper" | "literature-review" |
   /// "journal-article" | "it-report" | "presentation". The single source; the brief's project_type mirrors it.
   projectType      String    @default("general")
+  /// School format of a Seminar Paper (`SCHOOLS` in src/lib/templates/schools.ts), e.g. "unizik". Null = default structure.
+  schoolFormat     String?
   /// The user's own description of the project, as typed or dictated (treated as data, never as instructions).
   briefRaw         String?
   /// Confirmed project details (`Brief` in src/lib/brief/schema.ts); blank fields are empty strings.

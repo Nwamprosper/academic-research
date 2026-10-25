@@ -23,6 +23,7 @@ import { toPaperMeta } from "@/lib/rag/paper";
 import { retrieveChunks } from "@/lib/rag/retrieve";
 import { fileSourceKey, type FileMeta } from "@/lib/rag/types";
 import type { ResolvedTemplate } from "@/lib/templates/schema";
+import { UNNUMBERED_CHAPTER_ID } from "@/lib/templates/schools";
 import { loadDerivedText, ensureFilesIndexed } from "@/lib/uploads/index-file";
 import { plainOf } from "@/lib/uploads/derived";
 import { mergeReferences, numberingOk, outlineOf, placeholdersIn } from "./assemble";
@@ -38,6 +39,7 @@ import {
   consistencyRequest,
   consistencySchema,
   fitRequest,
+  fullSystemPrompt,
   memoryRequest,
   prelimsRequest,
   prelimsSchema,
@@ -51,6 +53,8 @@ export type WriteContext = {
   userId: string;
   projectId: string;
   workType: string;
+  /** The project's saved school format (null = default); read from the project on every run. */
+  school?: string | null;
   topic: string;
   template: ResolvedTemplate;
   setup: DocumentSetup;
@@ -135,9 +139,9 @@ async function retrieveFor(ctx: WriteContext, sources: Sources, focus: string, t
 
 /* ---------------------------------------------------------------- chapters */
 
-/** Every chapter is checked against the sources, not only the literature chapters. */
-function validationFor(): ValidateOptions {
-  return {};
+/** Every chapter is checked against the sources, not only the literature chapters (an unnumbered closing chapter carries no citations). */
+function validationFor(segment?: Pick<PlannedSegment, "chapterId">): ValidateOptions {
+  return segment?.chapterId === UNNUMBERED_CHAPTER_ID ? { requireCitations: false } : {};
 }
 
 /** Chapters written before this one that are the student's own (fitted uploads), shortened for the prompt. */
@@ -179,7 +183,7 @@ export async function writeChapter(
   const heading = chapterHeading(segment, ctx.chaptered);
   const parts: BatchPart[] = input.revision ? [] : [...(input.saved ?? [])].slice(0, batches.length);
   const studentChapters = studentChaptersFor(segment, input.done, ctx.plan);
-  const options = validationFor();
+  const options = validationFor(segment);
   let model = resolveRoute(task).model;
   const placedElsewhere = new Set(input.done.filter((d) => d.key !== segment.key).flatMap((d) => placedFigureIds(d.rawContent)));
   const allFigures = (await figuresForWriting(ctx.userId, ctx.projectId)).filter((f) => !placedElsewhere.has(f.id));
@@ -208,7 +212,7 @@ export async function writeChapter(
       chaptered: ctx.chaptered,
       documentLabel: ctx.documentLabel,
       outline: ctx.plan,
-      setup: ctx.setup,
+      setup: ctx.school ? { ...ctx.setup, researchQuestions: [], hypotheses: [] } : ctx.setup,
       memory: input.memory,
       batch: batches.length > 1 ? { ...batch, index, total: batches.length } : undefined,
       studentChapters,
@@ -223,7 +227,7 @@ export async function writeChapter(
       const result = await generate({
       signal: ctx.signal,
         task,
-        system: TASK_PROMPTS[task],
+        system: fullSystemPrompt(task as Parameters<typeof fullSystemPrompt>[0], ctx.school),
         systemData: systemData(ctx),
         context: context.text,
         messages: [{ role: "user", content: attempt ? request + REGENERATE_NOTE : request }],
@@ -371,7 +375,7 @@ export async function writeAbstract(ctx: WriteContext, input: { memory: ProjectM
     const result = await generate({
       signal: ctx.signal,
       task: "full-abstract",
-      system: TASK_PROMPTS["full-abstract"],
+      system: fullSystemPrompt("full-abstract", ctx.school),
       systemData: systemData(ctx),
       messages: [{ role: "user", content: abstractRequest({ wordLimit, keywords, memory: input.memory, outlines, documentLabel: ctx.documentLabel }) }],
       schema: { name: "abstract", schema: abstractSchema },
@@ -432,7 +436,7 @@ export async function runConsistency(ctx: WriteContext, input: { memory: Project
   const result = await generate({
       signal: ctx.signal,
     task: "full-consistency",
-    system: TASK_PROMPTS["full-consistency"],
+    system: fullSystemPrompt("full-consistency", ctx.school),
     messages: [
       {
         role: "user",
