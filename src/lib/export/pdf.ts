@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { resolveLayout } from "@/lib/templates/layout";
 import { printSettings, type PrintSettings } from "./html";
-import { paginate } from "./paginate";
+import { paginate, toRoman } from "./paginate";
 
 /**
  * Prints HTML to PDF with headless Chromium. On Vercel (Linux) the browser comes from @sparticuz/chromium;
@@ -67,6 +67,63 @@ const TIMEOUT_MS = 45_000;
 export const BROWSER_IDLE_MS = 2 * 60 * 1000;
 
 type Browser = import("puppeteer-core").Browser;
+type Page = import("puppeteer-core").Page;
+
+/** Text of each page of a PDF. */
+async function pageTexts(bytes: Uint8Array): Promise<string[]> {
+  const { getDocumentProxy, extractText } = await import("unpdf");
+  const pdf = await getDocumentProxy(new Uint8Array(bytes));
+  try {
+    return (await extractText(pdf, { mergePages: false })).text;
+  } finally {
+    await pdf.loadingTask.destroy().catch(() => {});
+  }
+}
+
+/**
+ * Fills the page numbers of a contents page from the real pagination, never from a guess. Each contents entry
+ * points at an element; an invisible marker is placed at each, both parts are printed, and the marker text found
+ * on each printed page gives that entry's page: lower-roman on the preliminary pages (the title page counts as i),
+ * Arabic from 1 in the body. The markers are then removed, so the final print carries none. Contents entries are
+ * the same height with or without their numbers, so the pages do not move between the two prints.
+ */
+async function fillTocPages(page: Page, print: { front: () => Promise<Uint8Array>; body: () => Promise<Uint8Array> }): Promise<void> {
+  const count = await page.evaluate(() => {
+    const entries = Array.from(document.querySelectorAll("li[data-toc-for]"));
+    entries.forEach((li, i) => {
+      const id = li.getAttribute("data-toc-for") ?? "";
+      const target = document.querySelector(`[data-toc-id="${CSS.escape(id)}"]`) ?? document.getElementById(id);
+      if (!target) return;
+      const mark = document.createElement("span");
+      mark.className = "pgmark";
+      mark.setAttribute("style", "position:absolute;font-size:1px;color:#fff;");
+      mark.textContent = `PGMARK${i}X`;
+      target.insertBefore(mark, target.firstChild);
+    });
+    return entries.length;
+  });
+  if (!count) return;
+  await page.evaluate(() => document.body.setAttribute("data-part", "front"));
+  const front = await pageTexts(await print.front());
+  await page.evaluate(() => document.body.setAttribute("data-part", "body"));
+  const body = await pageTexts(await print.body());
+  const labels: string[] = Array.from({ length: count }, () => "");
+  const scan = (pages: string[], label: (index: number) => string) =>
+    pages.forEach((text, index) => {
+      for (const m of text.matchAll(/PGMARK(\d+)X/g)) {
+        const i = Number(m[1]);
+        if (i < count && !labels[i]) labels[i] = label(index);
+      }
+    });
+  scan(front, (index) => toRoman(index + 1));
+  scan(body, (index) => String(index + 1));
+  await page.evaluate((values: string[]) => {
+    document.querySelectorAll(".pgmark").forEach((m) => m.remove());
+    document.querySelectorAll("li[data-toc-for] .toc-page").forEach((cell, i) => {
+      cell.textContent = values[i] ?? "";
+    });
+  }, labels);
+}
 
 /** Milliseconds per stage of one render (logged by the export service). */
 /** `frontPages`: preliminary pages printed before the body (numbered apart from it). */
@@ -200,6 +257,9 @@ export async function renderPdf(
       } as const;
       const split = hasFront && settings.restart;
       let front: Uint8Array | null = null;
+      if (split && settings.tocPages) {
+        await fillTocPages(page, { front: () => page.pdf(options), body: () => page.pdf(options) });
+      }
       if (split) {
         await page.evaluate(() => document.body.setAttribute("data-part", "front"));
         front = await page.pdf(options);

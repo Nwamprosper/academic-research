@@ -1,82 +1,40 @@
 /**
- * School formats of a Seminar Paper (`Project.schoolFormat`; null = the default structure). A school is an id, a
- * name and a chapter template that replaces the default body; everything else (front pages, formatting, back
- * matter, citation rules) is unchanged. Unknown ids fall back to the default. To add a school, add an entry to
- * `SCHOOLS` and, if it needs its own chapter instructions, a prompt in `full-document/prompts.ts`. Client-safe.
+ * School formats (`Project.schoolFormat`; null = the default structure). The data lives in the profile registry
+ * (`@/lib/schools/profile`); this module resolves a project's school and applies a school's body to a template.
+ * Unknown ids fall back to the default. To add a school, add an entry to `PROFILES` and, if it needs its own
+ * chapter instructions, a prompt in `full-document/prompts.ts`. Client-safe.
  */
-import { normaliseWorkType } from "@/lib/work-types";
-import type { Chapter } from "./schema";
+import { DEFAULT_PROFILE, docTypeProfile, PROFILES, type DocTypeProfile, type SchoolChapter } from "@/lib/schools/profile";
+import type { Chapter, ResolvedTemplate, StructureOp, Template } from "./schema";
 
-export type SchoolSection = { title: string; hint?: string };
+export type { SchoolChapter, SchoolSection } from "@/lib/schools/profile";
 
-export type SchoolChapter = {
-  title: string;
-  words: [number, number];
-  purpose: string;
-  sections?: SchoolSection[];
-  /** Printed as a bare heading ("CONCLUSION"), not "Chapter N: ...". */
-  unnumbered?: boolean;
-};
-
-export type School = { id: string; name: string; chapters: SchoolChapter[] };
+export type School = { id: string; name: string };
 
 /** Chapter id of an unnumbered closing chapter. */
 export const UNNUMBERED_CHAPTER_ID = "conclusion";
 
-const ASPECT =
-  "Short opening paragraph, then numbered sections and sub-sections, each with a definition, how it works, an example and a citation. The title is a working title.";
-
-/** Unizik: a single-topic literature review, general to specific, over about 10,000 words (30+ pages). */
-const UNIZIK: School = {
-  id: "unizik",
-  name: "Unizik",
-  chapters: [
-    {
-      title: "Introduction",
-      words: [1500, 2200],
-      purpose: "Introduce the topic in general terms: its concept, history and principles. No methodology, hypotheses or study of the student's own.",
-      sections: [
-        { title: "Concept", hint: "Define the topic from at least two sources, each cited." },
-        { title: "History", hint: "How the topic developed. If it has no meaningful history, title this section Background instead." },
-        { title: "Principles", hint: "The principles it rests on. If none apply, title this section Scope and Theoretical Basis instead." },
-      ],
-    },
-    { title: "Nature and Basic Concepts", words: [2000, 3000], purpose: `Aspect: what the topic is. ${ASPECT}` },
-    { title: "Types and Methods", words: [2000, 3000], purpose: `Aspect: the kinds, techniques or methods. Bold each type or technique name. ${ASPECT}` },
-    { title: "Factors Affecting the Topic", words: [2000, 3000], purpose: `Aspect: the factors that affect it. Bold each factor name. ${ASPECT}` },
-    {
-      title: "Applications, Advantages and Disadvantages",
-      words: [2000, 3000],
-      purpose: `Aspect: applications, strengths and limits. ${ASPECT} End with Advantages and Disadvantages bullet lists (5 to 6 each) where they fit.`,
-    },
-    {
-      title: "CONCLUSION",
-      words: [400, 700],
-      purpose: "Unnumbered. 3 to 4 paragraphs that draw together what the review covered. No new facts and no citations.",
-      unnumbered: true,
-    },
-  ],
-};
-
-export const SCHOOLS: readonly School[] = [UNIZIK];
+/** Every choice a student can save, the explicit "Default" included. */
+export const SCHOOLS: readonly School[] = [DEFAULT_PROFILE, ...PROFILES].map((p) => ({ id: p.id, name: p.name }));
 
 /** The school for a stored id, or undefined (default behaviour) for null and unknown ids. */
 export function schoolFor(id: string | null | undefined): School | undefined {
   return SCHOOLS.find((s) => s.id === id);
 }
 
-/** The school format applies to seminar papers only; anything else (or an unknown id) is the default (null). */
+/** The school id when the school has rules for this work type; otherwise the default (null). */
 export function schoolOf(workType: string | null | undefined, schoolFormat: string | null | undefined): string | null {
-  return normaliseWorkType(workType) === "seminar-paper" ? (schoolFor(schoolFormat)?.id ?? null) : null;
+  const school = schoolFor(schoolFormat);
+  return school && docTypeProfile(school.id, workType) ? school.id : null;
 }
 
 /** Whether a stored value is a known school id. */
 export const isSchoolId = (value: unknown): value is string => typeof value === "string" && SCHOOLS.some((s) => s.id === value);
 
-/** Chapters of a school's template as template chapters (ids ch1, ch2 ...; the unnumbered one keeps its own id). */
-export function schoolBody(school: School): Chapter[] {
+/** Chapters of a school's seminar-paper body as template chapters (ids ch1, ch2 ...; the unnumbered one keeps its own id). */
+export function schoolBody(chapters: SchoolChapter[]): Chapter[] {
   let n = 0;
-  return school.chapters.map((c) => {
+  return chapters.map((c) => {
     const id = c.unnumbered ? UNNUMBERED_CHAPTER_ID : `ch${++n}`;
     return {
       id,
@@ -94,14 +52,44 @@ export function schoolBody(school: School): Chapter[] {
   });
 }
 
+/** The ids a structure op needs to find in the template (a removal or replacement target, an insertion anchor). */
+function opApplies(op: StructureOp, front: Set<string>, all: Set<string>): boolean {
+  if (op.op === "remove" || op.op === "replace") return all.has(op.target_id);
+  if (op.op === "add") {
+    const anchor = op.position?.after_id ?? op.position?.before_id;
+    const own = (op.value as { id?: string }).id;
+    return (!anchor || front.has(anchor)) && !(own && all.has(own));
+  }
+  return false;
+}
+
 /**
- * The template with the school's chapters as its body. A body the student's own outline or format guide has
- * already changed (titles no longer those of the default chapters) is kept, so their titles win.
+ * A school's template layer for one document type: its body (replacing the default chapters), its edits to
+ * the preliminary pages (those that apply to this document) and its formatting. It sits after the country layer
+ * and before the student's own format guide and instructions, so what the student states still wins.
  */
-export function applySchool<T extends { structure: { body: Chapter[] } }>(template: T, schoolId: string | null | undefined, defaultTitles: string[]): T {
-  const school = schoolFor(schoolId);
-  if (!school) return template;
-  const current = template.structure.body.map((c) => c.title);
-  if (current.length !== defaultTitles.length || current.some((t, i) => t !== defaultTitles[i])) return template;
-  return { ...template, structure: { ...template.structure, body: schoolBody(school) } };
+export function schoolLayer(base: ResolvedTemplate, doc: DocTypeProfile, parentId: string, schoolId: string): Template {
+  const baseBody = base.structure.body;
+  const body = typeof doc.body === "function" ? doc.body(baseBody) : doc.body ? schoolBody(doc.body) : null;
+  const front = new Set(base.structure.front_matter.map((f) => f.id));
+  const all = new Set([...front, ...baseBody.map((c) => c.id), ...base.structure.back_matter.map((b) => b.id)]);
+  const ops: StructureOp[] = [
+    ...(doc.frontOps ?? []).filter((op) => opApplies(op, front, all)),
+    ...(body
+      ? [
+          ...baseBody.map((c): StructureOp => ({ op: "remove", target_id: c.id })),
+          ...body.map((value): StructureOp => ({ op: "add", zone: "body", value })),
+        ]
+      : []),
+  ];
+  return {
+    template_id: `${parentId}.school.${schoolId}`,
+    version: { label: schoolId, effective_year: 2026 },
+    layer: "institution",
+    scope: {},
+    extends: parentId,
+    status: "validated",
+    structure: ops.length ? { ops } : undefined,
+    formatting: doc.formatting,
+  };
 }

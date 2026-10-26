@@ -9,6 +9,7 @@
  * blocks, the preliminary pages of the template's front matter and the reference list. The preliminary
  * part and the body are wrapped separately so the PDF can be printed in two passes (see `pdf.ts`).
  */
+import { fillSegments } from "./tokens";
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 import rehypeKatex from "rehype-katex";
 import rehypeStringify from "rehype-stringify";
@@ -22,13 +23,17 @@ import { EXPORT_COPY } from "@/lib/copy/export";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { splitChapters, joinChapters } from "@/lib/it-report/report";
 import { captionSeparator, numberFigures, type FigureView } from "@/lib/figures/markdown";
+import { numberTables } from "@/lib/figures/tables";
 import { prepareMarkdown, remarkSlots, type Slot } from "@/lib/generation/markdown";
 import { citeText } from "@/lib/generation/plain";
+import { labelSegments } from "@/lib/citations/render";
 import { CHAPTER_KINDS, CITE_TOKEN_RE, parseCiteToken, type StoredReference } from "@/lib/generation/types";
 import { figureNumberingOf, fontStack, lineHeightOf, PAGE_SIZE_CM, pageMarginsCm, resolveLayout, type DocumentLayout, type LayoutKind } from "@/lib/templates/layout";
 import { cssLineHeight, type FrontItem, type HeadingStyle, type TitleBlock } from "@/lib/templates/schema";
 import type { CoverField, CoverPage } from "./cover";
-import { collectHeadings, numberHeadings, textOf, type Heading } from "./numbering";
+import { collectHeadings, numberHeadings, numberRomanLevel, REFERENCE_TITLE_RE, textOf, type Heading } from "./numbering";
+import { toTitleCase } from "@/lib/citations/reference";
+import { chapterOpener } from "./format";
 import type { PaginateOptions } from "./paginate";
 import { isNumericStyle } from "@/lib/ai/citation-styles";
 import { referenceList, type PrintReference } from "./references";
@@ -99,6 +104,8 @@ type Context = {
   figures: string[];
   captionSeparator: string;
   images: Map<string, PrintFigure>;
+  /** Source keys already cited, in reading order (for first-mention forms of corporate authors). */
+  seen: Set<string>;
 };
 
 /** A paragraph holding only a figure token becomes the figure: the image, or a placeholder box. */
@@ -128,7 +135,10 @@ function figureElement(node: Element, ctx: Context): Element | null {
 function slotContent(node: Element, ctx: Context): ElementContent[] {
   const slot = ctx.slots[Number(node.properties?.dataSlot)];
   if (!slot) return [];
-  if (slot.kind === "cite") return [text(citeText(parseCiteToken(slot.body), ctx.refs))];
+  if (slot.kind === "cite") {
+    // Italic spans (`*et al.*`) become <em>; each corporate author is named in full on first mention only.
+    return labelSegments(citeText(parseCiteToken(slot.body), ctx.refs, ctx.seen)).map((s) => (s.italic ? el("em", null, [text(s.text)]) : text(s.text)));
+  }
   if (slot.kind === "paper") {
     const ref = ctx.refs.get(slot.body);
     return ref ? [el("span", "source-label", [text(ref.inText)])] : [];
@@ -216,16 +226,35 @@ export function buildBodyTree(
   options: { katex: boolean; figures?: PrintFigure[] },
 ): BodyTree {
   const images = new Map((options.figures ?? []).map((f) => [f.id, f]));
-  const { text: prepared, slots } = prepareMarkdown(numberFigures(markdown, images, figureNumberingOf(layout)));
+  const { text: prepared, slots } = prepareMarkdown(numberFigures(numberTables(markdown, figureNumberingOf(layout)), images, figureNumberingOf(layout)));
   const { numbering, tables_and_figures } = layout.formatting;
-  const ctx: Context = { slots, refs, tables: [], figures: [], captionSeparator: captionSeparator(tables_and_figures.caption_label_style), images };
+  const ctx: Context = { slots, refs, tables: [], figures: [], captionSeparator: captionSeparator(tables_and_figures.caption_label_style), images, seen: new Set() };
   const base = unified().use(remarkParse).use(remarkGfm).use(remarkMath).use(remarkSlots).use(remarkRehype);
   const processor = options.katex ? base.use(rehypeKatex, KATEX_OPTIONS) : base;
   const tree = processor.runSync(processor.parse(prepared)) as Root;
   transform(tree, ctx);
+  applyTitleCase(tree, layout);
   const headings = collectHeadings(tree);
-  const chaptered = numberHeadings(headings, { chapterStyle: numbering.chapter_style, sectionStyle: numbering.section_style, decorate: true });
+  const chaptered = numberHeadings(headings, { chapterStyle: numbering.chapter_style, sectionStyle: numbering.section_style, decorate: true, topLevelPeriod: numbering.top_level_period });
+  if (numbering.fourth_level === "roman") numberRomanLevel(tree);
   return { tree, headings, chaptered, tables: ctx.tables, figures: ctx.figures };
+}
+
+const TITLE_CASED_TAG: Record<string, "h1" | "h2" | "h3" | "h4"> = { h2: "h1", h3: "h2", h4: "h3", h5: "h4", h6: "h4" };
+
+/** Headings whose style says Title Case are set in it by code (small words stay lower case), whatever the writer typed. */
+function applyTitleCase(tree: Root, layout: DocumentLayout) {
+  const styles = layout.formatting.typography.headings;
+  const walk = (parent: Root | Element) => {
+    for (const child of parent.children) {
+      if (child.type !== "element") continue;
+      const style = TITLE_CASED_TAG[child.tagName];
+      if (style && styles[style].case === "title" && !chapterOpener(textOf(child).trim()) && !REFERENCE_TITLE_RE.test(textOf(child).trim())) {
+        for (const node of child.children) if (node.type === "text") node.value = toTitleCase(node.value);
+      } else walk(child);
+    }
+  };
+  walk(tree);
 }
 
 function renderMarkdown(markdown: string, refs: Map<string, StoredReference>, layout: DocumentLayout, figures?: PrintFigure[]) {
@@ -275,15 +304,21 @@ export function titleBlockLines(block: TitleBlock, cover: CoverPage, kind: Layou
   const d = cover.details;
   const long = LONG_KINDS.has(kind);
   const plain = (text: string): Line => [{ text }];
+  // A block with a label prints on one line, label first ("SUPERVISOR: Dr A. Eze").
+  const labelled = (field: CoverField): Line[] => [[{ text: block.label ?? "" }, seg(field)]];
   switch (block.field) {
     case "title":
-      return [[{ text: cover.title, placeholder: cover.titlePlaceholder }]];
+      return block.label !== undefined ? [[{ text: block.label }, { text: cover.title, placeholder: cover.titlePlaceholder }]] : [[{ text: cover.title, placeholder: cover.titlePlaceholder }]];
     case "custom_text":
-      return block.text ? [plain(block.text)] : [];
+      return block.text ? [fillSegments(block.text, cover)] : [];
     case "author":
-      return [[seg(d.student_name)]];
+      return block.label !== undefined ? labelled(d.student_name) : [[seg(d.student_name)]];
     case "matric_no":
-      return [[{ text: `${F.regNo} ` }, seg(d.matric_number)]];
+      return block.label !== undefined ? labelled(d.matric_number) : [[{ text: `${F.regNo} ` }, seg(d.matric_number)]];
+    case "course_code":
+      return labelled(d.course_code);
+    case "course_title":
+      return labelled(d.course_title);
     case "submission_statement":
       if (!long) return [];
       if (kind === "it-report") return [plain(F.itReportLead), [seg(d.training_organization)], [seg(d.period)], plain(F.submittedToShort)];
@@ -302,6 +337,7 @@ export function titleBlockLines(block: TitleBlock, cover: CoverPage, kind: Layou
     case "institution":
       return [[seg(d.institution)]];
     case "supervisor":
+      if (block.label !== undefined) return labelled(d.supervisor);
       return long ? [plain(F.supervisedBy), [seg(d.supervisor)]] : [];
     case "month_year":
       return [plain(cover.monthYear)];
@@ -312,7 +348,7 @@ export function titleBlockLines(block: TitleBlock, cover: CoverPage, kind: Layou
   }
 }
 
-function titlePageHtml(cover: CoverPage, kind: LayoutKind, blocks: TitleBlock[]): string {
+function titlePageHtml(cover: CoverPage, kind: LayoutKind, blocks: TitleBlock[], tocIds = false): string {
   const groups: string[][] = [[]];
   const short = !LONG_KINDS.has(kind);
   for (const block of blocks) {
@@ -331,7 +367,7 @@ function titlePageHtml(cover: CoverPage, kind: LayoutKind, blocks: TitleBlock[])
     .filter((g) => g.length)
     .map((g) => `<div class="tp-block">${g.join("")}</div>`)
     .join("");
-  return `<section class="title-page">${html}</section>`;
+  return `<section class="title-page"${tocIds ? ' data-toc-id="front-title_page"' : ""}>${html}</section>`;
 }
 
 /* ---------------------------------------------------------------- preliminary pages */
@@ -345,22 +381,27 @@ function signOff(rows: { name: string; role: string }[]): string {
     .join("")}</div>`;
 }
 
-const frontPage = (heading: string, body: string, className = "") =>
-  `<section class="front${className ? ` ${className}` : ""}"><h2 class="front-title">${escapeHtml(heading)}</h2>${body}</section>`;
+const frontPage = (heading: string, body: string, className = "", id?: string) =>
+  `<section class="front${className ? ` ${className}` : ""}"${id ? ` data-toc-id="${escapeHtml(id)}"` : ""}><h2 class="front-title">${escapeHtml(heading)}</h2>${body}</section>`;
 
 const placeholderParagraph = (value: string) => `<p class="placeholder">${escapeHtml(value)}</p>`;
 
-type TocEntry = { level: 1 | 2 | 3; text: string; number: string | null; front?: boolean };
+/** `id` is the element the entry points to (its page is found there when the contents carry page numbers). */
+type TocEntry = { level: 1 | 2 | 3; text: string; number: string | null; front?: boolean; id?: string };
 
-function tocHtml(title: string, entries: TocEntry[]): string {
+function tocHtml(title: string, entries: TocEntry[], withPages = false): string {
   const items = entries
-    .filter((e) => e.level < 3)
-    .map(
-      (e) =>
-        `<li class="toc-l${e.level}${e.front ? " toc-front" : ""}">${e.number ? `<span class="hnum">${escapeHtml(e.number)}</span> ` : ""}${escapeHtml(e.text)}</li>`,
-    )
+    .filter((e) => withPages || e.level < 3)
+    .map((e) => {
+      const label = `${e.number ? `<span class="hnum">${escapeHtml(e.number)}</span> ` : ""}${escapeHtml(e.text)}`;
+      const cls = `toc-l${e.level}${e.front ? " toc-front" : ""}`;
+      // The page cell starts empty: the PDF export fills it from the printed pages, so no number is ever invented.
+      return withPages
+        ? `<li class="${cls}"${e.id ? ` data-toc-for="${escapeHtml(e.id)}"` : ""}><span class="toc-text">${label}</span><span class="toc-page"></span></li>`
+        : `<li class="${cls}">${label}</li>`;
+    })
     .join("");
-  return `<nav class="toc front"><h2 class="front-title">${escapeHtml(title)}</h2><ol>${items}</ol></nav>`;
+  return `<nav class="toc front${withPages ? " toc-paged" : ""}"><h2 class="front-title">${escapeHtml(title)}</h2><ol>${items}</ol></nav>`;
 }
 
 const listPage = (heading: string, items: string[]) =>
@@ -382,6 +423,21 @@ export const DEFAULT_TITLES: Partial<Record<FrontItem["type"], string>> = {
 
 type Parts = { headings: TocEntry[]; tables: string[]; figures: string[]; referencesTitle: string | null; appendicesTitle: string | null };
 
+type SignRole = NonNullable<FrontItem["sign_off"]>[number];
+
+/** Signature rows of a page: the item's own list, else the page's usual one. */
+function signRows(item: FrontItem, d: CoverPage["details"], fallback: SignRole[]): { name: string; role: string }[] {
+  return (item.sign_off ?? fallback).map((role) => ({
+    name: role === "student" ? detail(d.student_name) : role === "supervisor" ? detail(d.supervisor) : escapeHtml(F.namePlaceholder),
+    role: F.roles[role],
+  }));
+}
+
+/** Marks a preliminary page as a contents target (`data-toc-id="front-<type>"`), whatever page builder made it. */
+function withTocId(type: string, html: string, on: boolean): string {
+  return !on ? html : html.replace(/^<(section|nav) /, `<$1 data-toc-id="front-${type}" `);
+}
+
 /** The template's preliminary pages in order. Lists of tables or figures appear only when the document has some. */
 function frontMatterHtml(input: PrintInput, layout: DocumentLayout, parts: Parts): string {
   const d = input.cover.details;
@@ -396,31 +452,29 @@ function frontMatterHtml(input: PrintInput, layout: DocumentLayout, parts: Parts
   const titleOf = (item: FrontItem) => item.title ?? DEFAULT_TITLES[item.type] ?? F.pages.title;
 
   return items
-    .map((item) => {
+    .map((item) => withTocId(item.type, ((): string => {
       const title = titleOf(item);
       switch (item.type) {
         case "declaration":
           return frontPage(
             title,
-            `<p>${F.declarationText(work, detail(d.student_name), detail(d.matric_number), department, detail(d.institution))}</p>${signOff([{ name: detail(d.student_name), role: F.roles.student }])}`,
+            `<p>${item.text ? lineHtml(fillSegments(item.text, input.cover)) : F.declarationText(work, detail(d.student_name), detail(d.matric_number), department, detail(d.institution))}</p>${signOff(
+              signRows(item, d, ["student"]),
+            )}`,
           );
         case "certification":
           return frontPage(
             title,
-            `<p>${F.certificationText(work, detail(d.student_name), detail(d.matric_number), department, detail(d.institution))}</p>${signOff([
-              { name: detail(d.supervisor), role: F.roles.supervisor },
-              { name: escapeHtml(F.namePlaceholder), role: F.roles.hod },
-              { name: escapeHtml(F.namePlaceholder), role: F.roles.external },
-            ])}`,
+            `<p>${item.text ? lineHtml(fillSegments(item.text, input.cover)) : F.certificationText(work, detail(d.student_name), detail(d.matric_number), department, detail(d.institution))}</p>${signOff(
+              signRows(item, d, ["supervisor", "hod", "external"]),
+            )}`,
           );
         case "approval_page":
           return frontPage(
             title,
-            `<p>${F.approvalText(work, department, detail(d.institution))}</p>${signOff([
-              { name: detail(d.supervisor), role: F.roles.supervisor },
-              { name: escapeHtml(F.namePlaceholder), role: F.roles.hod },
-              { name: escapeHtml(F.namePlaceholder), role: F.roles.dean },
-            ])}`,
+            `<p>${item.text ? lineHtml(fillSegments(item.text, input.cover)) : F.approvalText(work, department, detail(d.institution))}</p>${signOff(
+              signRows(item, d, ["supervisor", "hod", "dean"]),
+            )}`,
           );
         case "dedication":
           return frontPage(title, written.dedication ? plainParagraphs(written.dedication) : placeholderParagraph(F.dedicationPlaceholder), "dedication");
@@ -443,11 +497,14 @@ function frontMatterHtml(input: PrintInput, layout: DocumentLayout, parts: Parts
           );
         case "table_of_contents": {
           const front: TocEntry[] = [
-            ...(layout.titlePage ? [F.pages.title] : []),
-            ...items.map(titleOf),
-          ].map((t) => ({ level: 1 as const, text: t, number: null, front: true }));
-          const refs: TocEntry[] = [parts.referencesTitle, parts.appendicesTitle].flatMap((t) => (t ? [{ level: 1 as const, text: t, number: null }] : []));
-          return tocHtml(title, [...front, ...parts.headings, ...refs]);
+            ...(layout.titlePage ? [{ text: F.pages.title, id: "front-title_page" }] : []),
+            ...items.map((i) => ({ text: titleOf(i), id: `front-${i.type}` })),
+          ].map((t) => ({ level: 1 as const, text: t.text, number: null, front: true, id: t.id }));
+          const refs: TocEntry[] = [
+            ...(parts.referencesTitle ? [{ level: 1 as const, text: parts.referencesTitle, number: null, id: "refs" }] : []),
+            ...(parts.appendicesTitle ? [{ level: 1 as const, text: parts.appendicesTitle, number: null, id: "appendices" }] : []),
+          ];
+          return tocHtml(title, [...front, ...parts.headings, ...refs], Boolean(layout.formatting.numbering.toc_page_numbers));
         }
         case "list_of_tables":
           return listPage(title, parts.tables);
@@ -460,7 +517,7 @@ function frontMatterHtml(input: PrintInput, layout: DocumentLayout, parts: Parts
         default:
           return frontPage(title, placeholderParagraph(F.customPlaceholder));
       }
-    })
+    })(), Boolean(layout.formatting.numbering.toc_page_numbers)))
     .join("");
 }
 
@@ -468,14 +525,14 @@ function appendicesTitle(layout: DocumentLayout): string {
   return layout.template.structure.back_matter.find((b) => b.type === "appendices")?.title ?? F.appendicesTitle;
 }
 
-function referencesHtml(list: PrintReference[], title: string): string {
+function referencesHtml(list: PrintReference[], title: string, tocId = false): string {
   const items = list
     .map((r) => {
       const venue = r.parts.venue ? ` <em>${escapeHtml(r.parts.venue)}</em>${escapeHtml(r.parts.venueEnd ?? ".")}` : "";
       return `<li>${escapeHtml(r.parts.lead)}${venue}${escapeHtml(r.parts.tail)}</li>`;
     })
     .join("");
-  return `<section class="references"><h2>${escapeHtml(title)}</h2><ul>${items}</ul></section>`;
+  return `<section class="references"${tocId ? ' id="refs"' : ""}><h2>${escapeHtml(title)}</h2><ul>${items}</ul></section>`;
 }
 
 /**
@@ -518,8 +575,10 @@ export function formatCss(layout: DocumentLayout): string {
   const h = f.typography.headings;
   const indent = `${f.typography.first_line_indent_cm}cm`;
   const align = f.typography.alignment === "justified" ? "justify" : "left";
-  const hanging = f.citation.hanging_indent ? "padding-left: 1.27cm; text-indent: -1.27cm;" : "padding-left: 0; text-indent: 0;";
+  const hangCm = f.citation.hanging_indent_cm ?? 1.27;
+  const hanging = f.citation.hanging_indent ? `padding-left: ${hangCm}cm; text-indent: -${hangCm}cm;` : "padding-left: 0; text-indent: 0;";
   const tf = f.tables_and_figures;
+  const threeLine = tf.table_style === "three-line";
   return [
     `@page { size: ${f.page.size}; }`,
     `:root { --doc-font: ${fontStack(f.typography.body_font).stack}; --doc-size: ${f.typography.body_size_pt}pt; --doc-leading: ${lineHeightOf(f)}; --page-content: ${content.toFixed(2)}cm; }`,
@@ -536,6 +595,17 @@ export function formatCss(layout: DocumentLayout): string {
     `caption { caption-side: ${tf.table_caption_position === "below" ? "bottom" : "top"}; font-size: ${tf.caption_font_size_pt}pt; padding: ${tf.table_caption_position === "below" ? "6pt 0 0" : "0 0 6pt"}; }`,
     `.figure-caption { font-size: ${tf.caption_font_size_pt}pt; }`,
     `.references li { line-height: ${cssLineHeight(f.spacing.reference_line_spacing)}; ${hanging} }`,
+    ...(tf.table_caption_align === "left" ? ["caption { text-align: left; }"] : []),
+    ...(tf.table_on_own_page ? ["main table { break-before: page; page-break-before: always; }"] : []),
+    // Three horizontal rules only: above and below the column headings, and at the foot; no vertical lines.
+    ...(threeLine
+      ? [
+          "th, td { border: 0; }",
+          "thead tr:first-child th, thead tr:first-child td { border-top: 0.75pt solid #000; }",
+          "thead tr:last-child th, thead tr:last-child td { border-bottom: 0.75pt solid #000; }",
+          "tbody tr:last-child td { border-bottom: 0.75pt solid #000; }",
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -575,6 +645,12 @@ body[data-part="body"] .part-body, body[data-part="body"] .part-body > main:firs
 .toc li, .caption-list li { text-indent: 0; margin: 0; text-align: left; }
 .toc .toc-l1:not(.toc-front) { font-weight: 700; text-transform: uppercase; }
 .toc .toc-l2 { padding-left: 0.5in; }
+.toc .toc-l3 { padding-left: 1in; }
+.toc-paged li { display: flex; justify-content: space-between; gap: 1em; }
+.toc-paged .toc-text { flex: 1; }
+.toc-paged .toc-page { white-space: nowrap; }
+.toc-paged .toc-l2:not(.toc-front) { font-weight: 700; text-transform: uppercase; padding-left: 0.5cm; }
+.toc-paged .toc-l3 { font-weight: 700; padding-left: 1cm; }
 ul, ol { padding-left: 0.5in; margin: 6pt 0; }
 li { margin: 3pt 0; }
 li p { text-indent: 0; margin: 0; }
@@ -616,6 +692,8 @@ export type PrintSettings = {
   size: "A4" | "Letter";
   marginsCm: { top: number; right: number; bottom: number; left: number };
   restart: boolean;
+  /** The contents carry page numbers read from the printed pages (see `renderPdf`). */
+  tocPages: boolean;
   paginate: PaginateOptions;
 };
 
@@ -626,6 +704,7 @@ export function printSettings(layout: DocumentLayout): PrintSettings {
     size: f.page.size,
     marginsCm,
     restart: f.numbering.restart_page_numbers_at_chapter_one,
+    tocPages: Boolean(f.numbering.toc_page_numbers),
     paginate: {
       frontNumbers: f.numbering.front_matter_pages,
       position: f.numbering.page_number_position,
@@ -680,9 +759,9 @@ export function buildPrintDocument(input: PrintInput, options: { assetCss?: stri
     formatCss(layout),
   ].join("\n");
   const front = [
-    layout.titlePage ? titlePageHtml(input.cover, input.kind, f.title_page.blocks) : "",
+    layout.titlePage ? titlePageHtml(input.cover, input.kind, f.title_page.blocks, Boolean(f.numbering.toc_page_numbers)) : "",
     frontMatterHtml(input, layout, {
-      headings: headings.map((h) => ({ level: h.level, text: h.text, number: h.number })),
+      headings: headings.map((h) => ({ level: h.level, text: h.text, number: h.number, id: h.id })),
       tables,
       figures,
       referencesTitle: body.appendReferences ? referencesTitle : null,
@@ -699,8 +778,8 @@ export function buildPrintDocument(input: PrintInput, options: { assetCss?: stri
     front ? `<div class="part part-front">${front}</div>` : "",
     '<div class="part part-body">',
     `<main>${chaptered ? "" : `<h1 class="doc-title">${escapeHtml(docTitle)}</h1>`}${html}</main>`,
-    body.appendReferences ? referencesHtml(list, referencesTitle) : "",
-    input.appendices ? `<section class="appendices"><h2>${escapeHtml(appendicesTitle(layout))}</h2>${placeholderParagraph(F.appendixPlaceholder)}</section>` : "",
+    body.appendReferences ? referencesHtml(list, referencesTitle, Boolean(f.numbering.toc_page_numbers)) : "",
+    input.appendices ? `<section class="appendices"${f.numbering.toc_page_numbers ? ' id="appendices"' : ""}><h2>${escapeHtml(appendicesTitle(layout))}</h2>${placeholderParagraph(F.appendixPlaceholder)}</section>` : "",
     `<p class="disclosure">${escapeHtml(OUTPUT_COPY.disclosure)}</p>`,
     "</div>",
     "</body></html>",

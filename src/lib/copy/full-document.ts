@@ -138,6 +138,8 @@ export const FULL_DOCUMENT_COPY = {
       faculty: { label: "Faculty", placeholder: "e.g. Social Sciences" },
       institution: { label: "Institution", placeholder: "e.g. University of Lagos" },
       supervisor: { label: "Supervisor", placeholder: "e.g. Dr. A. Bello" },
+      course_code: { label: "Course code", placeholder: "As on your course outline" },
+      course_title: { label: "Course title", placeholder: "As on your course outline" },
       end_date: { label: "Month and year of submission", placeholder: "e.g. June 2027" },
     },
     save: "Save and continue",

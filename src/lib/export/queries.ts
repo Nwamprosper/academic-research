@@ -15,7 +15,7 @@ export async function loadReferencePapers(stored: StoredReference[]): Promise<Ma
   if (!ids.length) return new Map();
   const papers = await db.paper.findMany({
     where: { id: { in: ids } },
-    select: { id: true, authors: true, year: true, title: true, venue: true, doi: true, landingUrl: true },
+    select: { id: true, authors: true, year: true, title: true, venue: true, doi: true, landingUrl: true, publisher: true, volume: true, issue: true, pages: true, sourceType: true, corporateAuthor: true },
   });
   return new Map(papers.map((p) => [p.id, { ...p, authors: Array.isArray(p.authors) ? (p.authors as { name: string }[]) : [] }]));
 }

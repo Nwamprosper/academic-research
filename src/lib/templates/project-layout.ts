@@ -13,7 +13,7 @@ import { resolveLayout, type CitationStyleId, type DocumentLayout, type LayoutKi
  */
 export async function resolveProjectLayout(input: {
   kind: LayoutKind;
-  project: { id: string; projectType: string | null; formatCache: unknown };
+  project: { id: string; projectType: string | null; formatCache: unknown; /** The saved school format; null is the default. */ schoolFormat?: string | null };
   /** The confirmed brief's document_format. */
   documentFormat?: string | null;
   /** The confirmed brief's country; it picks the country layer. */
@@ -33,6 +33,7 @@ export async function resolveProjectLayout(input: {
   const layout = resolveLayout({
     kind: input.kind,
     workType: input.project.projectType,
+    school: input.project.schoolFormat,
     country: input.country,
     guide: guide?.diff,
     diffs,

@@ -18,7 +18,7 @@ import { outlineUnits } from "@/lib/corrections/outline";
 import { CORRECTABLE_TASKS, correctionsHref } from "@/lib/corrections/types";
 import { listExports, loadReferencePapers } from "@/lib/export/queries";
 import { appearanceOrder } from "@/lib/export/html";
-import { citationStyleOf, styleReferences } from "@/lib/export/references";
+import { citationStyleFor, styleReferences } from "@/lib/export/references";
 import { getPlanConfig } from "@/lib/billing/config";
 import { previewActions } from "@/lib/billing/gate";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
@@ -101,7 +101,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
     db.generation.findFirst({
       where: { id: outputId, projectId, userId: user.id, task: { notIn: HIDDEN_TASKS } },
       include: {
-        project: { select: { id: true, title: true, citationStyle: true, projectType: true, briefJson: true, briefConfirmedAt: true, formatCache: true } },
+        project: { select: { id: true, title: true, citationStyle: true, schoolFormat: true, projectType: true, briefJson: true, briefConfirmedAt: true, formatCache: true } },
       },
     }),
     getPlanConfig(user.plan),
@@ -131,7 +131,7 @@ export default async function OutputPage({ params, searchParams }: Params) {
     instructions: output.instructions ?? undefined,
     analysisRunId: output.analysisRunId ?? undefined,
   };
-  const style = citationStyleOf(output.project.citationStyle);
+  const style = citationStyleFor(output.project);
   const storedRefs = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
   const refs = style === "harvard" ? storedRefs : styleReferences(storedRefs, await loadReferencePapers(storedRefs), style, appearanceOrder(output.content ?? ""));
   const validation = output.validation as StoredValidation | null;

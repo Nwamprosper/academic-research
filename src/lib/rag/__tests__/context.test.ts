@@ -58,11 +58,22 @@ describe("buildContext", () => {
 
   it("fits the budget by taking one chunk per paper before second chunks", () => {
     const many = [
-      ...[0, 1, 2, 3].map((i) => chunk({ paperId: "a", index: i, tokenCount: 300, text: "x".repeat(1200), score: 0.9 - i * 0.01 })),
+      ...[0, 1, 2, 3].map((i) => chunk({ paperId: "a", index: i, tokenCount: 300, text: `passage ${i} `.repeat(150), score: 0.9 - i * 0.01 })),
       chunk({ paperId: "b", index: 0, tokenCount: 300, text: "y".repeat(1200), score: 0.3 }),
     ];
     const tight = buildContext({ papers: papers.slice(0, 2), chunks: many, maxTokens: 900 });
     expect(tight.papers.map((p) => p.chunkCount)).toEqual([1, 1]);
     expect(tight.droppedChunks).toBe(3);
+  });
+
+  it("never repeats a passage: identical text held under two sources goes in once", () => {
+    const text = "Phonics instruction improved decoding in every school that took part in the trial last year.";
+    const twice = buildContext({
+      papers: papers.slice(0, 2),
+      chunks: [chunk({ paperId: "a", index: 0, text, score: 0.9 }), chunk({ paperId: "b", index: 0, text: text.toUpperCase(), score: 0.8 })],
+      maxTokens: 4000,
+    });
+    expect(twice.sources).toHaveLength(1);
+    expect(twice.text.match(/Phonics instruction/gi)).toHaveLength(1);
   });
 });

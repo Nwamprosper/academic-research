@@ -33,6 +33,7 @@ import { APP_NAME, OUTPUT_COPY } from "@/lib/copy";
 import { EXPORT_COPY } from "@/lib/copy/export";
 import { PAGE_SIZE_CM, pageMarginsCm, type DocumentLayout } from "@/lib/templates/layout";
 import type { FrontItem, HeadingStyle } from "@/lib/templates/schema";
+import { fillText } from "./tokens";
 import { buildBodyTree, DEFAULT_TITLES, LONG_KINDS, preparePrint, titleBlockLines, type Line, type PrintFigure, type PrintInput } from "./html";
 import type { PrintReference } from "./references";
 
@@ -189,7 +190,7 @@ function styles(layout: DocumentLayout) {
         paragraph: {
           alignment: AlignmentType.JUSTIFIED,
           spacing: { line: lineOf(f.spacing.reference_line_spacing), after: 120 },
-          indent: f.citation.hanging_indent ? { left: twip(1.27), hanging: twip(1.27) } : { left: 0 },
+          indent: f.citation.hanging_indent ? { left: twip(f.citation.hanging_indent_cm ?? 1.27), hanging: twip(f.citation.hanging_indent_cm ?? 1.27) } : { left: 0 },
         },
       },
       { id: "TitlePage", name: "Title Page", basedOn: "Normal", run: { bold: true, allCaps: true }, paragraph: { alignment: AlignmentType.CENTER, spacing: { line: 360, after: 0 } } },
@@ -346,10 +347,19 @@ function table(node: Element, ctx: Ctx): FileChild[] {
   collect(node, false);
   if (!rows.length) return [];
   const width = Math.max(...rows.map((r) => r.cells.length));
+  // Three horizontal rules only (above and below the column headings, and at the foot), when the template asks.
+  const three = tf.table_style === "three-line";
+  const rule = { style: BorderStyle.SINGLE, size: 6, color: "000000" };
+  const off = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
+  let lastHeader = -1;
+  rows.forEach((r, i) => {
+    if (r.header) lastHeader = i;
+  });
   const built = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
+    ...(three ? { borders: { top: off, bottom: off, left: off, right: off, insideHorizontal: off, insideVertical: off } } : {}),
     rows: rows.map(
-      (r) =>
+      (r, rowIndex) =>
         new TableRow({
           tableHeader: r.header,
           cantSplit: true,
@@ -357,6 +367,9 @@ function table(node: Element, ctx: Ctx): FileChild[] {
             const cell = r.cells[i];
             const bold = r.header || cell?.tagName === "th";
             return new TableCell({
+              ...(three
+                ? { borders: { top: rowIndex === 0 ? rule : off, bottom: rowIndex === lastHeader || rowIndex === rows.length - 1 ? rule : off, left: off, right: off } }
+                : {}),
               margins: { top: 60, bottom: 60, left: 100, right: 100 },
               children: [new Paragraph({ style: "TableText", children: cell ? inlines(cell.children, { bold }) : [] })],
             });
@@ -367,7 +380,13 @@ function table(node: Element, ctx: Ctx): FileChild[] {
   ctx.sectionStart = false;
   if (!caption) return [built, new Paragraph({ style: "TableText", children: [] })];
   const above = tf.table_caption_position !== "below";
-  const label = new Paragraph({ style: "Caption", keepNext: above, children: inlines((caption as Element).children, { bold: true }) });
+  const label = new Paragraph({
+    style: "Caption",
+    keepNext: above,
+    ...(tf.table_caption_align === "left" ? { alignment: AlignmentType.LEFT } : {}),
+    ...(tf.table_on_own_page && above ? { pageBreakBefore: true } : {}),
+    children: inlines((caption as Element).children, { bold: true }),
+  });
   return above ? [label, built, new Paragraph({ style: "TableText", children: [] })] : [built, label];
 }
 
@@ -496,6 +515,16 @@ const NO_BORDERS = {
   insideVertical: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
 };
 
+type SignRole = NonNullable<FrontItem["sign_off"]>[number];
+
+/** Signature rows of a page: the item's own list, else the page's usual one. */
+function signRows(item: FrontItem, d: PrintInput["cover"]["details"], fallback: SignRole[]): { name: string; role: string }[] {
+  return (item.sign_off ?? fallback).map((role) => ({
+    name: role === "student" ? d.student_name.value : role === "supervisor" ? d.supervisor.value : F.namePlaceholder,
+    role: F.roles[role],
+  }));
+}
+
 /** Signature lines: name and role on the left, "Signature and date" on the right. */
 function signOff(rows: { name: string; role: string }[]): FileChild[] {
   const signLine = () => new Paragraph({ style: "TableText", spacing: { before: 480, after: 60 }, border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "000000", space: 1 } }, children: [] });
@@ -529,28 +558,16 @@ function frontMatter(input: PrintInput, layout: DocumentLayout, parts: { tables:
     out.push(heading(ctx, "Heading1", [new TextRun(title)], title, true));
     switch (item.type) {
       case "declaration":
-        out.push(new Paragraph({ style: "Plain", children: [new TextRun(F.declarationText(work, d.student_name.value, d.matric_number.value, department, d.institution.value))] }));
-        out.push(...signOff([{ name: d.student_name.value, role: F.roles.student }]));
+        out.push(new Paragraph({ style: "Plain", children: [new TextRun(item.text ? fillText(item.text, input.cover) : F.declarationText(work, d.student_name.value, d.matric_number.value, department, d.institution.value))] }));
+        out.push(...signOff(signRows(item, d, ["student"])));
         break;
       case "certification":
-        out.push(new Paragraph({ style: "Plain", children: [new TextRun(F.certificationText(work, d.student_name.value, d.matric_number.value, department, d.institution.value))] }));
-        out.push(
-          ...signOff([
-            { name: d.supervisor.value, role: F.roles.supervisor },
-            { name: F.namePlaceholder, role: F.roles.hod },
-            { name: F.namePlaceholder, role: F.roles.external },
-          ]),
-        );
+        out.push(new Paragraph({ style: "Plain", children: [new TextRun(item.text ? fillText(item.text, input.cover) : F.certificationText(work, d.student_name.value, d.matric_number.value, department, d.institution.value))] }));
+        out.push(...signOff(signRows(item, d, ["supervisor", "hod", "external"])));
         break;
       case "approval_page":
-        out.push(new Paragraph({ style: "Plain", children: [new TextRun(F.approvalText(work, department, d.institution.value))] }));
-        out.push(
-          ...signOff([
-            { name: d.supervisor.value, role: F.roles.supervisor },
-            { name: F.namePlaceholder, role: F.roles.hod },
-            { name: F.namePlaceholder, role: F.roles.dean },
-          ]),
-        );
+        out.push(new Paragraph({ style: "Plain", children: [new TextRun(item.text ? fillText(item.text, input.cover) : F.approvalText(work, department, d.institution.value))] }));
+        out.push(...signOff(signRows(item, d, ["supervisor", "hod", "dean"])));
         break;
       case "dedication":
         out.push(...(written.dedication ? plainParagraphs(written.dedication, "Plain", AlignmentType.CENTER) : [placeholder(F.dedicationPlaceholder)]));

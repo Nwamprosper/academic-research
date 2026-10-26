@@ -16,6 +16,8 @@ export type NumberingOptions = {
   sectionStyle: SectionStyle;
   /** Print: replace chapter headings with opener spans and give every heading an id for the contents. */
   decorate: boolean;
+  /** "1." rather than "1" before a top-level section of an unchaptered document. */
+  topLevelPeriod?: boolean;
 };
 
 const HEADING_LEVEL: Record<string, Heading["level"]> = { h1: 1, h2: 1, h3: 2, h4: 3 };
@@ -106,7 +108,7 @@ export function numberHeadings(headings: Heading[], options: NumberingOptions): 
     if (h.level === 1) {
       major++;
       minor = sub = 0;
-      addNumber(h, String(major));
+      addNumber(h, options.topLevelPeriod ? `${major}.` : String(major));
     } else if (h.level === 2) {
       minor++;
       sub = 0;
@@ -117,6 +119,42 @@ export function numberHeadings(headings: Heading[], options: NumberingOptions): 
     }
   }
   return false;
+}
+
+function romanLower(n: number): string {
+  const table: [number, string][] = [[10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
+  let rest = n;
+  let out = "";
+  for (const [value, numeral] of table) {
+    while (rest >= value) {
+      out += numeral;
+      rest -= value;
+    }
+  }
+  return out;
+}
+
+/**
+ * The level below "1.1.1" (an h5 in the text) numbered (i), (ii), (iii) under its sub-section; the count starts
+ * again under every heading of a higher level. Returns the number of headings numbered.
+ */
+export function numberRomanLevel(tree: Root | Element): number {
+  let count = 0;
+  let n = 0;
+  const walk = (parent: Root | Element) => {
+    for (const child of parent.children) {
+      if (child.type !== "element") continue;
+      if (child.tagName === "h5") {
+        n++;
+        count++;
+        child.children.unshift(span("hnum", `(${romanLower(n)})`), { type: "text", value: " " });
+      } else if (/^h[1-4]$/.test(child.tagName)) {
+        n = 0;
+      } else walk(child);
+    }
+  };
+  walk(tree);
+  return count;
 }
 
 /** Rehype plugin for the on-screen document: the same section numbers as the PDF (chapter openers are drawn by the page). */

@@ -35,6 +35,8 @@ export type PaperItem = {
   abstract: string | null;
   isOpenAccess: boolean;
   oaPdfUrl: string | null;
+  /** Reference details the source record still lacks (empty or absent = complete). */
+  missingFields?: string[];
 };
 
 export type PickItem = { id: string; title: string; authors: string; year: number | null; tier: PaperTier };

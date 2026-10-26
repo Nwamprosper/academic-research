@@ -9,12 +9,14 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { OUTPUT_COPY } from "@/lib/copy";
 import { FIGURES_COPY } from "@/lib/copy/figures";
+import { numberTables, tableLabels } from "@/lib/figures/tables";
 import { DEFAULT_FIGURE_NUMBERING, FIGREF_TOKEN_RE, figureLabels, numberFigures, type FigureView } from "@/lib/figures/markdown";
 import { prepareMarkdown, remarkSlots, type Slot } from "@/lib/generation/markdown";
 import { UNSUPPORTED_FLAG } from "@/lib/generation/plain";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import { chapterOpener } from "@/lib/export/format";
 import { rehypeHeadingNumbers } from "@/lib/export/numbering";
+import { labelSegments, narrativeLabel, plainLabel } from "@/lib/citations/render";
 import { fileIdOfRef, parseCiteToken, type SourceBasis, type StoredReference } from "@/lib/generation/types";
 import type { ScreenLayout } from "@/lib/templates/layout";
 import { ExternalIcon } from "./icons";
@@ -37,22 +39,31 @@ export function BasisBadge({ basis }: { basis: SourceBasis }) {
   return <Badge tone={tone}>{basisLabel(basis)}</Badge>;
 }
 
-function CitePart({ reference }: { reference: StoredReference }) {
-  const label = reference.inText;
+/** A label with its italic spans (`*et al.*`) set in italics. */
+function LabelText({ label }: { label: string }) {
+  return (
+    <>
+      {labelSegments(label).map((s, i) => (s.italic ? <em key={i}>{s.text}</em> : <Fragment key={i}>{s.text}</Fragment>))}
+    </>
+  );
+}
+
+function CitePart({ reference, narrative }: { reference: StoredReference; narrative?: boolean }) {
+  const label = narrative ? narrativeLabel(reference.inText) : reference.inText;
   return (
     <span className="group/cite relative">
       <a
         href={`#ref-${reference.paperId}`}
         className="rounded-sm text-accent-ink decoration-accent/40 underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
       >
-        {label}
+        <LabelText label={label} />
       </a>
       <span
         role="tooltip"
         className="pointer-events-none invisible absolute bottom-full left-0 z-30 mb-1.5 w-72 max-w-[80vw] rounded-xl border border-line bg-surface p-3 text-left text-xs font-normal not-italic leading-snug text-ink opacity-0 shadow-pop transition-opacity group-focus-within/cite:visible group-focus-within/cite:opacity-100 group-hover/cite:visible group-hover/cite:opacity-100"
       >
         <span className="block font-semibold">{reference.title}</span>
-        <span className="mt-1 block text-muted">{reference.inText}</span>
+        <span className="mt-1 block text-muted">{plainLabel(reference.inText)}</span>
         <span className="mt-2 block">
           <BasisBadge basis={reference.basis} />
         </span>
@@ -80,18 +91,19 @@ function Cite({ body, refs }: { body: string; refs: RefMap }) {
   const known = ids.filter((id) => refs.has(id));
   const invalid = token.invalid + ids.length - known.length;
   const numeric = known.length > 0 && known.every((id) => /^[d+]$/.test(refs.get(id)!.inText));
+  const narrative = Boolean(token.narrative) && !numeric;
   return (
     <>
       {known.length > 0 && (
         <span className="whitespace-normal">
-          {numeric ? "" : "("}
+          {numeric || narrative ? "" : "("}
           {known.map((id, i) => (
             <Fragment key={id}>
-              {i > 0 && (numeric ? ", " : "; ")}
-              <CitePart reference={refs.get(id)!} />
+              {i > 0 && (numeric ? ", " : narrative ? (i === known.length - 1 ? " and " : ", ") : "; ")}
+              <CitePart reference={refs.get(id)!} narrative={narrative} />
             </Fragment>
           ))}
-          {numeric ? "" : ")"}
+          {numeric || narrative ? "" : ")"}
         </span>
       )}
       {invalid > 0 && (
@@ -264,10 +276,11 @@ export function OutputDocument({
   const refs: RefMap = new Map(references.map((r) => [r.paperId, r]));
   const figureMap: FigureMap = new Map((figures ?? []).map((f) => [f.id, f]));
   const numbering = layout?.figures ?? DEFAULT_FIGURE_NUMBERING;
+  const tabled = numberTables(markdown, numbering, tableLabels(whole ?? markdown, numbering.numbering));
   const numbered =
     live || !figures
-      ? markdown.replace(FIGREF_TOKEN_RE, OUTPUT_COPY.theFigure)
-      : numberFigures(markdown, figureMap, numbering, figureLabels(whole ?? markdown, figureMap, numbering.numbering));
+      ? tabled.replace(FIGREF_TOKEN_RE, OUTPUT_COPY.theFigure)
+      : numberFigures(tabled, figureMap, numbering, figureLabels(whole ?? markdown, figureMap, numbering.numbering));
   const { text, slots } = prepareMarkdown(numbered, live);
   return (
     <div

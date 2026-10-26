@@ -17,15 +17,15 @@ const COPY = {
   confirm: "Changing the format needs the paper to be rebuilt. Your existing paper stays as it is, and you will write a new one in the new format. Continue?",
 };
 
-/** Seminar Paper only: "Unizik" or "Default". Nothing is preselected; the choice is saved on the project. */
-export function SchoolFormatSelect({ projectId, value }: { projectId: string; value: string | null }) {
+/** Seminar paper, research project and I.T. report: "Unizik" or "Default". Nothing is preselected; the choice is saved on the project. */
+export function SchoolFormatSelect({ projectId, value, itReport = false }: { projectId: string; value: string | null; itReport?: boolean }) {
   const router = useRouter();
   const [current, setCurrent] = useState(value ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useSafeTransition();
 
   function change(choice: string) {
-    const next = choice === "unizik" ? "unizik" : null;
+    const next = choice === "unizik" ? "unizik" : "default";
     const previous = current;
     setCurrent(choice);
     setError(null);
@@ -43,7 +43,7 @@ export function SchoolFormatSelect({ projectId, value }: { projectId: string; va
           setCurrent(previous);
           setError(result.message);
         } else if (result.rebuild) {
-          router.push(`/projects/${projectId}/documents/new`);
+          router.push(itReport ? `/projects/${projectId}` : `/projects/${projectId}/documents/new`);
         }
       },
       () => {

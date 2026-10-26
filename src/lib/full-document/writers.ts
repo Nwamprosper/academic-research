@@ -26,6 +26,10 @@ import type { ResolvedTemplate } from "@/lib/templates/schema";
 import { UNNUMBERED_CHAPTER_ID } from "@/lib/templates/schools";
 import { loadDerivedText, ensureFilesIndexed } from "@/lib/uploads/index-file";
 import { plainOf } from "@/lib/uploads/derived";
+import { oneParagraph, wordCount } from "@/lib/format/check";
+import { docTypeProfile, profileDocType } from "@/lib/schools/profile";
+import { flaggedNote, scanBanned } from "@/lib/writing/banned";
+import { assignSources, assignedTo, type CoverageUnit } from "@/lib/citations/coverage";
 import { mergeReferences, numberingOk, outlineOf, placeholdersIn } from "./assemble";
 import { ownReferenceEntries, splitOwnReferences } from "./own-references";
 import { finishFit } from "./fit";
@@ -85,6 +89,27 @@ export type DoneSegment = { key: string; kind: string; role: string; title: stri
 const REGENERATE_NOTE =
   "\n\nNote: the previous answer could not be verified. Copy each cite label exactly as given in the sources, cite every sentence that reports a source, and do not write author names, years or DOIs.";
 
+/** Added to the request when a part was given sources it must cite. */
+const mustCite = (labels: string[]) => `
+
+Cite each of these sources at least once in this part, where it fits the argument: ${labels.join(", ")}.`;
+const UNCITED_NOTE = (labels: string[]) =>
+  `
+
+Note: the previous answer left out sources that belong to this part. Cite each of these at least once, where it fits the argument: ${labels.join(", ")}. Copy each cite label exactly as given in the sources.`;
+
+/** The units of writing that must cite their sources: the batches of every chapter that carries citations. */
+function coverageUnits(plan: PlannedSegment[]): CoverageUnit[] {
+  return plan
+    .filter((s) => s.role === "chapter" && s.kind === "write" && s.chapterId !== UNNUMBERED_CHAPTER_ID)
+    .flatMap((s) =>
+      sectionBatches(s).map((b, i) => ({
+        id: `${s.key}:${i}`,
+        focus: [s.title, ...b.sections.map((x) => `${x.title} ${x.hint ?? ""}`)].join(" "),
+      })),
+    );
+}
+
 function systemData(ctx: WriteContext): string | undefined {
   return ctx.brief ? buildBriefSection(ctx.brief) : undefined;
 }
@@ -122,6 +147,9 @@ async function loadSources(ctx: WriteContext): Promise<Sources> {
   return { papers, files, fileIdsWithText: fileRows.map((f) => f.id) };
 }
 
+/** Parts that must define or introduce a concept get one more targeted retrieval for the definition itself. */
+const DEFINITION_FOCUS_RE = /\b(defin\w*|concept|meaning|what is)\b/i;
+
 async function retrieveFor(ctx: WriteContext, sources: Sources, focus: string, task: GenerationTask, topK: number): Promise<BuiltContext> {
   const keys = [...sources.papers.map((p) => p.id), ...sources.fileIdsWithText.map(fileSourceKey)];
   const route = resolveRoute(task);
@@ -134,7 +162,19 @@ async function retrieveFor(ctx: WriteContext, sources: Sources, focus: string, t
         perPaperCap: Math.max(3, Math.min(8, Math.ceil((topK * 2) / Math.max(1, keys.length)))),
       })
     : { chunks: [] };
-  return buildContext({ papers: sources.papers.map(toPaperMeta), files: sources.files, chunks: retrieval.chunks, maxTokens: route.contextTokens });
+  // One targeted look for the definition before it could be treated as a gap.
+  const definition =
+    keys.length && DEFINITION_FOCUS_RE.test(focus)
+      ? await retrieveChunks({
+          query: { focus: `definition of ${ctx.topic}`.slice(0, 300), intent: "defined as, refers to, is a term for, concept" },
+          paperIds: keys,
+          backend: retrievalBackend(ctx.usage),
+          topK: 6,
+          perPaperCap: 2,
+          minPerPaper: 0,
+        })
+      : { chunks: [] };
+  return buildContext({ papers: sources.papers.map(toPaperMeta), files: sources.files, chunks: [...retrieval.chunks, ...definition.chunks], maxTokens: route.contextTokens });
 }
 
 /* ---------------------------------------------------------------- chapters */
@@ -189,6 +229,15 @@ export async function writeChapter(
   const allFigures = (await figuresForWriting(ctx.userId, ctx.projectId)).filter((f) => !placedElsewhere.has(f.id));
   const removed: string[] = [];
   let removedCount = 0;
+  const notes: string[] = [];
+  // Every library source is given to one part of the document, and that part must cite it.
+  const assignment = assignSources(
+    coverageUnits(ctx.plan),
+    [
+      ...sources.papers.map((p) => ({ key: p.id, title: p.title, abstract: p.abstract, venue: p.venue })),
+      ...sources.files.filter((f) => f.kind !== "deleted").map((f) => ({ key: fileSourceKey(f.id), title: f.name })),
+    ],
+  );
 
   // A batch's sources depend only on its own sections, so the next batch's retrieval runs while this one is written.
   const retrieveBatch = (i: number) => {
@@ -212,7 +261,7 @@ export async function writeChapter(
       chaptered: ctx.chaptered,
       documentLabel: ctx.documentLabel,
       outline: ctx.plan,
-      setup: ctx.school ? { ...ctx.setup, researchQuestions: [], hypotheses: [] } : ctx.setup,
+      setup: ctx.school && profileDocType(ctx.workType) === "seminar-paper" ? { ...ctx.setup, researchQuestions: [], hypotheses: [] } : ctx.setup,
       memory: input.memory,
       batch: batches.length > 1 ? { ...batch, index, total: batches.length } : undefined,
       studentChapters,
@@ -221,22 +270,89 @@ export async function writeChapter(
       sources: { papers: context.papers.filter((p) => p.chunkCount > 0).length, files: context.files.filter((f) => f.chunkCount > 0).length },
       figures,
     });
+    // Sources assigned to this part that have text in its context (a source with none cannot be cited).
+    const given = assignedTo(assignment, `${segment.key}:${index}`, [
+      ...sources.papers.map((p) => ({ key: p.id, title: p.title })),
+      ...sources.files.map((f) => ({ key: fileSourceKey(f.id), title: f.name })),
+    ]).flatMap((key) => {
+      const paper = context.papers.find((p) => p.paper.id === key && p.chunkCount > 0);
+      if (paper) return [{ key, label: paper.id, title: paper.paper.title }];
+      const file = context.files.find((f) => fileSourceKey(f.file.id) === key && f.chunkCount > 0);
+      return file ? [{ key, label: file.id, title: file.file.name }] : [];
+    });
+    const baseRequest = given.length && !input.revision ? request + mustCite(given.map((g) => g.label)) : request;
     let text = "";
     let report: CitationReport | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       const result = await generate({
       signal: ctx.signal,
         task,
-        system: fullSystemPrompt(task as Parameters<typeof fullSystemPrompt>[0], ctx.school),
+        system: fullSystemPrompt(task as Parameters<typeof fullSystemPrompt>[0], ctx.school, ctx.workType),
         systemData: systemData(ctx),
         context: context.text,
-        messages: [{ role: "user", content: attempt ? request + REGENERATE_NOTE : request }],
+        messages: [{ role: "user", content: attempt ? baseRequest + REGENERATE_NOTE : baseRequest }],
       });
       record(ctx, task, result);
       model = result.model;
       text = normaliseBatch(result.text, heading, index === 0);
       report = validateCitations(text, context, options);
-      if (!report.shouldRegenerate) break;
+      // Any marker that cannot be verified gets one more try; whatever is still invalid is removed below.
+      if (!report.shouldRegenerate && report.invalidRefs === 0) break;
+    }
+    const uncitedGiven = () => given.filter((g) => !report!.citedPaperIds.includes(g.key) && !report!.citedFileIds.includes(g.key.replace(/^file:/, "")));
+    if (options.requireCitations !== false && uncitedGiven().length) {
+      const names = uncitedGiven().map((g) => g.label);
+      const retry = await generate({
+        signal: ctx.signal,
+        task,
+        system: fullSystemPrompt(task as Parameters<typeof fullSystemPrompt>[0], ctx.school, ctx.workType),
+        systemData: systemData(ctx),
+        context: context.text,
+        messages: [{ role: "user", content: baseRequest + UNCITED_NOTE(names) }],
+      });
+      record(ctx, task, retry);
+      const retryText = normaliseBatch(retry.text, heading, index === 0);
+      const retryReport = validateCitations(retryText, context, options);
+      // Keep the retry only when it is no worse on invalid markers.
+      if (retryReport.invalidRefs <= report!.invalidRefs) {
+        model = retry.model;
+        text = retryText;
+        report = retryReport;
+      }
+    }
+    if (options.requireCitations !== false) {
+      const left = uncitedGiven();
+      if (left.length) notes.push(`${segment.title}: not cited in this part: ${left.map((g) => g.title).join("; ")}.`);
+    }
+    // Writing standard: text that reveals how it was produced, or stock phrases, sends this part back once.
+    const firstHits = scanBanned(text);
+    if (firstHits.length) {
+      const again = await generate({
+        signal: ctx.signal,
+        task,
+        system: fullSystemPrompt(task as Parameters<typeof fullSystemPrompt>[0], ctx.school, ctx.workType),
+        systemData: systemData(ctx),
+        context: context.text,
+        messages: [{ role: "user", content: baseRequest + flaggedNote(firstHits) }],
+      });
+      record(ctx, task, again);
+      const againText = normaliseBatch(again.text, heading, index === 0);
+      const againReport = validateCitations(againText, context, options);
+      const againHits = scanBanned(againText);
+      // Keep the rewrite only when it has fewer problems and is no worse on citations.
+      if (againHits.length < firstHits.length && againReport.invalidRefs <= report!.invalidRefs) {
+        model = again.model;
+        text = againText;
+        report = againReport;
+      }
+      const left = scanBanned(text);
+      if (left.length) notes.push(`${segment.title}: wording to revise by hand: "${left[0].sentence.slice(0, 140)}"`);
+    }
+    // A source that is only an abstract is used quietly in the text; the student is told to add the full text.
+    for (const p of context.papers) {
+      if (p.basis === "abstract" && report!.citedPaperIds.includes(p.paper.id)) {
+        notes.push(`Only the abstract of "${p.paper.title}" is available. Upload its full text to let the writing draw on more of it.`);
+      }
     }
     if (ctx.strict && options.requireCitations !== false) {
       const strictResult = applyStrictMode(text, context);
@@ -245,9 +361,12 @@ export async function writeChapter(
       removedCount += strictResult.removedCount;
       for (const sentence of strictResult.removed) if (removed.length < 20) removed.push(sentence);
     }
+    if (report!.invalidRefs > 0) {
+      notes.push(`${segment.title}: ${report!.invalidRefs} citation${report!.invalidRefs === 1 ? "" : "s"} could not be matched to a source and ${report!.invalidRefs === 1 ? "was" : "were"} removed.`);
+    }
     parts.push({
       raw: text,
-      display: toDisplayContent(text, report!),
+      display: toDisplayContent(text, report!, { dropInvalid: true }),
       references: buildReferences(context.papers, report!.citedPaperIds, context.files, report!.citedFileIds),
     });
     console.info(JSON.stringify({ event: "full_document.batch", key: segment.key, batch: index + 1, of: batches.length, retrieveWaitMs, writeMs: Math.round(performance.now() - waitStart) - retrieveWaitMs }));
@@ -258,7 +377,9 @@ export async function writeChapter(
     content: parts.map((p) => p.display).join("\n\n"),
     references: mergeReferences(parts.map((p) => p.references)),
     model,
-    ...(removedCount ? { checks: { quality: { removed, removedCount } } } : {}),
+    ...(removedCount || notes.length
+      ? { checks: { ...(removedCount ? { quality: { removed, removedCount } } : {}), ...(notes.length ? { notes } : {}) } }
+      : {}),
   };
 }
 
@@ -371,25 +492,40 @@ export async function writeAbstract(ctx: WriteContext, input: { memory: ProjectM
     .filter((d) => d.role === "chapter")
     .map((d) => shorten(outlineOf(d.content, d.kind === "fit_upload" ? 700 : 350), 6_000))
     .join("\n\n");
+  // The school's abstract rules (word range, one paragraph) are checked in code; a wrong length gets one more try.
+  const rules = docTypeProfile(ctx.school, ctx.workType)?.abstract;
+  const lengthNote = (words: number) =>
+    rules ? `\n\nNote: the previous abstract had ${words} words. Write it again in one paragraph of between ${rules.words[0]} and ${rules.words[1]} words.` : "";
+  let retryNote = "";
+  let last: { abstract: string; keywords: string[]; model: string; words: number } | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = await generate({
       signal: ctx.signal,
       task: "full-abstract",
-      system: fullSystemPrompt("full-abstract", ctx.school),
+      system: fullSystemPrompt("full-abstract", ctx.school, ctx.workType),
       systemData: systemData(ctx),
-      messages: [{ role: "user", content: abstractRequest({ wordLimit, keywords, memory: input.memory, outlines, documentLabel: ctx.documentLabel }) }],
+      messages: [{ role: "user", content: abstractRequest({ wordLimit: rules ? rules.words[1] : wordLimit, keywords, memory: input.memory, outlines, documentLabel: ctx.documentLabel }) + retryNote }],
       schema: { name: "abstract", schema: abstractSchema },
       parseOutput: false,
     });
     record(ctx, "full-abstract", result);
     const data = parseJson(result.text, abstractSchema);
     if (!data) continue;
-    const clean = { abstract: data.abstract.trim(), keywords: keywords ? data.keywords.map((k) => k.trim()).filter(Boolean).slice(0, 8) : [] };
+    const abstract = rules ? oneParagraph(data.abstract) : data.abstract.trim();
+    const words = wordCount(abstract);
+    last = { abstract, keywords: keywords ? data.keywords.map((k) => k.trim()).filter(Boolean).slice(0, 8) : [], model: result.model, words };
+    if (!rules || (words >= rules.words[0] && words <= rules.words[1])) break;
+    retryNote = lengthNote(words);
+  }
+  if (last) {
+    const clean = { abstract: last.abstract, keywords: last.keywords };
     const V = FULL_DOCUMENT_COPY.view;
+    const outOfRange = rules && (last.words < rules.words[0] || last.words > rules.words[1]);
     return {
       rawContent: JSON.stringify(clean),
       content: [clean.abstract, clean.keywords.length ? `**${V.keywords}** ${clean.keywords.join(", ")}` : ""].filter(Boolean).join("\n\n"),
-      model: result.model,
+      model: last.model,
+      ...(outOfRange ? { checks: { notes: [`The abstract has ${last.words} words; ${rules.words[0]} to ${rules.words[1]} are expected. Edit it to the right length.`] } } : {}),
     };
   }
   throw new GenerationInputError(FULL_DOCUMENT_COPY.errors.failed);
@@ -436,7 +572,7 @@ export async function runConsistency(ctx: WriteContext, input: { memory: Project
   const result = await generate({
       signal: ctx.signal,
     task: "full-consistency",
-    system: fullSystemPrompt("full-consistency", ctx.school),
+    system: fullSystemPrompt("full-consistency", ctx.school, ctx.workType),
     messages: [
       {
         role: "user",

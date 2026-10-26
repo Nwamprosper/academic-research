@@ -29,9 +29,13 @@ import { loadSelectedPapers } from "@/lib/generation/store";
 import { FULL_DOCUMENT_TASK, type StoredReference } from "@/lib/generation/types";
 import { resolveProjectLayout } from "@/lib/templates/project-layout";
 import type { ResolvedTemplate } from "@/lib/templates/schema";
-import { structureForDocumentType } from "@/lib/templates/library";
-import { applySchool, schoolOf } from "@/lib/templates/schools";
+import { schoolOf } from "@/lib/templates/schools";
 import { isHigherDegree } from "@/lib/work-types";
+import { applyCodeFixes, runChecks } from "@/lib/format/check";
+import { relabelReferences } from "@/lib/citations/relabel";
+import { DEFAULT_SPEC, UNIZIK_SPEC } from "@/lib/citations/render";
+import { generationNotes, countWords } from "@/lib/citations/notes";
+import { docTypeProfile } from "@/lib/schools/profile";
 import { joinSegments, mergeReferences, sortReferences } from "./assemble";
 import { readMemory, seedMemory, type ProjectMemory } from "./memory";
 import { chapterCount, chapterTask, findPlanned, nextStep, planSegments, planShares, previewKeys, previewPrice, type PlannedSegment } from "./plan";
@@ -276,8 +280,8 @@ export async function startFullDocument(
     citationStyle: citationStyleOf(project.citationStyle),
     read: true,
   });
-  const school = schoolOf(project.projectType, project.schoolFormat);
-  const template = applySchool(layout.template, school, structureForDocumentType("seminar_paper")?.chapters.map((c) => c.title) ?? []);
+  // The school's body, front pages and formatting are already in the layout (a layer before the student's own format).
+  const template = layout.template;
   const workType = project.projectType ?? "";
   const lengthScale = options.lengthScale && options.lengthScale > 0 && options.lengthScale <= 1 ? options.lengthScale : undefined;
   const plan = planSegments(template, { workType, studyType: setupInput.studyType, lengthScale });
@@ -698,9 +702,27 @@ async function finishDocument(doc: DocRow, options: { preview?: boolean } = {}) 
   const chapters = doc.segments
     .filter((s) => findPlanned(plan, s.key)?.role === "chapter" && (!options.preview || s.status === "complete"))
     .sort((a, b) => a.order - b.order);
-  const content = joinSegments(chapters.map((c) => c.content));
-  const rawContent = joinSegments(chapters.map((c) => c.rawContent ?? c.content));
-  const entries = sortReferences(mergeReferences(doc.segments.map((s) => referencesOf(s.references))), template.formatting.citation.sort_order, rawContent);
+  const profile = docTypeProfile(schoolOf(doc.workType, doc.project.schoolFormat), doc.workType);
+  // Deterministic format problems are put right in code, never left to the model.
+  const content = applyCodeFixes(joinSegments(chapters.map((c) => c.content)), profile?.rules);
+  const rawContent = applyCodeFixes(joinSegments(chapters.map((c) => c.rawContent ?? c.content)), profile?.rules);
+  const merged = mergeReferences(doc.segments.map((s) => referencesOf(s.references)));
+  // Labels (a, b, c; initials for shared surnames) are decided once, over every source cited anywhere.
+  const citedIds = merged.filter((e) => e.cited && !e.paperId.startsWith("file:")).map((e) => e.paperId);
+  const paperRows = citedIds.length ? await db.paper.findMany({ where: { id: { in: citedIds } } }) : [];
+  const entries = sortReferences(relabelReferences(merged, new Map(paperRows.map((p) => [p.id, p])), profile?.citationStyle === "unizik" ? UNIZIK_SPEC : DEFAULT_SPEC), template.formatting.citation.sort_order, rawContent);
+  const abstractRow = doc.segments.find((s) => findPlanned(plan, s.key)?.role === "abstract" && s.status === "complete");
+  const checklist = runChecks({
+    body: content,
+    abstract: abstractRow ? abstractTextOf(abstractRow.rawContent) : null,
+    listedKeys: entries.filter((e) => e.cited).map((e) => e.paperId),
+    rules: profile?.rules,
+    abstractRules: profile?.abstract,
+  });
+  const notes = generationNotes(
+    doc.segments.map((s) => s.checks),
+    { cited: entries.filter((e) => e.cited).length, bodyWords: countWords(content), target: docTypeProfile(schoolOf(doc.workType, doc.project.schoolFormat), doc.workType)?.sourceTarget },
+  );
   const ownChapters = isChapteredWorkType(doc.workType)
     ? chapters.filter((c) => c.kind === "fit_upload").map((c) => `chapter-${findPlanned(plan, c.key)?.number ?? 0}`)
     : [];
@@ -724,7 +746,7 @@ async function finishDocument(doc: DocRow, options: { preview?: boolean } = {}) 
         status: "complete",
         content,
         rawContent,
-        references: { entries, sourceOrder: readSetup(doc.setup).sourceOrder, ownChapters } as object,
+        references: { entries, sourceOrder: readSetup(doc.setup).sourceOrder, ownChapters, notes, checklist } as object,
         ...(quality ? { validation: { quality } as object } : {}),
         inputPaperIds: readSetup(doc.setup).sourceOrder.paperIds,
         inputTokens: generations.reduce((s, g) => s + g.inputTokens, 0),
@@ -1091,3 +1113,14 @@ export async function getDocumentView(userId: string, documentId: string) {
 }
 
 export type DocumentView = NonNullable<Awaited<ReturnType<typeof getDocumentView>>>;
+
+/** The abstract paragraph of a stored abstract segment (`{ abstract, keywords }` JSON), or null. */
+function abstractTextOf(raw: string | null): string | null {
+  if (!raw) return null;
+  try {
+    const value = (JSON.parse(raw) as { abstract?: unknown }).abstract;
+    return typeof value === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}

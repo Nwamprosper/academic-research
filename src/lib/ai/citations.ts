@@ -9,6 +9,8 @@ export type ParsedRef = {
   chunkIndex: number | null;
   page: number | null;
   pageEnd: number | null;
+  /** Written `|n`: cite as "Odibo (2023)" instead of "(Odibo, 2023)". */
+  narrative: boolean;
 };
 
 export type ParsedMarker = {
@@ -21,7 +23,7 @@ export type ParsedMarker = {
 };
 
 const MARKER_RE = /\[\s*([PF]\d+\b[^\]\n]{0,240})\]/g;
-const REF_RE = /^([PF])(\d+)(?:\s*:\s*c(\d+))?(?:\s*,?\s*pp?\.\s*(\d+)(?:\s*[-\u2013]\s*(\d+))?)?$/i;
+const REF_RE = /^([PF])(\d+)(?:\s*:\s*c(\d+))?(?:\s*,?\s*pp?\.\s*(\d+)(?:\s*[-\u2013]\s*(\d+))?)?(\s*\|\s*n)?$/i;
 /** A marker anywhere in a sentence (paper or uploaded file). */
 const HAS_MARKER_RE = /\[\s*[PF]\d/;
 
@@ -48,6 +50,7 @@ export function parseCitations(text: string): ParsedMarker[] {
         chunkIndex: m[3] != null ? Number(m[3]) : null,
         page: m[4] != null ? Number(m[4]) : null,
         pageEnd: m[5] != null ? Number(m[5]) : null,
+        narrative: m[6] != null,
       });
     }
     markers.push({ raw: match[0], start: match.index!, end: match.index! + match[0].length, refs, malformed });
@@ -214,6 +217,7 @@ export function validateCitations(text: string, ctx: BuiltContext, options: Vali
           chunkIndex: null,
           page: null,
           pageEnd: null,
+          narrative: false,
           status: "invalid",
           reason: "malformed",
           paperId: null,
@@ -371,9 +375,17 @@ export function formatReference(p: ContextPaper, inText: string): string {
 }
 
 /** Stored Paper metadata a reference entry is built from (never model text). */
-export type ReferencePaper = Pick<ContextPaper["paper"], "authors" | "year" | "title" | "venue" | "doi" | "landingUrl">;
+export type ReferencePaper = Pick<ContextPaper["paper"], "authors" | "year" | "title" | "venue" | "doi" | "landingUrl"> & {
+  /** Source record details, when the stored paper has them (used by styles that print them). */
+  publisher?: string | null;
+  volume?: string | null;
+  issue?: string | null;
+  pages?: string | null;
+  sourceType?: string | null;
+  corporateAuthor?: boolean;
+};
 
-export type CitationStyleId = "harvard" | "apa" | "mla" | "chicago" | "vancouver" | "ieee";
+export type CitationStyleId = "harvard" | "apa" | "mla" | "chicago" | "vancouver" | "ieee" | "unizik";
 
 /** A formatted reference split around the venue, so a renderer can set the venue in italics. */
 export type ReferenceParts = {

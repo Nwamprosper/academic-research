@@ -58,10 +58,10 @@ export function academicSummaryToMarkdown(data: AcademicSummary): string {
  * Replaces every source marker that the validator saw with a cite token holding the resolved
  * paper ids and pages. Positions come from the report, so it must be built from the same text.
  */
-export function toDisplayContent(text: string, report: CitationReport): string {
+export function toDisplayContent(text: string, report: CitationReport, options: { dropInvalid?: boolean } = {}): string {
   let out = text;
   for (const marker of [...report.markers].sort((a, b) => b.start - a.start)) {
-    const token: CiteToken = { refs: [], invalid: 0 };
+    const token: CiteToken = { refs: [], invalid: 0, ...(marker.refs.some((r) => r.narrative) ? { narrative: true } : {}) };
     const seen = new Set<string>();
     for (const ref of marker.refs) {
       const sourceKey = ref.paperId ?? (ref.fileId ? fileRefKey(ref.fileId) : null);
@@ -73,6 +73,16 @@ export function toDisplayContent(text: string, report: CitationReport): string {
       if (seen.has(key)) continue;
       seen.add(key);
       token.refs.push({ paperId: sourceKey, page: ref.resolvedPage });
+    }
+    if (options.dropInvalid) {
+      // A marker that could not be verified never reaches the document: it is removed, not flagged.
+      token.invalid = 0;
+      if (!token.refs.length) {
+        let start = marker.start;
+        while (start > 0 && out[start - 1] === " ") start--;
+        out = out.slice(0, start) + out.slice(marker.end);
+        continue;
+      }
     }
     out = out.slice(0, marker.start) + formatCiteToken(token) + out.slice(marker.end);
   }

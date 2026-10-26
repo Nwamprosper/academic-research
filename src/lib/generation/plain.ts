@@ -1,4 +1,5 @@
 import { joinCitationLabels } from "@/lib/ai/citation-styles";
+import { narrativeLabel, plainLabel } from "@/lib/citations/render";
 import { CITE_TOKEN_RE, parseCiteToken, type CiteToken, type StoredReference } from "./types";
 
 export const UNSUPPORTED_FLAG = "[unsupported citation]";
@@ -7,15 +8,29 @@ export const UNSUPPORTED_FLAG = "[unsupported citation]";
 export const PAPER_TOKEN_RE = /^\[\[paper:([^\]]+)\]\]$/;
 const PAPER_TOKEN_LINE_RE = /^\[\[paper:[^\]]+\]\][ \t]*(?:\r?\n)+/gm;
 
+/** "Odibo (2023)", "Odibo (2023) and Eze (2021)", "A (2020), B (2021) and C (2022)". */
+export function narrativeJoin(labels: string[]): string {
+  const items = labels.map(narrativeLabel);
+  return items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
 /**
  * In-text citation for a token in the references' style, e.g. "(Smith et al., 2021; Okafor, 2019)". Pages
  * stay in the token for traceability but are not displayed; each source appears once.
  */
-export function citeText(token: CiteToken, refs: Map<string, StoredReference>): string {
+export function citeText(token: CiteToken, refs: Map<string, StoredReference>, seen?: Set<string>): string {
   const ids = [...new Set(token.refs.map((r) => r.paperId))];
-  const parts = ids.filter((id) => refs.has(id)).map((id) => refs.get(id)!.inText);
+  // `seen` (ids already cited, in reading order) lets a corporate author be named in full once, then abbreviated.
+  const parts = ids
+    .filter((id) => refs.has(id))
+    .map((id) => {
+      const ref = refs.get(id)!;
+      const label = seen?.has(id) && ref.inTextLater ? ref.inTextLater : ref.inText;
+      seen?.add(id);
+      return label;
+    });
   const pieces: string[] = [];
-  if (parts.length) pieces.push(joinCitationLabels(parts));
+  if (parts.length) pieces.push(token.narrative ? narrativeJoin(parts) : joinCitationLabels(parts));
   if (token.invalid || parts.length < ids.length) pieces.push(UNSUPPORTED_FLAG);
   return pieces.join(" ");
 }
@@ -27,9 +42,10 @@ export function citeText(token: CiteToken, refs: Map<string, StoredReference>): 
  */
 export function toPlainText(content: string, references: StoredReference[], referencesHeading: string, footer?: string): string {
   const byId = new Map(references.map((r) => [r.paperId, r]));
+  const seen = new Set<string>();
   const body = content
     .replace(PAPER_TOKEN_LINE_RE, "")
-    .replace(CITE_TOKEN_RE, (_, inner: string) => citeText(parseCiteToken(inner), byId));
+    .replace(CITE_TOKEN_RE, (_, inner: string) => plainLabel(citeText(parseCiteToken(inner), byId, seen)));
   const cited = references.filter((r) => r.cited);
   const parts = [body.trim()];
   if (cited.length) parts.push(`${referencesHeading}\n\n${cited.map((r) => r.text).join("\n")}`);

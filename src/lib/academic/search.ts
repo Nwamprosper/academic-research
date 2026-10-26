@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { searchOpenAlex } from "./openalex";
 import { enrichWithSemanticScholar } from "./semantic-scholar";
 import { enrichWithUnpaywall } from "./unpaywall";
+import { normalizeTitle, missingFields, recordOfPaper } from "@/lib/rag/source-record";
 import type { PaperDraft, SearchInput, SearchResult } from "./types";
 
 export async function searchAcademicSources(input: SearchInput): Promise<SearchResult> {
@@ -34,7 +35,12 @@ export async function upsertPapers(drafts: PaperDraft[]): Promise<string[]> {
   const papers = await Promise.all(
     drafts.map((d) => {
       const sources = Array.from(new Set([...(existingSources.get(d.key) ?? []), ...d.sources]));
+      // Source record fields: filled from what the search returned, never guessed.
+      const record = recordOfPaper({ id: d.key, title: d.title, authors: d.authors, year: d.year, venue: d.venue, doi: d.doi, landingUrl: d.landingUrl });
       const shared = {
+        normTitle: normalizeTitle(d.title) || null,
+        missingFields: missingFields(record),
+        corporateAuthor: record.corporateAuthor,
         title: d.title,
         authors: d.authors as unknown as Prisma.InputJsonValue,
         year: d.year,

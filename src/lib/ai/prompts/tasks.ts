@@ -2,7 +2,7 @@ import { CHAT_SYSTEM } from "@/lib/chat/prompt";
 import { FULL_DOCUMENT_PROMPTS } from "@/lib/full-document/prompts";
 import { FORMAT_GUIDE_SYSTEM } from "@/lib/templates/format-prompt";
 import type { GenerationTask } from "../models";
-import { NOT_REPORTED, STYLE_RULES, systemPrompt } from "./shared";
+import { documentPrompt, NOT_REPORTED, STYLE_RULES, systemPrompt } from "./shared";
 
 const SUMMARY_BASIC = `Task: basic summary of one paper.
 Write 3 to 5 plain sentences covering the aim, how the study was done, and the main finding. Keep it accessible to a non-specialist while staying accurate. Cite every sentence. If the source gives too little to summarise, say so in one sentence.
@@ -30,7 +30,7 @@ const QA = `Task: answer the user's question using only the selected papers.
 const EDIT = `Task: revise a grounded draft according to the user's instruction.
 - Return the full revised text only, with no commentary.
 - Keep every existing source label attached to the claim it supports. Do not remove a label unless you remove its claim.
-- Do not add new factual claims unless they come from the supplied sources and carry a label.
+- Do not add new factual claims unless they come from the literature in <sources> and carry a label.
 - Preserve meaning, hedging and numbers exactly unless the instruction asks for a change the sources support.
 - When the draft is one chapter of a longer report (given in <report> for context only), revise only that chapter: keep its heading line exactly, add no other chapter headings, stay consistent with the rest of the report, and keep every bracketed placeholder unless the project details now supply the fact. Never replace a placeholder with an invented value.`;
 
@@ -43,7 +43,7 @@ Judge only against the cited text, not against general knowledge. Give a one-sen
 
 const LIT_REVIEW = `Task: literature review of the selected papers.
 Write a synthesised review in Markdown, organised by idea rather than paper by paper, with these sections (## headings):
-1. Introduction: scope of the review and the number and kind of sources (note any abstract-only sources).
+1. Introduction: the scope of the review and the kinds of study it draws on.
 2. Key themes: the main themes across the studies.
 3. Areas of agreement: findings that converge, citing every supporting study.
 4. Areas of disagreement: conflicting or inconsistent findings, citing each side and suggesting reasons only where the sources support them (for example differences in sample, setting or method).
@@ -52,7 +52,7 @@ Write a synthesised review in Markdown, organised by idea rather than paper by p
 7. Relationships between studies: studies that build on, replicate, extend or contradict one another, as evidenced in the sources.
 8. Research gaps: what the selected studies leave unexamined or call for, citing where authors state it.
 9. Conclusion: a brief synthesis.
-Every paragraph must contain source labels. Compare and connect studies; do not merely list summaries. If fewer than three sources carry substantive text, say that the review is necessarily limited.`;
+Every paragraph must contain source labels. Compare and connect studies; do not merely list summaries. Where the evidence is thin, say in ordinary academic voice what the studies do show, and do not describe the quality of your own material.`;
 
 const BACKGROUND = `Task: background of the study for the user's research topic.
 Write 4 to 7 paragraphs of formal prose in Markdown (no headings unless needed), moving from the broad context of the field, to what existing studies show, to the specific problem and the gap that motivates the study. Each paragraph must be traceable: every paragraph contains source labels, and every factual sentence carries one. Do not invent the user's aims, setting, population or methods; state them only as given in the project details (if supplied), and otherwise refer to "the present study" in general terms. Do not cite statistics about prevalence or impact unless a source reports them.`;
@@ -151,14 +151,14 @@ export const TASK_PROMPTS: Record<GenerationTask, string> = {
   "extract-fields": systemPrompt(EXTRACT_FIELDS),
   "format-guide": FORMAT_GUIDE_SYSTEM,
   qa: systemPrompt(QA),
-  edit: systemPrompt(EDIT),
+  edit: documentPrompt(EDIT),
   "validate-citations": systemPrompt(VALIDATE_CITATIONS),
-  "lit-review": systemPrompt(LIT_REVIEW),
-  background: systemPrompt(BACKGROUND),
-  discussion: systemPrompt(DISCUSSION),
-  "results-interpretation": systemPrompt(RESULTS_INTERPRETATION),
-  "gap-analysis": systemPrompt(GAP_ANALYSIS),
-  "it-report": systemPrompt(IT_REPORT),
+  "lit-review": documentPrompt(LIT_REVIEW),
+  background: documentPrompt(BACKGROUND),
+  discussion: documentPrompt(DISCUSSION),
+  "results-interpretation": documentPrompt(RESULTS_INTERPRETATION),
+  "gap-analysis": documentPrompt(GAP_ANALYSIS),
+  "it-report": documentPrompt(IT_REPORT),
   // Slides carry no source labels or LaTeX, so the drafting grounding and maths rules are replaced by its own.
   presentation: `${PRESENTATION}\n\n${STYLE_RULES}`,
   ...FULL_DOCUMENT_PROMPTS,

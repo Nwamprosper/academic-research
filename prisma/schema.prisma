@@ -91,8 +91,8 @@ model User {
   groupSeats         GroupSeat[]
   seatAttempts       SeatAttempt[]
   phoneCodes         PhoneCode[]
-  referralsMade      Referral[]          @relation("referrer")
-  referredBy         Referral?           @relation("referred")
+  referralsMade      Referral[]           @relation("referrer")
+  referredBy         Referral?            @relation("referred")
   walletCredits      WalletCredit[]
   withdrawals        Withdrawal[]
   devices            UserDevice[]
@@ -185,20 +185,20 @@ model ActionCost {
 /// edited on the admin page). Prices are in minor units (kobo or cents), before VAT.
 model PackageConfig {
   /// "siwes" | "seminar" | "project" | "intl_student" | "intl_pro" | "topup_ngn_1000" | …
-  id           String   @id
+  id              String   @id
   /// "package" | "subscription" | "topup"
-  kind         String
+  kind            String
   /// "NGN" | "USD"
-  currency     String
-  priceMinor   Int
-  coins        Int
+  currency        String
+  priceMinor      Int
+  coins           Int
   /// Packages: the actions that make up the main deliverable (the finish-line reserve).
-  mainActions  String[] @default([])
+  mainActions     String[] @default([])
   /// Flutterwave payment plan id for monthly plans (written by scripts/flutterwave-plans.ts).
   processorPlanId String?
-  active       Boolean  @default(true)
-  sort         Int      @default(0)
-  updatedAt    DateTime @updatedAt
+  active          Boolean  @default(true)
+  sort            Int      @default(0)
+  updatedAt       DateTime @updatedAt
 }
 
 /// Pricing rules as key / JSON value (bundle discount, group seat share, VAT, thresholds, referral rate…).
@@ -295,7 +295,7 @@ model Project {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   savedPapers   SavedPaper[]
   shortlists    PaperShortlist[]
   figures       Figure[]
@@ -443,27 +443,41 @@ model DocumentSegment {
 /// One row per real paper returned by an academic API. `key` is `doi:<normalized doi>`
 /// when a DOI exists, otherwise `openalex:<work id>`.
 model Paper {
-  id                String   @id @default(cuid())
-  key               String   @unique
-  doi               String?
-  openalexId        String?
-  semanticScholarId String?
-  title             String
-  authors           Json
-  year              Int?
-  venue             String?
-  abstract          String?
-  landingUrl        String?
-  isOpenAccess      Boolean  @default(false)
-  oaPdfUrl          String?
-  citedByCount      Int?
-  sources           String[]
+  id                    String   @id @default(cuid())
+  key                   String   @unique
+  doi                   String?
+  openalexId            String?
+  semanticScholarId     String?
+  title                 String
+  authors               Json
+  year                  Int?
+  venue                 String?
+  abstract              String?
+  landingUrl            String?
+  isOpenAccess          Boolean  @default(false)
+  oaPdfUrl              String?
+  citedByCount          Int?
+  sources               String[]
   /// From OpenAlex; retracted papers are never offered by "Choose best papers".
-  isRetracted       Boolean  @default(false)
+  isRetracted           Boolean  @default(false)
   /// ISO country codes of the authors' institutions (OpenAlex), used for the local and international mix.
-  authorCountries   String[] @default([])
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  authorCountries       String[] @default([])
+  /// Source record (A1): reference details beyond the search result. Unknown stays null, never guessed.
+  publisher             String?
+  volume                String?
+  issue                 String?
+  pages                 String?
+  /// journal-article | book | chapter | report | web-page | law | patent | newspaper
+  sourceType            String?
+  corporateAuthor       Boolean  @default(false)
+  /// Normalised title (lower case, no punctuation or stop-words) for duplicate detection.
+  normTitle             String?
+  /// Reference fields still missing (see `missingFields` in src/lib/rag/source-record.ts); empty = complete.
+  missingFields         String[] @default([])
+  /// A record that looks like this one but was not merged (unsure); shown, never acted on automatically.
+  possibleDuplicateOfId String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   savedIn    SavedPaper[]
   searchHits SearchHit[]
@@ -472,6 +486,7 @@ model Paper {
 
   @@index([doi])
   @@index([openalexId])
+  @@index([normTitle])
 }
 
 model SavedPaper {
@@ -495,7 +510,7 @@ model SavedPaper {
 /// An uploaded image placed in the project's documents. The writing refers to it as `[[figure:<id>]]`, so
 /// replacing the image (a new `fileId`) changes the picture without touching the text.
 model Figure {
-  id               String    @id @default(cuid())
+  id               String   @id @default(cuid())
   userId           String
   projectId        String
   /// The current image (a `ProjectFile` with role "figure"); null once the image is removed (placeholder).
@@ -503,25 +518,25 @@ model Figure {
   /// A replacement still being processed; it becomes `fileId` when ready.
   pendingFileId    String?
   /// The student's caption: the authority on what the image shows.
-  caption          String    @default("")
+  caption          String   @default("")
   /// Suggested from the image; shown for the student to confirm or edit, never used unconfirmed.
   suggestedCaption String?
-  captionConfirmed Boolean   @default(false)
+  captionConfirmed Boolean  @default(false)
   /// Source or credit line ("Field photograph by the author", a website and date for web images).
   credit           String?
   /// The student confirms they may use the image (their own, or permitted).
-  rightsConfirmed  Boolean   @default(false)
+  rightsConfirmed  Boolean  @default(false)
   /// Chapter number the figure belongs in; null lets the writer choose.
   chapter          Int?
   /// Where in the chapter, in the student's words.
   placement        String?
   /// "small", "huge", "blurry", "people", "confidential", "text".
-  warnings         String[]  @default([])
+  warnings         String[] @default([])
   width            Int?
   height           Int?
-  order            Int       @default(0)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  order            Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -658,6 +673,12 @@ model Document {
   fallbackReason    String?
   pageCount         Int?
   referencesRemoved Boolean   @default(false)
+  /// Uploads only: identity of the extracted text, so one paper under two file names is one source.
+  contentHash       String?
+  /// Uploads only: the earlier Document this one repeats (it keeps no chunks of its own).
+  duplicateOfId     String?
+  /// Uploads only: the source record read from the first page (`SourceRecord`); unknown fields stay null.
+  sourceMeta        Json?
   embeddingModel    String?
   extractedAt       DateTime?
   error             String?
@@ -669,6 +690,7 @@ model Document {
   chunks      Chunk[]
 
   @@index([status])
+  @@index([contentHash])
 }
 
 /// `search` is a generated tsvector (english, section + text) with a GIN index, both hand-written SQL in
@@ -685,6 +707,8 @@ model Chunk {
   section    String?
   text       String
   tokenCount Int
+  /// Hash of the normalised text; identical chunks of one source are not stored twice.
+  textHash   String?
   embedding  Unsupported("vector(1536)")?
   search     Unsupported("tsvector")?
   createdAt  DateTime                     @default(now())
@@ -697,7 +721,7 @@ model Chunk {
 
 /// A saved AI output. Private to the user.
 model Generation {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   userId             String
   projectId          String
   /// TaskKind from src/lib/ai/models.ts
@@ -717,28 +741,28 @@ model Generation {
   cacheKey           String?
   /// "pending" | "streaming" | "validating" | "complete" | "flagged" | "failed" | "paused" | "cancelled"
   /// "paused": interrupted (restart, timeout); "cancelled": stopped by the user. Both keep finished sections.
-  status             String   @default("pending")
+  status             String    @default("pending")
   /// Set each time a section finishes or a step starts; staleness is measured from it.
   lastHeartbeat      DateTime?
   /// Times the job has been started (resets on a manual resume); automatic resumes stop at the limit.
-  attempts           Int      @default(0)
+  attempts           Int       @default(0)
   /// Rendered markdown (author-year citations) or JSON string for structured outputs
   content            String?
   /// Raw model output with [P#:c# p.#] markers, kept for re-rendering and audits
   rawContent         String?
   references         Json?
   inputPaperIds      String[]
-  inputTokens        Int      @default(0)
-  outputTokens       Int      @default(0)
-  cacheReadTokens    Int      @default(0)
-  cacheWriteTokens   Int      @default(0)
-  costEstimateUsd    Decimal? @db.Decimal(10, 6)
+  inputTokens        Int       @default(0)
+  outputTokens       Int       @default(0)
+  cacheReadTokens    Int       @default(0)
+  cacheWriteTokens   Int       @default(0)
+  costEstimateUsd    Decimal?  @db.Decimal(10, 6)
   /// ActionCost key reserved when created (e.g. "lit-review-short"); charged when the output completes.
   coinAction         String?
   coinCost           Int?
   /// CitationReport summary
   validation         Json?
-  regenerated        Boolean  @default(false)
+  regenerated        Boolean   @default(false)
   latencyMs          Int?
   error              String?
   /// Chapter rewrites (task "edit"): the output whose chapter was rewritten. The parent always holds the
@@ -751,21 +775,21 @@ model Generation {
   pageMap            Json?
   /// Results analysis (task "results-interpretation"): the computed results it interprets.
   analysisRunId      String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project   Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  analysisRun AnalysisRun?       @relation(fields: [analysisRunId], references: [id], onDelete: SetNull)
-  parent    Generation?          @relation("GenerationRewrites", fields: [parentGenerationId], references: [id], onDelete: Cascade)
-  rewrites  Generation[]         @relation("GenerationRewrites")
-  citations GenerationCitation[]
-  exports   Export[]
-  segments  DocumentSegment[]
-  fullDocument FullDocument?     @relation("FullDocumentOutput")
-  versions  OutputVersion[]
-  corrections CorrectionRound[]
-  sections  GenerationSection[]
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project      Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  analysisRun  AnalysisRun?         @relation(fields: [analysisRunId], references: [id], onDelete: SetNull)
+  parent       Generation?          @relation("GenerationRewrites", fields: [parentGenerationId], references: [id], onDelete: Cascade)
+  rewrites     Generation[]         @relation("GenerationRewrites")
+  citations    GenerationCitation[]
+  exports      Export[]
+  segments     DocumentSegment[]
+  fullDocument FullDocument?        @relation("FullDocumentOutput")
+  versions     OutputVersion[]
+  corrections  CorrectionRound[]
+  sections     GenerationSection[]
 
   @@index([userId, createdAt])
   @@index([projectId, createdAt])
@@ -859,22 +883,22 @@ model CorrectionRound {
 
 /// An international monthly plan (USD, Flutterwave payment plan). Nigerian packages are one-time.
 model Subscription {
-  id                     String    @id @default(cuid())
-  userId                 String
+  id                      String    @id @default(cuid())
+  userId                  String
   /// "intl_student" | "intl_pro"
-  packageId              String
+  packageId               String
   /// "flutterwave"
-  processor              String    @default("flutterwave")
+  processor               String    @default("flutterwave")
   /// "active" | "attention" (renewal failed, grace) | "cancelled" (runs to period end) | "expired"
-  status                 String    @default("active")
-  processorSubscriptionId String?  @unique
-  processorPlanId        String?
-  customerEmail          String?
-  startsAt               DateTime  @default(now())
-  currentPeriodEnd       DateTime?
-  cancelledAt            DateTime?
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @updatedAt
+  status                  String    @default("active")
+  processorSubscriptionId String?   @unique
+  processorPlanId         String?
+  customerEmail           String?
+  startsAt                DateTime  @default(now())
+  currentPeriodEnd        DateTime?
+  cancelledAt             DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   payments Payment[]
@@ -886,36 +910,36 @@ model Subscription {
 /// A checkout: one or more packages (a bundle), a top-up, a group seat, a group conversion or a monthly
 /// plan. Built and priced on the server only. Kept as a financial record when the user is deleted.
 model Order {
-  id             String    @id @default(cuid())
-  userId         String?
+  id              String    @id @default(cuid())
+  userId          String?
   /// "package" | "bundle" | "topup" | "group_seat" | "group_convert" | "subscription"
-  kind           String
+  kind            String
   /// `OrderItem[]`: { packageId, priceMinor, coins }
-  items          Json
-  subtotalMinor  Int
+  items           Json
+  subtotalMinor   Int
   /// "bundle" | "group" | null
-  discountType   String?
-  discountMinor  Int       @default(0)
+  discountType    String?
+  discountMinor   Int       @default(0)
   /// Referral wallet credit applied (kobo).
-  creditMinor    Int       @default(0)
-  vatMinor       Int       @default(0)
-  totalMinor     Int
-  coins          Int
+  creditMinor     Int       @default(0)
+  vatMinor        Int       @default(0)
+  totalMinor      Int
+  coins           Int
   /// "NGN" | "USD"
-  currency       String
+  currency        String
   /// "paystack" | "flutterwave" | "credit" (paid entirely with wallet credit)
-  processor      String
+  processor       String
   /// "pending" | "paid" | "failed" | "refunded" | "cancelled"
-  status         String    @default("pending")
-  referralCode   String?
-  groupId        String?
-  groupSeatId    String?
+  status          String    @default("pending")
+  referralCode    String?
+  groupId         String?
+  groupSeatId     String?
   termsAcceptedAt DateTime?
-  paidAt         DateTime?
-  fulfilledAt    DateTime?
-  refundedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  paidAt          DateTime?
+  fulfilledAt     DateTime?
+  refundedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   payments     Payment[]
@@ -996,23 +1020,23 @@ model Entitlement {
 
 /// A group (Nigeria only): 3 to 10 students each buy a seat at the group price within 48 hours.
 model Group {
-  id          String   @id @default(cuid())
+  id         String    @id @default(cuid())
   /// Anonymous code shown in the Group Pool.
-  code        String   @unique
-  creatorId   String?
+  code       String    @unique
+  creatorId  String?
   /// "siwes" | "seminar" | "project"
-  packageId   String
+  packageId  String
   /// "open" | "full" | "expired"
-  status      String   @default("open")
+  status     String    @default("open")
   /// Distinct paying members (see `distinctPayers`).
-  paidCount   Int      @default(0)
+  paidCount  Int       @default(0)
   /// Held for manual review (shared devices or networks); seats do not activate while flagged.
-  flagged     Boolean  @default(false)
-  flagReason  String?
-  reviewedAt  DateTime?
-  expiresAt   DateTime
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  flagged    Boolean   @default(false)
+  flagReason String?
+  reviewedAt DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
   creator User?       @relation(fields: [creatorId], references: [id], onDelete: SetNull)
   seats   GroupSeat[]
@@ -1024,24 +1048,24 @@ model Group {
 
 /// One member's seat in a group. The Seat ID is bound to the verified email at payment.
 model GroupSeat {
-  id          String    @id @default(cuid())
-  groupId     String
-  userId      String
+  id               String    @id @default(cuid())
+  groupId          String
+  userId           String
   /// Personal Seat ID, entered under "Activate my plan".
-  seatId      String    @unique
+  seatId           String    @unique
   /// "pending" (not paid yet) | "paid" | "late" (paid after the group filled or closed) | "activated" | "converted" | "refunded"
-  status      String    @default("pending")
-  orderId     String?   @unique
-  paidAt      DateTime?
-  activatedAt DateTime?
-  phone       String?
+  status           String    @default("pending")
+  orderId          String?   @unique
+  paidAt           DateTime?
+  activatedAt      DateTime?
+  phone            String?
   payerFingerprint String?
-  deviceId    String?
-  ipHash      String?
+  deviceId         String?
+  ipHash           String?
   /// Reasons this seat raised a flag ("shared_device", "shared_network", "shared_card").
-  flags       String[]  @default([])
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  flags            String[]  @default([])
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1579,17 +1603,17 @@ model FaqItem {
 
 /// A chat with the support assistant (signed in or a visitor cookie).
 model ChatConversation {
-  id             String    @id @default(cuid())
+  id             String   @id @default(cuid())
   userId         String?
   visitorId      String?
   /// "bot" | "ticket" (passed to a person) | "closed"
-  status         String    @default("bot")
+  status         String   @default("bot")
   handoverReason String?
   satisfaction   Int?
   /// The assistant could not answer at least once (unanswered-questions list).
-  unanswered     Boolean   @default(false)
-  lastMessageAt  DateTime  @default(now())
-  createdAt      DateTime  @default(now())
+  unanswered     Boolean  @default(false)
+  lastMessageAt  DateTime @default(now())
+  createdAt      DateTime @default(now())
 
   user     User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
   messages ChatMessage[]

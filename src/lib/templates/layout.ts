@@ -14,9 +14,11 @@ import { formatGuideTemplate } from "./format-guide";
 import { instructionTemplate, instructionTexts, isEmptyDiff, parseFormatText, type TemplateDiff } from "./instruction";
 import { baseTemplateId, DOCUMENT_TYPE_BY_WORK_TYPE, libraryTemplate } from "./library";
 import { buildChain, resolveTemplate, type ResolveIssue } from "./resolve";
+import { docTypeProfile } from "@/lib/schools/profile";
+import { schoolLayer } from "./schools";
 import { cssLineHeight, type DocumentType, type Formatting, type FormattingDiff, type FrontItem, type ResolvedTemplate } from "./schema";
 
-export type CitationStyleId = "apa" | "harvard" | "mla" | "chicago" | "vancouver" | "ieee";
+export type CitationStyleId = "apa" | "harvard" | "mla" | "chicago" | "vancouver" | "ieee" | "unizik";
 
 /** Everything that prints: every output kind, plus the full document written chapter by chapter. */
 export const LAYOUT_KINDS = [...OUTPUT_KINDS, "full-document"] as const;
@@ -51,7 +53,11 @@ const CITATION: Record<CitationStyleId, FormattingDiff["citation"]> = {
   chicago: { style: "Chicago", edition: "17th", in_text_format: "author-date" },
   vancouver: { style: "Vancouver", edition: null, in_text_format: "numeric", sort_order: "order-of-appearance" },
   ieee: { style: "IEEE", edition: null, in_text_format: "numeric", sort_order: "order-of-appearance" },
+  unizik: { style: "other", edition: null, in_text_format: "author-date" },
 };
+
+/** Output kinds a school format applies to: the full document and the I.T. report. */
+const SCHOOL_KINDS = new Set<LayoutKind>(["full-document", "it-report"]);
 
 const TITLE_TYPES = new Set<FrontItem["type"]>(["title_page", "cover_page"]);
 /** Preliminary pages belong only to full documents and IT reports; other outputs are content plus References. */
@@ -68,9 +74,13 @@ export function resolveLayout(input: {
   diffs?: TemplateDiff[];
   /** The style the references print in; it decides formatting.citation's style and edition. */
   citationStyle?: CitationStyleId;
+  /** The project's school format (null or unknown: the default); a school adds a layer after the country layer. */
+  school?: string | null;
 }): DocumentLayout {
   const documentType = documentTypeFor(input.kind, input.workType);
   const chain = buildChain(baseTemplateId(documentType, input.country), libraryTemplate);
+  const schoolDoc = SCHOOL_KINDS.has(input.kind) ? docTypeProfile(input.school, input.kind === "it-report" ? "it-report" : input.workType) : undefined;
+  if (schoolDoc && input.school) chain.push(schoolLayer(resolveTemplate(chain), schoolDoc, chain[chain.length - 1].template_id, input.school));
   const guided = Boolean(input.guide && !isEmptyDiff(input.guide));
   if (guided) chain.push(formatGuideTemplate(input.guide!, chain[chain.length - 1].template_id));
   const diffs = (input.diffs ?? []).filter((d) => !isEmptyDiff(d));

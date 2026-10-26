@@ -6,7 +6,8 @@
  */
 import { z } from "zod";
 import { INSTRUCTION_RULES } from "@/lib/ai/prompts/brief";
-import { STYLE_RULES, systemPrompt } from "@/lib/ai/prompts/shared";
+import { documentPrompt, STYLE_RULES, WRITING_STANDARD } from "@/lib/ai/prompts/shared";
+import { profileDocType } from "@/lib/schools/profile";
 import { UNNUMBERED_CHAPTER_ID } from "@/lib/templates/schools";
 import { figuresBlock, figuresForChapter, type PromptFigure } from "@/lib/figures/prompt";
 import { CHECKS_MARKER } from "./fit";
@@ -29,7 +30,7 @@ const CHAPTER_FORMAT_HEAD = `Format:
 - Markdown. Start with the chapter heading line exactly as given in <chapter>, then one ### heading per section with the titles given, in the order given, and #### headings for sub-sections. Do not number headings (numbers are added when the document is laid out). No title page, contents, abstract, reference list or other chapter headings.
 - When <chapter> asks for only some of the chapter's sections, write only those sections, starting with the first of their ### headings, without the chapter heading unless told to include it.`;
 const CHAPTER_LENGTH = `- Keep within the word range given. Write full academic paragraphs, not bullet lists, except for objectives, research questions and hypotheses.`;
-const CHAPTER_FIGURES = `- Write a table caption on its own line just before its table (Table 2.1: …). Describe a figure only when it is in <student_chapters>, with its caption line (Figure 4.1: …), or when it is listed in <figures>, following the rules there.
+const CHAPTER_FIGURES = `- Caption each table on its own line just before it with a marker and a title, for example "{{table:growth}} Growth of enrolment, 2015 to 2020", and refer to the table in the text with the same marker ("as {{table:growth}} shows"). Never type a table number: the system numbers the tables and the mentions. Describe a figure only when it is in <student_chapters>, with its caption line (Figure 4.1: …), or when it is listed in <figures>, following the rules there.
 - Citations carry no page numbers beyond the labels; never write author names, years or a reference list yourself.`;
 
 const FULL_CHAPTER = [CHAPTER_TASK, CHAPTER_SOURCES_HEAD, CHAPTER_LITERATURE, CHAPTER_OWN_STUDY, CHAPTER_CONSISTENT, CHAPTER_OWN_METHOD, CHAPTER_DATA, CHAPTER_FORMAT_HEAD, CHAPTER_LENGTH, CHAPTER_FIGURES].join("\n");
@@ -47,6 +48,16 @@ const UNIZIK_CHAPTER = [
   `- The CONCLUSION (heading line given in <chapter>) is 3 to 4 paragraphs that draw together the earlier chapters: no new facts, no new sources and no citations.`,
   CHAPTER_FIGURES,
 ].join("\n");
+
+/** Unizik research project: the default chapter rules plus the format's own voice and chapter rules. */
+const UNIZIK_PROJECT_RULES = `Unizik format (these rules take precedence over the matching default rules above):
+- English, reporting in the past tense; original work. Paragraphs run on as indented blocks of prose; never bullet a paragraph of reasoning.
+- Chapter One is continuous paragraphs with no sub-headings: definitions, background, the concept, the problem statement, significance and knowledge gaps, ending with the aim as its last sentence.
+- Chapter Two is a current, purposeful review that justifies the objectives; leave out anything that does not serve that.
+- Chapter Three is in the third person with reproducible procedures, exact measurements and the statistical methods; Latin names in italics; non-routine materials are left to the Appendix.
+- Chapter Four states the significant findings concisely and refers to tables, figures and plates; never repeat table data in the text.
+- Chapter Five interprets the results, compares them with other studies and gives cited reasons for agreement or disagreement. The Conclusion is not a chapter: the major findings and inferences, with recommendations and further work where fitting.
+- Never number headings and never write "Chapter" for the Conclusion or the References.`;
 
 const FULL_PRELIMS = `You write two preliminary pages of a student's academic document: the dedication and the acknowledgements, in formal British English.
 Rules:
@@ -78,6 +89,7 @@ Rules:
 - Keep within the word limit given.
 - keywords: 4 to 6 key terms of the study, taken from the document.
 ${STYLE_RULES}
+${WRITING_STANDARD}
 Return only the JSON object required by the schema.`;
 
 const FULL_MEMORY = `You extract the facts a long academic document must stay consistent with, from one chapter in <chapter_text>.
@@ -103,6 +115,11 @@ Report only real problems of these kinds:
 For each problem give: chapter (the key of the chapter to fix, for example "ch5"), problem (one sentence), fix (one precise instruction to fix it in that chapter without inventing facts or results). Do not report other bracketed placeholders; they are intentional. Do not report style preferences. Return an empty list when there are no problems.
 Return only the JSON object required by the schema.`;
 
+const UNIZIK_PROJECT_ABSTRACT = FULL_ABSTRACT.replace(
+  "as one paragraph (or two at most) of continuous prose.",
+  "as one paragraph of continuous prose of 250 to 300 words: the problem in a sentence, the aim, the method briefly, mainly the results, and the implications or conclusion and recommendations.",
+);
+
 const UNIZIK_ABSTRACT = FULL_ABSTRACT.replace(
   "- Use only what is in <project_memory> and <chapter_outlines>: the problem, the aim and objectives, the method, the key findings with their numbers exactly as given, the conclusion and the main recommendation. Never invent results, numbers, samples or settings; where a needed fact is missing write a placeholder in square brackets, for example [Sample size].",
   "- Use only what is in <project_memory> and <chapter_outlines>: the topic, the aspects the review covers and its main points, and the conclusion. The paper is a literature review with no study of its own: never mention a method, sample, findings or recommendations of one, and never invent facts or numbers.",
@@ -114,8 +131,8 @@ const UNIZIK_CONSISTENCY = FULL_CONSISTENCY.replace(
 );
 
 export const FULL_DOCUMENT_PROMPTS = {
-  "full-chapter": systemPrompt(FULL_CHAPTER),
-  "full-chapter-sonnet": systemPrompt(FULL_CHAPTER),
+  "full-chapter": documentPrompt(FULL_CHAPTER),
+  "full-chapter-sonnet": documentPrompt(FULL_CHAPTER),
   "full-prelims": FULL_PRELIMS,
   "full-fit-upload": FULL_FIT_UPLOAD,
   "full-abstract": FULL_ABSTRACT,
@@ -124,12 +141,24 @@ export const FULL_DOCUMENT_PROMPTS = {
 } as const;
 
 /** The system prompt of a full-document task, with the school's chapter instructions when the project has one (Unizik); the default otherwise. */
-export function fullSystemPrompt(task: keyof typeof FULL_DOCUMENT_PROMPTS, school?: string | null): string {
+export function fullSystemPrompt(task: keyof typeof FULL_DOCUMENT_PROMPTS, school?: string | null, workType?: string | null): string {
   if (school !== "unizik") return FULL_DOCUMENT_PROMPTS[task];
+  // The research project keeps the default chapter instructions (it reports a study of its own) and adds the Unizik rules.
+  if (profileDocType(workType) === "research-project") {
+    switch (task) {
+      case "full-chapter":
+      case "full-chapter-sonnet":
+        return documentPrompt(FULL_CHAPTER, UNIZIK_PROJECT_RULES);
+      case "full-abstract":
+        return UNIZIK_PROJECT_ABSTRACT;
+      default:
+        return FULL_DOCUMENT_PROMPTS[task];
+    }
+  }
   switch (task) {
     case "full-chapter":
     case "full-chapter-sonnet":
-      return systemPrompt(UNIZIK_CHAPTER);
+      return documentPrompt(UNIZIK_CHAPTER);
     case "full-abstract":
       return UNIZIK_ABSTRACT;
     case "full-consistency":

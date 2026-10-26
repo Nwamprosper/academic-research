@@ -10,7 +10,7 @@
 export const FIGURE_TOKEN_RE = /\[\[figure:([A-Za-z0-9_-]{1,40})\]\]/g;
 export const FIGREF_TOKEN_RE = /\[\[figref:([A-Za-z0-9_-]{1,40})\]\]/g;
 const PLACEMENT_LINE_RE = /^[ \t]*\[\[figure:([A-Za-z0-9_-]{1,40})\]\][ \t]*$/;
-const CHAPTER_RE = /^##\s+(?:Chapter\s+(\d+|[IVXLC]+)\b)?/i;
+export const CHAPTER_RE = /^##\s+(?:Chapter\s+(\d+|[IVXLC]+)\b)?/i;
 
 export type FigureView = {
   id: string;
@@ -36,7 +36,7 @@ export function captionSeparator(labelStyle: string): string {
 
 const ROMAN: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100 };
 
-function chapterNumber(value: string): number {
+export function chapterNumber(value: string): number {
   if (/^\d+$/.test(value)) return Number(value);
   let total = 0;
   const chars = value.toUpperCase().split("");

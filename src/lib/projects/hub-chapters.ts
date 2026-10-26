@@ -10,7 +10,7 @@ import { isGuidedWorkType, type WorkType } from "@/lib/work-types";
  * This is the one place the hub learns the chapter list, so a per-institution structure template plugs in here.
  */
 export async function hubChapters(
-  project: { id: string; projectType: string | null; formatCache: unknown; citationStyle: string | null },
+  project: { id: string; projectType: string | null; formatCache: unknown; citationStyle: string | null; schoolFormat?: string | null },
   brief: Brief | null,
   workType: WorkType,
 ): Promise<string[]> {

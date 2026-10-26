@@ -1,3 +1,4 @@
+import { dedupeChunks } from "./source-record";
 import { estimateTokens } from "./tokens";
 import { fileSourceKey, type ContextChunk, type DocumentSource, type FileMeta, type PaperMeta } from "./types";
 
@@ -138,8 +139,8 @@ export function buildContext({ papers, files = [], chunks, maxTokens }: BuildCon
   const known = new Set(entries.map((e) => e.key));
   const byKey = new Map<string, ContextChunk[]>();
   const seen = new Set<string>();
-  for (const chunk of chunks) {
-    if (!known.has(chunk.paperId)) continue;
+  // Identical and near-identical passages (the same paper held twice, or a preprint and its published copy) go in once.
+  for (const chunk of dedupeChunks(chunks.filter((c) => known.has(c.paperId)))) {
     const key = `${chunk.paperId}:${chunk.index}`;
     if (seen.has(key)) continue;
     seen.add(key);

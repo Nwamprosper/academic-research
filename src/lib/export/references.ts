@@ -12,6 +12,8 @@ import {
   type ReferencePaper,
 } from "@/lib/ai/citations";
 import { inTextLabelFor, isNewStyle, isNumericStyle, referencePartsFor } from "@/lib/ai/citation-styles";
+import { unizikReference } from "@/lib/citations/reference";
+import { docTypeProfile } from "@/lib/schools/profile";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import { fileIdOfRef, type SourceBasis, type StoredReference } from "@/lib/generation/types";
 
@@ -25,7 +27,7 @@ export type PrintReference = {
 };
 
 export function isCitationStyle(value: unknown): value is CitationStyleId {
-  return value === "harvard" || value === "apa" || value === "mla" || value === "chicago" || value === "vancouver" || value === "ieee";
+  return value === "harvard" || value === "apa" || value === "mla" || value === "chicago" || value === "vancouver" || value === "ieee" || value === "unizik";
 }
 
 export function buildPrintReferences(
@@ -51,7 +53,14 @@ export function buildPrintReferences(
     const n = numbers.get(ref.paperId) ?? 0;
     const inText = isNewStyle(style) ? inTextLabelFor(style, ref.inText, n) : style === "apa" ? apaInTextLabel(ref.inText) : ref.inText;
     if (!paper) return { ...base, inText, parts: { lead: ref.text, venue: null, tail: "" } };
-    const parts = isNewStyle(style) ? referencePartsFor(style, paper, n) : style === "apa" ? apaReferenceParts(paper, ref.inText) : harvardReferenceParts(paper, ref.inText);
+    const parts =
+      style === "unizik"
+        ? unizikReference(paper, /(\d{4}[a-z]?|n\.d\.[a-z]?)$/.exec(ref.inText)?.[1] ?? "n.d.")
+        : isNewStyle(style)
+          ? referencePartsFor(style, paper, n)
+          : style === "apa"
+            ? apaReferenceParts(paper, ref.inText)
+            : harvardReferenceParts(paper, ref.inText);
     return { ...base, inText, parts };
   });
 }
@@ -70,6 +79,14 @@ export function styleReferences(stored: StoredReference[], papers: Map<string, R
   });
 }
 
+/**
+ * The style a project's document prints in: the school's own style when its profile sets one for this work type
+ * (Unizik), otherwise the project's chosen style.
+ */
+export function citationStyleFor(project: { citationStyle: unknown; schoolFormat?: string | null; projectType?: string | null }): CitationStyleId {
+  return docTypeProfile(project.schoolFormat, project.projectType)?.citationStyle === "unizik" ? "unizik" : citationStyleOf(project.citationStyle);
+}
+
 /** The stored style value, or APA (the default) when it is missing or unknown. */
 export function citationStyleOf(value: unknown): CitationStyleId {
   return isCitationStyle(value) ? value : "apa";
@@ -80,7 +97,15 @@ export function citationStyleOf(value: unknown): CitationStyleId {
  * `appearance` (keys in order of first citation) the list follows that order instead.
  */
 export function referenceList(refs: PrintReference[], appearance?: string[]): PrintReference[] {
-  const cited = refs.filter((r) => r.cited);
+  // Safety net: two entries that print identically (the same work held twice) are listed once.
+  const printed = new Set<string>();
+  const cited = refs.filter((r) => {
+    if (!r.cited) return false;
+    const text = joinReferenceParts(r.parts);
+    if (printed.has(text)) return false;
+    printed.add(text);
+    return true;
+  });
   if (appearance) {
     const rank = new Map(appearance.map((key, i) => [key, i]));
     return [...cited].sort((a, b) => (rank.get(a.key) ?? Infinity) - (rank.get(b.key) ?? Infinity));

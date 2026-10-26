@@ -25,6 +25,8 @@ export const BRIEF_FIELDS = [
   "student_name",
   "matric_number",
   "supervisor",
+  "course_code",
+  "course_title",
   "training_organization",
   "location",
   "unit",
@@ -62,7 +64,7 @@ export const LONG_FIELDS: ReadonlySet<BriefField> = new Set(["tasks_or_activitie
 
 /** Form layout: fields grouped under headings. */
 export const BRIEF_GROUPS: { id: keyof typeof BRIEF_COPY.groups; fields: BriefField[] }[] = [
-  { id: "project", fields: ["project_type", "title_or_topic", "student_name", "matric_number", "supervisor"] },
+  { id: "project", fields: ["project_type", "title_or_topic", "student_name", "matric_number", "supervisor", "course_code", "course_title"] },
   { id: "institution", fields: ["institution", "faculty", "department", "programme", "level", "country"] },
   {
     id: "training",

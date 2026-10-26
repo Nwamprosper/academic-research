@@ -30,7 +30,7 @@ export type CoverKey = (typeof PERSON_FIELDS)[number] | "training_organization" 
 const LABELS = EXPORT_COPY.cover.labels;
 const PLACEHOLDERS = EXPORT_COPY.cover.placeholders;
 
-const PERSON_FIELDS = ["student_name", "matric_number", "programme", "level", "department", "faculty", "institution", "supervisor"] as const;
+const PERSON_FIELDS = ["student_name", "matric_number", "programme", "level", "department", "faculty", "institution", "supervisor", "course_code", "course_title"] as const;
 
 function field(label: string, value: string | undefined, placeholder: string): CoverField {
   const text = value?.trim() ?? "";
@@ -67,7 +67,9 @@ export function buildCover(input: {
   const person = PERSON_FIELDS.map((f) => field(LABELS[f], brief?.[f], PLACEHOLDERS[f]));
   const organisation = field(LABELS.training_organization, brief?.training_organization, PLACEHOLDERS.training_organization);
   const period = trainingPeriod(brief);
-  const fields: CoverField[] = kind === "it-report" ? [...person, organisation, period] : person;
+  // The plain cover lists the usual details; the course fields appear only where a template's title page asks for them.
+  const listed = person.filter((_, i) => !["course_code", "course_title"].includes(PERSON_FIELDS[i]));
+  const fields: CoverField[] = kind === "it-report" ? [...listed, organisation, period] : listed;
   const details = {
     ...Object.fromEntries(PERSON_FIELDS.map((f, i) => [f, person[i]])),
     training_organization: organisation,

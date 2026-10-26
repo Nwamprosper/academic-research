@@ -14,7 +14,9 @@ import { Button, Card, FormMessage, Input, Label, Textarea, buttonClass, cx } fr
 const D = FULL_DOCUMENT_COPY.details;
 const S = FULL_DOCUMENT_COPY.setup;
 
-export const DETAIL_FIELDS = ["title_or_topic", "student_name", "matric_number", "department", "faculty", "institution", "supervisor", "end_date"] as const;
+export const DETAIL_FIELDS = ["title_or_topic", "student_name", "matric_number", "department", "faculty", "institution", "supervisor", "end_date", "course_code", "course_title"] as const;
+/** Entered by the student only when their school's title page asks for them; never prefilled. */
+const COURSE_FIELDS: readonly DetailField[] = ["course_code", "course_title"];
 type DetailField = (typeof DETAIL_FIELDS)[number];
 
 const GROUPS: { id: keyof typeof D.groups; fields: DetailField[] }[] = [
@@ -29,7 +31,7 @@ const GROUPS: { id: keyof typeof D.groups; fields: DetailField[] }[] = [
 ];
 
 /** The simple details form of a full document: saves the brief, keeps the study choices, returns to setup. */
-export function ProjectDetailsForm({ projectId, brief, higherDegree }: { projectId: string; brief: Brief; higherDegree: boolean }) {
+export function ProjectDetailsForm({ projectId, brief, higherDegree, showCourse = false }: { projectId: string; brief: Brief; higherDegree: boolean; showCourse?: boolean }) {
   const router = useRouter();
   const setupHref = `/projects/${projectId}/documents/new`;
   const [values, setValues] = useState<Record<DetailField, string>>(
@@ -46,7 +48,8 @@ export function ProjectDetailsForm({ projectId, brief, higherDegree }: { project
     setChoices(readSetupChoices(projectId));
   }, [projectId]);
 
-  const filled = DETAIL_FIELDS.filter((f) => values[f].trim()).length;
+  const shown = DETAIL_FIELDS.filter((f) => showCourse || !COURSE_FIELDS.includes(f));
+  const filled = shown.filter((f) => values[f].trim()).length;
   const set = (field: DetailField) => (e: React.ChangeEvent<HTMLInputElement>) => setValues((v) => ({ ...v, [field]: e.target.value }));
 
   function save(e: React.FormEvent) {
@@ -77,17 +80,17 @@ export function ProjectDetailsForm({ projectId, brief, higherDegree }: { project
         <div className="h-2 flex-1 overflow-hidden rounded-full bg-sunken">
           <div
             className="h-full rounded-full bg-accent transition-[width] duration-300 motion-reduce:transition-none"
-            style={{ width: `${(filled / DETAIL_FIELDS.length) * 100}%` }}
+            style={{ width: `${(filled / shown.length) * 100}%` }}
           />
         </div>
-        <span className="shrink-0 text-xs font-medium text-muted">{D.progress(filled, DETAIL_FIELDS.length)}</span>
+        <span className="shrink-0 text-xs font-medium text-muted">{D.progress(filled, shown.length)}</span>
       </div>
 
       {GROUPS.map((group) => (
         <Card key={group.id}>
           <h2 className="text-base font-semibold text-ink">{D.groups[group.id]}</h2>
           <div className="mt-4 grid gap-4">
-            {group.fields.map((field) => {
+            {[...group.fields, ...(group.id === "school" && showCourse ? COURSE_FIELDS : [])].map((field) => {
               const required = field === "title_or_topic";
               const id = `detail-${field}`;
               return (

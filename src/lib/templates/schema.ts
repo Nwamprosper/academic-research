@@ -105,6 +105,10 @@ export const frontItemSchema = z.strictObject({
   abstract_keywords: z.boolean().optional(),
   content_hint: text(500).optional(),
   generate_from: z.enum(["headings", "table_captions", "figure_captions", "user_input", "ai_writer"]).optional(),
+  /** Certification, approval and declaration pages: the page's own wording, with {title} {name} {regno} {department} {faculty} {institution} {programme} {supervisor} filled from the student's details. */
+  text: text(1200).optional(),
+  /** Those pages' signature lines, in order. Absent: the page's usual lines. */
+  sign_off: z.array(z.enum(["student", "supervisor", "hod", "dean", "external"])).max(6).optional(),
 });
 export type FrontItem = z.infer<typeof frontItemSchema>;
 
@@ -238,6 +242,9 @@ export const TITLE_FIELDS = [
   "institution",
   "logo",
   "supervisor",
+  /** Course code and title, entered by the student (never prefilled). */
+  "course_code",
+  "course_title",
   "month_year",
   /** Academic session, e.g. "2025/2026 Session". */
   "session_year",
@@ -247,7 +254,9 @@ export type TitleField = (typeof TITLE_FIELDS)[number];
 
 export const titleBlockSchema = z.strictObject({
   field: z.enum(TITLE_FIELDS),
-  text: text(200).optional(),
+  text: text(400).optional(),
+  /** Printed before the value on one line ("SUPERVISOR: "); for fields that carry a single value. */
+  label: z.string().max(60).optional(),
   case: z.enum(["upper", "title", "as-entered"]).optional(),
   bold: z.boolean().optional(),
   size_pt: pt(8, 28).optional(),
@@ -295,6 +304,12 @@ const groups = {
     chapter_style: z.enum(CHAPTER_STYLES),
     section_style: z.enum(SECTION_STYLES),
     restart_page_numbers_at_chapter_one: z.boolean(),
+    /** The level under "1.1.1": "roman" prints (i), (ii) before those headings. Absent: none. */
+    fourth_level: z.enum(["roman", "none"]).optional(),
+    /** "1." instead of "1" before a top-level section heading. */
+    top_level_period: z.boolean().optional(),
+    /** The contents page lists three heading levels from the title page, each with its page from the real pagination. */
+    toc_page_numbers: z.boolean().optional(),
   }),
   tables_and_figures: z.strictObject({
     table_caption_position: z.enum(["above", "below"]),
@@ -303,6 +318,12 @@ const groups = {
     /** e.g. "Table 4.1:"; the character after the number is the separator printed after caption numbers. */
     caption_label_style: text(30),
     caption_font_size_pt: pt(8, 16),
+    /** "three-line": rules above and below the column headings and at the foot, no vertical lines. Absent: a full grid. */
+    table_style: z.enum(["grid", "three-line"]).optional(),
+    /** Table caption alignment; absent: centred. */
+    table_caption_align: z.enum(["left", "center"]).optional(),
+    /** Each table starts on its own page. */
+    table_on_own_page: z.boolean().optional(),
   }),
   header_footer: z.strictObject({ header_text: z.string().max(120).nullable(), footer_text: z.string().max(120).nullable() }),
   citation: z.strictObject({
@@ -311,6 +332,8 @@ const groups = {
     in_text_format: z.enum(["author-date", "numeric", "footnote"]),
     reference_list_title: text(60),
     hanging_indent: z.boolean(),
+    /** Hanging indent of reference entries in cm; absent: 1.27. */
+    hanging_indent_cm: cm.optional(),
     sort_order: z.enum(["alphabetical", "order-of-appearance"]),
   }),
   title_page: z.strictObject({ blocks: z.array(titleBlockSchema).max(30) }),

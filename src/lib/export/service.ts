@@ -22,7 +22,9 @@ import { EXPORT_MIME, isDocumentFormat, type DocumentFormat } from "./formats";
 import { appearanceOrder, buildPrintDocument, type PrintInput } from "./html";
 import { BrowserUnavailableError, renderPdf, type RenderTimings } from "./pdf";
 import { coverFor, exportFileName, loadReferencePapers } from "./queries";
-import { buildPrintReferences, citationStyleOf, isCitationStyle } from "./references";
+import { relabelReferences } from "@/lib/citations/relabel";
+import { UNIZIK_SPEC } from "@/lib/citations/render";
+import { buildPrintReferences, citationStyleFor, isCitationStyle } from "./references";
 import { ensurePublicCode, newWatermarkId, traceText } from "./trace";
 
 const E = EXPORT_COPY.errors;
@@ -85,7 +87,7 @@ export async function createExport(
       instructions: true,
       references: true,
       project: {
-        select: { id: true, topic: true, title: true, briefJson: true, briefConfirmedAt: true, citationStyle: true, projectType: true, formatCache: true },
+        select: { id: true, topic: true, title: true, briefJson: true, briefConfirmedAt: true, citationStyle: true, schoolFormat: true, projectType: true, formatCache: true },
       },
     },
   });
@@ -105,12 +107,12 @@ export async function createExport(
   if (output.task === FULL_DOCUMENT_TASK && !full) throw new ExportError(E.notFound, 404);
   const kind: LayoutKind = full ? "full-document" : outputKindOf(output.task);
   const { cover, brief } = full ?? coverFor(output.project, outputKindOf(output.task), output.question, now);
-  const style: CitationStyleId = isCitationStyle(input.style) ? input.style : citationStyleOf(output.project.citationStyle);
+  const style: CitationStyleId = isCitationStyle(input.style) ? input.style : citationStyleFor(output.project);
 
-  const stored = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
+  const storedRaw = (output.references as { entries?: StoredReference[] } | null)?.entries ?? [];
   const started = performance.now();
   const [paperMap, assets, resolved, figures] = await Promise.all([
-    loadReferencePapers(stored),
+    loadReferencePapers(storedRaw),
     format === "pdf" ? printAssets() : null,
     resolveProjectLayout({
       kind,
@@ -123,6 +125,11 @@ export async function createExport(
     }),
     printFigures(userId, input.projectId, output.content),
   ]);
+  // The Unizik style labels every cited source once for the whole document (also for outputs written before it, or I.T. reports).
+  const stored =
+    style === "unizik"
+      ? relabelReferences(storedRaw, new Map([...paperMap].map(([id, p]) => [id, { ...p, id }])), UNIZIK_SPEC)
+      : storedRaw;
   const layout = full ? frozenLayout(resolved.layout, full.template) : resolved.layout;
   const loadMs = Math.round(performance.now() - started);
 

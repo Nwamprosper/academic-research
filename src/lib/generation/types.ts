@@ -126,6 +126,8 @@ export function fileIdOfRef(key: string): string | null {
 export type StoredReference = {
   paperId: string;
   inText: string;
+  /** Corporate authors: the shorter label for mentions after the first ("WHO, 2004"). */
+  inTextLater?: string;
   /** Harvard reference text. */
   text: string;
   title: string;
@@ -170,25 +172,36 @@ export type StoredValidation = {
  */
 export const CITE_TOKEN_RE = /\[\[cite:([^\]]*)\]\]/g;
 
-export type CiteToken = { refs: { paperId: string; page: number | null }[]; invalid: number };
+export type CiteToken = {
+  refs: { paperId: string; page: number | null }[];
+  invalid: number;
+  /** Cite as "Odibo (2023)" rather than "(Odibo, 2023)"; written `~n` in the token. */
+  narrative?: boolean;
+};
 
 export function parseCiteToken(body: string): CiteToken {
   const refs: CiteToken["refs"] = [];
   let invalid = 0;
+  let narrative = false;
   for (const part of body.split("|")) {
     if (!part) continue;
     if (part.startsWith("!")) {
       invalid += Number(part.slice(1)) || 0;
       continue;
     }
+    if (part === "~n") {
+      narrative = true;
+      continue;
+    }
     const [paperId, page] = part.split("@");
     if (paperId) refs.push({ paperId, page: page && page !== "-" ? Number(page) : null });
   }
-  return { refs, invalid };
+  return narrative ? { refs, invalid, narrative } : { refs, invalid };
 }
 
 export function formatCiteToken(token: CiteToken): string {
   const parts = token.refs.map((r) => `${r.paperId}@${r.page ?? "-"}`);
   if (token.invalid) parts.push(`!${token.invalid}`);
+  if (token.narrative) parts.push("~n");
   return `[[cite:${parts.join("|")}]]`;
 }

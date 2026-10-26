@@ -23,7 +23,7 @@ const brief: Brief = {
 
 describe("project brief in prompts", () => {
   it("bumps the prompt version for the brief rules", () => {
-    expect(PROMPT_VERSION).toBe("2026-10-05.1");
+    expect(PROMPT_VERSION).toBe("2026-10-26.1");
   });
 
   it("sends the student's own description only when given, as primary material", () => {

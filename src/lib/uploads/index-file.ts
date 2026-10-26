@@ -3,6 +3,7 @@ import { forEachLimit } from "@/lib/concurrency";
 import { db } from "@/lib/db";
 import { embedIfEnabled, ensureEmbedded, INGEST_CONCURRENCY, writeChunks, type UsageRecord } from "@/lib/generation/store";
 import { readBlob } from "./blob";
+import { buildSourceRecord, contentFingerprint, extractDoi, missingFields } from "@/lib/rag/source-record";
 import { chunkDerived } from "./derived";
 
 const MAX_DERIVED_BYTES = 16 * 1024 * 1024;
@@ -23,17 +24,29 @@ export async function loadDerivedText(file: { derivedText: string | null; derive
 export async function indexProjectFile(fileId: string, usage: UsageRecord[] = []): Promise<boolean> {
   const file = await db.projectFile.findUnique({
     where: { id: fileId },
-    select: { id: true, status: true, pages: true, derivedText: true, derivedTextPath: true },
+    select: { id: true, projectId: true, status: true, pages: true, derivedText: true, derivedTextPath: true },
   });
   if (!file || file.status !== "ready") return false;
   const text = await loadDerivedText(file);
   if (!text?.trim()) return false;
 
-  const chunks = chunkDerived(text);
-  const embedded = await embedIfEnabled(
-    chunks.map((c) => c.text),
-    usage,
-  );
+  // One paper under two file names is one source: the later copy keeps no chunks of its own. The record read
+  // from the first page holds only what the text states (a DOI); the rest stays empty for the student to fill.
+  const contentHash = contentFingerprint(text);
+  const earlier = await db.document.findFirst({
+    where: { contentHash, duplicateOfId: null, projectFileId: { not: file.id }, projectFile: { projectId: file.projectId } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  const record = buildSourceRecord({ doi: extractDoi(text.slice(0, 4000)), fullText: true });
+  const sourceMeta = { ...record, missingFields: missingFields(record) };
+  const chunks = earlier ? [] : chunkDerived(text);
+  const embedded = chunks.length
+    ? await embedIfEnabled(
+        chunks.map((c) => c.text),
+        usage,
+      )
+    : null;
   const embeddingModel = embedded?.model ?? null;
   await db.$transaction(
     async (tx) => {
@@ -44,10 +57,22 @@ export async function indexProjectFile(fileId: string, usage: UsageRecord[] = []
           source: "upload",
           status: "ready",
           pageCount: file.pages,
+          contentHash,
+          duplicateOfId: earlier?.id ?? null,
+          sourceMeta,
           embeddingModel,
           extractedAt: new Date(),
         },
-        update: { status: "ready", pageCount: file.pages, embeddingModel, extractedAt: new Date(), error: null },
+        update: {
+          status: "ready",
+          pageCount: file.pages,
+          contentHash,
+          duplicateOfId: earlier?.id ?? null,
+          sourceMeta,
+          embeddingModel,
+          extractedAt: new Date(),
+          error: null,
+        },
         select: { id: true },
       });
       await writeChunks(tx, doc.id, chunks, embedded?.vectors ?? null);

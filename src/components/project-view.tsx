@@ -21,6 +21,7 @@ import { db } from "@/lib/db";
 import { relativeDay } from "@/lib/format";
 import { expireStaleGenerations } from "@/lib/generation/stale";
 import { fullDocumentOffer, fullDocumentOutputs } from "@/lib/full-document/offer";
+import { profileDocType } from "@/lib/schools/profile";
 import { schoolFor } from "@/lib/templates/schools";
 import { HIDDEN_TASKS, outputKindOf, outputTitle } from "@/lib/generation/types";
 import { isGuidedWorkType, isMaterialsFirst, normaliseWorkType } from "@/lib/work-types";
@@ -56,6 +57,7 @@ function toPaperItem(paper: Paper): PaperItem {
     abstract: paper.abstract,
     isOpenAccess: paper.isOpenAccess,
     oaPdfUrl: paper.isOpenAccess ? paper.oaPdfUrl : null,
+    missingFields: paper.missingFields,
   };
 }
 
@@ -65,7 +67,7 @@ function toPickItem(paper: Paper, tier: string): PickItem {
 
 /** What the app read from the project's format guide: its name, format line and chapters (cached readings only). */
 async function formatGuideView(
-  project: { id: string; projectType: string | null; formatCache: unknown; citationStyle: string | null },
+  project: { id: string; projectType: string | null; formatCache: unknown; citationStyle: string | null; schoolFormat?: string | null },
   brief: Brief | null,
 ): Promise<GuideView | null> {
   const { layout, guide } = await resolveProjectLayout({
@@ -91,7 +93,7 @@ async function loadFilesSection(userId: string, projectId: string) {
 /** The Figures panel: the project's figures and the chapters of its document (cached readings only). */
 async function loadFiguresSection(
   userId: string,
-  project: { id: string; projectType: string | null; formatCache: unknown; citationStyle: string | null },
+  project: { id: string; projectType: string | null; formatCache: unknown; citationStyle: string | null; schoolFormat?: string | null },
   brief: Brief | null,
 ): Promise<FiguresConfig> {
   const workType = normaliseWorkType(project.projectType);
@@ -198,7 +200,7 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
   const workTypeControl = (
     <>
       <WorkTypeSelect key={workType} projectId={project.id} value={workType} lockedTypes={lockedWorkTypes(plan)} />
-      {workType === "seminar-paper" && <SchoolFormatSelect projectId={project.id} value={schoolFor(project.schoolFormat)?.id ?? null} />}
+      {profileDocType(workType) && <SchoolFormatSelect projectId={project.id} value={schoolFor(project.schoolFormat)?.id ?? null} itReport={workType === "it-report"} />}
       <QualityTierSelect
         key={tier}
         projectId={project.id}

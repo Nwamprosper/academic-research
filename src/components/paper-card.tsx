@@ -43,6 +43,14 @@ export function PaperCard({
         {meta && <p className="mt-1 line-clamp-1 text-[0.8125rem] text-muted">{meta}</p>}
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <AccessBadge isOpenAccess={paper.isOpenAccess} oaPdfUrl={paper.oaPdfUrl} />
+          {paper.missingFields && paper.missingFields.length > 0 && (
+            <span
+              title={`Reference details missing: ${paper.missingFields.join(", ")}`}
+              className="inline-flex items-center rounded-full border border-line px-2 py-0.5 font-semibold text-muted"
+            >
+              Incomplete details
+            </span>
+          )}
           {paper.oaPdfUrl && (
             <a
               href={paper.oaPdfUrl}

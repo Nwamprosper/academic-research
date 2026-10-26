@@ -1,3 +1,5 @@
+import { GenerationChecklist } from "@/components/generation-checklist";
+import type { CheckItem } from "@/lib/format/check";
 import { QualityPanel } from "@/components/quality-panel";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -28,7 +30,7 @@ import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { db } from "@/lib/db";
 import { listExports, loadReferencePapers } from "@/lib/export/queries";
 import { appearanceOrder } from "@/lib/export/html";
-import { citationStyleOf, styleReferences } from "@/lib/export/references";
+import { citationStyleFor, styleReferences } from "@/lib/export/references";
 import { frontContentOf } from "@/lib/full-document/print";
 import { getDocumentView, planOf } from "@/lib/full-document/runner";
 import { documentNounFor, isChapteredWorkType } from "@/lib/full-document/types";
@@ -66,7 +68,7 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
       templateSnapshot: true,
       setup: true,
       segments: { where: { key: { in: ["prelims", "abstract"] } }, select: { key: true, rawContent: true } },
-      project: { select: { id: true, projectType: true, formatCache: true, citationStyle: true } },
+      project: { select: { id: true, projectType: true, formatCache: true, citationStyle: true, schoolFormat: true } },
     },
   });
   const chaptered = isChapteredWorkType(doc.workType);
@@ -96,8 +98,8 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
   const output = view.outputId
     ? await db.generation.findFirst({ where: { id: view.outputId, userId: user.id }, select: { id: true, content: true, references: true, validation: true } })
     : null;
-  const style = citationStyleOf(doc.project.citationStyle);
-  const storedRefs = (output?.references as { entries?: StoredReference[]; ownChapters?: string[] } | null) ?? null;
+  const style = citationStyleFor({ ...doc.project, projectType: doc.workType });
+  const storedRefs = (output?.references as { entries?: StoredReference[]; ownChapters?: string[]; notes?: string[]; checklist?: CheckItem[] } | null) ?? null;
   const entries = storedRefs?.entries ?? [];
   const refs = output ? (style === "harvard" ? entries : styleReferences(entries, await loadReferencePapers(entries), style, appearanceOrder(output.content ?? ""))) : [];
   const cited = refs.filter((r) => r.cited);
@@ -189,6 +191,10 @@ export default async function FullDocumentPage({ params, searchParams }: Params)
       {output?.content && view.status === "complete" && (output.validation as StoredValidation | null)?.quality && (
         <QualityPanel quality={(output.validation as StoredValidation).quality!} outputId={output.id} />
       )}
+
+      {output?.content && view.status === "complete" && (storedRefs?.checklist?.length || storedRefs?.notes?.length) ? (
+        <GenerationChecklist checklist={storedRefs.checklist ?? []} notes={storedRefs.notes ?? []} />
+      ) : null}
 
       {output?.content && prices && (
         <div className="mt-8 space-y-6">

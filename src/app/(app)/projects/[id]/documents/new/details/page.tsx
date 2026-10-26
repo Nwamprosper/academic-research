@@ -1,3 +1,5 @@
+import { profileDocType } from "@/lib/schools/profile";
+import { schoolOf } from "@/lib/templates/schools";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -24,6 +26,7 @@ export default async function ProjectDetailsPage({ params }: { params: Promise<{
       title: true,
       topic: true,
       projectType: true,
+      schoolFormat: true,
       briefJson: true,
       briefConfirmedAt: true,
     },
@@ -46,7 +49,7 @@ export default async function ProjectDetailsPage({ params }: { params: Promise<{
         <p className="mt-2 text-sm leading-relaxed text-muted">{D.lead}</p>
       </header>
       <div className="mt-6">
-        <ProjectDetailsForm projectId={projectId} brief={brief} higherDegree={isHigherDegree(project.projectType ?? "")} />
+        <ProjectDetailsForm projectId={projectId} brief={brief} higherDegree={isHigherDegree(project.projectType ?? "")} showCourse={schoolOf(project.projectType, project.schoolFormat) !== null && profileDocType(project.projectType) === "seminar-paper"} />
       </div>
     </div>
   );

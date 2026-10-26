@@ -117,6 +117,7 @@ const fakeDb = {
   usageEvent: model("usageEvent"),
   projectFile: model("projectFile"),
   project: model("project"),
+  paper: model("paper"),
   $transaction: vi.fn(async (arg: unknown) => (typeof arg === "function" ? (arg as (tx: unknown) => unknown)(fakeDb) : Promise.all(arg as Promise<unknown>[]))),
 };
 

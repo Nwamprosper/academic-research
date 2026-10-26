@@ -68,6 +68,7 @@ export async function setupView(userId: string, projectId: string): Promise<Setu
       briefJson: true,
       briefConfirmedAt: true,
       citationStyle: true,
+      schoolFormat: true,
       user: { select: { plan: true } },
       _count: { select: { savedPapers: { where: { tier: "core" } } } },
     },
