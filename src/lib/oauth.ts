@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
+import { sendWelcomeEmail } from "@/lib/email/send";
 import { formatName } from "@/lib/format-name";
 import { OAUTH_PROVIDERS, type OAuthProviderId } from "@/lib/oauth-providers";
 import { attachReferralFromCookie } from "@/lib/referrals/cookie";
@@ -71,6 +72,7 @@ export async function linkOAuthAccount(identity: OAuthIdentity): Promise<LinkRes
         });
         await tx.account.create({ data: { userId: user.id, provider, providerAccountId } });
       });
+      await sendWelcomeEmail(user.id);
       return { ok: true, userId: user.id };
     }
     if (user) {
@@ -92,6 +94,7 @@ export async function linkOAuthAccount(identity: OAuthIdentity): Promise<LinkRes
     },
   });
   await attachReferralFromCookie(user.id).catch(() => false);
+  if (verifiedEmail) await sendWelcomeEmail(user.id);
   return { ok: true, userId: user.id };
 }
 

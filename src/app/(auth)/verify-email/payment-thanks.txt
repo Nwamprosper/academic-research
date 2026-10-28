@@ -1,0 +1,15 @@
+Thank you for subscribing, {{firstName}}.
+
+We have received your payment and your {{planName}} plan is now active. Keep this email as your receipt.
+
+Plan: {{planName}}
+Amount paid: {{amount}}
+Date: {{paidAt}}
+Reference: {{reference}}
+
+Open Libresci: {{startUrl}}
+
+Questions about your payment? Reply to this email or write to info@libresci.com and quote your reference.
+
+The Libresci team
+Open science, free to read. libresci.com

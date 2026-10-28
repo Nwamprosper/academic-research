@@ -1,0 +1,14 @@
+Welcome to Libresci, {{firstName}}.
+
+Your research workspace is ready. Libresci helps you search real academic sources, choose the papers you trust, and receive your work written only from them, with every citation checked.
+
+1. Start with a topic. Type what you are researching. Libresci opens a project for it.
+2. Choose your papers. Search real academic sources and pick the ones you trust.
+3. Receive your work. Get summaries, literature reviews and answers written from your selected papers.
+
+Start a project: {{startUrl}}
+
+Need help? Reply to this email or write to info@libresci.com.
+
+The Libresci team
+Open science, free to read. libresci.com

@@ -1662,3 +1662,15 @@ model AdminStaff {
   updatedAt   DateTime  @updatedAt
   revokedAt   DateTime?
 }
+
+/// One row per lifecycle email sent ("welcome" | "start-work" | "payment-thanks"), so each goes out once.
+model EmailEvent {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  type      String
+  dedupeKey String   @map("dedupe_key")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, type, dedupeKey])
+  @@map("email_events")
+}

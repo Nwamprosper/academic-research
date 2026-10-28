@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { emailConfigured, sendVerificationEmail } from "@/lib/email";
+import { sendWelcomeEmail } from "@/lib/email/send";
 import { createResetToken, hashToken } from "@/lib/tokens";
 
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
@@ -64,5 +65,6 @@ export async function verifyEmailToken(token: string): Promise<boolean> {
     db.verificationToken.update({ where: { id: record.id }, data: { usedAt: now } }),
     db.verificationToken.deleteMany({ where: { userId: record.userId, usedAt: null } }),
   ]);
+  await sendWelcomeEmail(record.userId);
   return true;
 }

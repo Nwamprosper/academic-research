@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@prisma/client", "@prisma/adapter-pg", "pg", "puppeteer-core", "@sparticuz/chromium", "pptxgenjs"],
   // The PDF export reads these at runtime (not imported), so they must be traced into its function.
   outputFileTracingIncludes: {
+    // Lifecycle email templates are read from disk at runtime.
+    "/*": ["./src/app/(auth)/verify-email/*.{html,txt}"],
     "/api/projects/\\[id\\]/outputs/\\[outputId\\]/export": [
       "./node_modules/@sparticuz/chromium/bin/**/*",
       "./node_modules/katex/dist/katex.min.css",
