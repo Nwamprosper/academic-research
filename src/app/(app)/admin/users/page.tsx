@@ -5,7 +5,7 @@ import { DataTable, DetailList, Drawer, ExportLink, FilterTabs, hrefWith, PageHe
 import { Button, Input } from "@/components/ui";
 import { eraseUserAction, goodwillAction, resendVerificationAdminAction, resetSessionsAction, restoreAction, revealAction, suspendAction } from "@/lib/actions/admin-users";
 import { requireAdmin } from "@/lib/admin/access";
-import { maskEmail, maskName, maskPhone } from "@/lib/admin/mask";
+import { maskPhone } from "@/lib/admin/mask";
 import { can } from "@/lib/admin/permissions";
 import { ERASED_EMAIL_DOMAIN, listUsers, revealToken, userDetail, type UserFilter } from "@/lib/admin/users";
 import { getPricing } from "@/lib/billing/config";
@@ -55,7 +55,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
         rowKey={(r) => r.id}
         rowHref={(r) => hrefWith("/admin/users", params, { open: r.id, reveal: null })}
         columns={[
-          { label: U.cols.account, primary: true, cell: (r) => maskEmail(r.email) || r.id },
+          { label: U.cols.account, primary: true, cell: (r) => (r.name ? `${r.name} · ${r.email ?? r.id}` : (r.email ?? r.id)) },
           { label: U.cols.plan, cell: (r) => <StatusPill status={r.suspendedAt ? "suspended" : r.plan === "paid" ? "paid" : "free"} label={r.suspendedAt ? U.filters.suspended : r.plan === "paid" ? U.filters.paid : U.filters.free} /> },
           { label: U.cols.coins, align: "right", cell: (r) => ((r.wallet?.balance ?? 0) + (r.wallet?.monthBalance ?? 0)).toLocaleString("en-GB") },
           { label: U.cols.spent, align: "right", hideOnMobile: true, cell: (r) => (r.wallet?.spentTotal ?? 0).toLocaleString("en-GB") },
@@ -67,7 +67,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
       <Pager path="/admin/users" params={params} page={page} hasNext={hasNext} />
 
       {detail && (
-        <Drawer title={revealed ? (detail.email ?? detail.id) : maskEmail(detail.email) || detail.id} closeHref={closeHref}>
+        <Drawer title={detail.email ?? detail.id} closeHref={closeHref}>
           {detail.suspendedAt && (
             <p className="rounded-lg bg-danger-bg px-3 py-2 text-sm text-danger">{U.suspendedSince(formatResetDate(detail.suspendedAt.toISOString()), detail.suspendReason)}</p>
           )}
@@ -86,8 +86,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
           >
             <DetailList
               items={[
-                [U.name, revealed ? detail.name : maskName(detail.name)],
-                [U.email, revealed ? (detail.email ?? "–") : maskEmail(detail.email) || "–"],
+                [U.name, detail.name ?? "–"],
+                [U.email, detail.email ?? "–"],
                 [U.phone, detail.phone ? (revealed ? detail.phone : maskPhone(detail.phone)) : "–"],
                 [U.verified, detail.emailVerified && !detail.reverifyRequiredAt ? U.yes : U.no],
                 [U.cols.plan, `${detail.plan}${detail.planRenewsAt ? ` · ${detail.planStatus} until ${formatResetDate(detail.planRenewsAt.toISOString())}` : ""}`],
