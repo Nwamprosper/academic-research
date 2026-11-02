@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 const BATCH = 50;
 
-/** Hourly (vercel.json cron): the start-work nudge for accounts over 24h old with no project, once each. */
+/** Daily (vercel.json cron): the start-work nudge for accounts over 24h old with no project, once each. */
 export async function GET(request: Request): Promise<Response> {
   if (!isAuthorisedCron(request.headers.get("authorization"), process.env.CRON_SECRET)) {
     return Response.json({ error: "Unauthorised" }, { status: 401, headers: { "cache-control": "no-store" } });
