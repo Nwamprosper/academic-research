@@ -19,7 +19,7 @@ import type { ActionId } from "@/lib/billing/defaults";
 import { GateError } from "@/lib/billing/errors";
 import { canPerform, chargeAction, reserveAction } from "@/lib/billing/gate";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
-import { figuresForWriting, promptFigure } from "@/lib/figures/service";
+import { figuresForWriting, placeOrganogram, promptFigure } from "@/lib/figures/service";
 import { expandSourceTables, sourceTablesForWriting } from "@/lib/figures/source-assets";
 import { promptTable } from "@/lib/figures/prompt";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
@@ -1044,7 +1044,10 @@ async function runGenerationStep(generationId: string, userId: string, emit: Emi
       model = written.model;
       regenerated = written.regenerated;
       content = toDisplayContent(written.text, written.report);
-      if (itReport) content = await expandSourceTables(content, userId, generation.projectId);
+      if (itReport) {
+        content = await expandSourceTables(content, userId, generation.projectId);
+        content = await placeOrganogram(content, userId, generation.projectId);
+      }
       rawContent = written.text;
       rows.push(...written.report.rows);
       validation = summariseReport(written.report, {

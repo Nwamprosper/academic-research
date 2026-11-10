@@ -113,6 +113,8 @@ const prepareSchema = z.object({
   role: z.literal("figure").optional(),
   /** With role "figure": the figure whose image this upload replaces. */
   figureId: z.string().min(1).max(40).optional(),
+  /** With role "figure": the company's organisational chart (JPG or PNG only; one per project). */
+  figureKind: z.literal("organogram").optional(),
 });
 
 /** `blob`: the browser uploads to Vercel Blob with a client token; `local`: it sends the bytes to `/api/uploads/[fileId]/local`. */
@@ -154,13 +156,17 @@ export async function prepareUpload(userId: string, body: unknown, now = new Dat
   if (reason) throw rejectReason(reason);
   const figure = input.role === "figure";
   if (figure && kind !== "image") throw new UploadError(FIGURES_COPY.errors.notImage, 400);
+  const organogram = figure && input.figureKind === "organogram";
+  if (organogram && !(/\.(png|jpe?g)$/i.test(input.name) && /^image\/(png|jpe?g)$/i.test(input.contentType || (/\.png$/i.test(input.name) ? "image/png" : "image/jpeg")))) {
+    throw new UploadError(FIGURES_COPY.errors.organogramType, 400);
+  }
 
   const fileId = randomUUID().replace(/-/g, "");
   const pathname = uploadPath(userId, project.id, fileId, sanitiseName(input.name));
   const contentType = canonicalMime(kind, input.name);
   if (figure) {
     try {
-      await claimFigureSlot(userId, project.id, fileId, input.figureId);
+      await claimFigureSlot(userId, project.id, fileId, input.figureId, organogram ? "organogram" : "photo");
     } catch (error) {
       if (error instanceof FigureError) throw new UploadError(error.message, error.status);
       throw error;

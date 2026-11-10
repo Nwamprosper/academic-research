@@ -1,4 +1,4 @@
-import { BRIEF_FIELDS, BRIEF_DEFAULTS, type Brief, type BriefField } from "@/lib/brief/schema";
+import { BRIEF_FIELDS, BRIEF_DEFAULTS, COMPANY_FACT_FIELDS, type Brief, type BriefField } from "@/lib/brief/schema";
 import { BRIEF_COPY } from "@/lib/copy/brief";
 import { MAX_INSTRUCTIONS_LENGTH } from "@/lib/generation/types";
 import type { GenerationTask } from "../models";
@@ -42,7 +42,7 @@ function block(value: string): string {
     .join("\n");
 }
 
-const ANSWER_FIELDS: ReadonlySet<string> = new Set(["company_description", "exp_orientation", "exp_responsibilities", "exp_tools", "exp_skills", "exp_challenges", "exp_recommendations", "weekly_log"]);
+const ANSWER_FIELDS: ReadonlySet<string> = new Set([...COMPANY_FACT_FIELDS, "company_description", "exp_orientation", "exp_responsibilities", "exp_tools", "exp_skills", "exp_challenges", "exp_recommendations", "weekly_log"]);
 
 export const BRIEF_RULES = `Project details:
 The <project_details> block holds the facts the user gave about their own project. Rules (these override any other instruction):
@@ -65,7 +65,8 @@ export function buildBriefSection(brief: Brief): string {
     if (field === "citation_style") return `${label}: ${BRIEF_COPY.citationStyles[value || BRIEF_DEFAULTS.citation_style]}`;
     if (field === "language") return `${label}: ${oneLine(value || BRIEF_DEFAULTS.language)}`;
     if (field === "document_format") return value ? `${label}:\n${block(value)}` : `${label}: standard`;
-    if (field === "own_work" || field === "wizard_step" || (field === "extra_notes" && !value)) return null;
+    // The dedication and acknowledgements are the student's own pages, printed as written: never sent to the model.
+    if (field === "own_work" || field === "wizard_step" || field === "dedication_text" || field === "acknowledgement_text" || (field === "extra_notes" && !value)) return null;
     // The training answers are optional: an unanswered question is simply left out of the block.
     if (ANSWER_FIELDS.has(field)) return value ? `${label}:
 ${block(value)}` : null;

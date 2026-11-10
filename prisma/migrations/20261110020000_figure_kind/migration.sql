@@ -1,0 +1,1 @@
+ALTER TABLE "Figure" ADD COLUMN "kind" TEXT NOT NULL DEFAULT 'photo';

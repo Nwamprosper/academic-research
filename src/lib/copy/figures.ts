@@ -52,6 +52,7 @@ export const FIGURES_COPY = {
   errors: {
     neutralCaption: "Photograph taken during the training",
     notImage: "Figures must be images: PNG, JPEG or WebP.",
+    organogramType: "The organisational chart must be a JPG, JPEG or PNG image.",
     tooMany: (max: number) => `A project can have at most ${max} figures. Remove one to add another.`,
     notFound: "This figure could not be found.",
     captionRequired: "Write a caption before confirming it.",

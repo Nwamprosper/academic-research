@@ -78,7 +78,7 @@ type SendOptions = {
   onPhase?: (phase: "uploading" | "checking") => void;
   onProgress?: (percent: number) => void;
   /** A figure image: a new figure, or the replacement image of `figureId`. */
-  figure?: { figureId?: string };
+  figure?: { figureId?: string; kind?: "organogram" };
 };
 
 export async function sendProjectFile(projectId: string, file: File, on: SendOptions = {}): Promise<SendResult> {
@@ -91,7 +91,7 @@ export async function sendProjectFile(projectId: string, file: File, on: SendOpt
 }
 
 async function sendProjectFileOnce(projectId: string, file: File, on: SendOptions): Promise<SendResult> {
-  const figure = on.figure ? { role: "figure", ...(on.figure.figureId ? { figureId: on.figure.figureId } : {}) } : {};
+  const figure = on.figure ? { role: "figure", ...(on.figure.figureId ? { figureId: on.figure.figureId } : {}), ...(on.figure.kind ? { figureKind: on.figure.kind } : {}) } : {};
   const prepared = await fetch("/api/uploads", {
     method: "POST",
     headers: { "content-type": "application/json" },

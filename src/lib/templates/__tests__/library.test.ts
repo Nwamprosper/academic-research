@@ -205,7 +205,7 @@ describe("template library", () => {
     const { t } = resolveType("siwes_report");
     const numbered = IT_REPORT_CHAPTERS.filter((c) => c.number != null);
     expect(t.structure.body.map((c) => c.title)).toEqual(numbered.map((c) => c.title));
-    expect(t.structure.front_matter.map((f) => f.type)).toEqual(["title_page", "declaration", "dedication", "acknowledgement", "abstract", "table_of_contents", "list_of_figures", "list_of_tables"]);
+    expect(t.structure.front_matter.map((f) => f.type)).toEqual(["title_page", "declaration", "dedication", "acknowledgement", "table_of_contents", "list_of_figures", "list_of_tables", "list_of_abbreviations"]);
     expect(t.structure.back_matter.map((b) => b.type)).toEqual(["references", "appendices"]);
     expect(t.formatting.page?.margins_cm).toMatchObject({ left: 2.5, right: 2, top: 2.5, bottom: 2 });
   });

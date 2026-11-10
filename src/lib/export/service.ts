@@ -10,6 +10,7 @@ import { fullDocumentPrint, frozenLayout } from "@/lib/full-document/print";
 import { outlineUnits } from "@/lib/corrections/outline";
 import { buildPageMap } from "@/lib/corrections/page-map";
 import { printFigures } from "@/lib/figures/service";
+import { frontPagesFor } from "@/lib/it-report/front-pages";
 import { FULL_DOCUMENT_TASK, HIDDEN_TASKS, outputKindOf, type StoredReference } from "@/lib/generation/types";
 import { extractPdfPages } from "@/lib/rag/extract";
 import type { LayoutKind } from "@/lib/templates/layout";
@@ -141,6 +142,13 @@ export async function createExport(
     style,
     layout,
     ...(full ? { frontContent: full.frontContent, appendices: full.appendices } : {}),
+    // An industrial-training report prints the student's dedication and acknowledgements (or the editable draft).
+    ...(kind === "it-report" && brief
+      ? (() => {
+          const pages = frontPagesFor(brief);
+          return { frontContent: { dedication: pages.dedication, acknowledgement: pages.acknowledgement } };
+        })()
+      : {}),
     trace: traceText(publicCode, watermarkId),
     figures,
   };

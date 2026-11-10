@@ -12,6 +12,7 @@ import { addStorage, releaseStorage } from "@/lib/uploads/storage";
 import type { PptxFigure } from "@/lib/presentation/pptx";
 import { captionLine, placedFigureIds, type FigureView } from "./markdown";
 import { prepareFigure } from "./image";
+import { insertOrganogramToken } from "./organogram";
 import type { PromptFigure } from "./prompt";
 import {
   FIGURE_WARNINGS,
@@ -28,6 +29,7 @@ import {
 } from "./types";
 
 export const FIGURE_CAPTION_TASK = "figure-caption" as const;
+export type FigureKind = "photo" | "organogram";
 const E = FIGURES_COPY.errors;
 
 export class FigureError extends Error {
@@ -40,14 +42,21 @@ export class FigureError extends Error {
 }
 
 /** Called while preparing a figure upload: a new figure (within the limit) or a replacement for one. */
-export async function claimFigureSlot(userId: string, projectId: string, fileId: string, replaceId?: string | null): Promise<void> {
+export async function claimFigureSlot(userId: string, projectId: string, fileId: string, replaceId?: string | null, kind: FigureKind = "photo"): Promise<void> {
+  if (kind === "organogram") {
+    // One organisational chart per project: a new upload replaces the current one.
+    const current = await db.figure.findFirst({ where: { projectId, userId, kind: "organogram" }, select: { id: true } });
+    if (current) await db.figure.update({ where: { id: current.id }, data: { pendingFileId: fileId } });
+    else await db.figure.create({ data: { userId, projectId, fileId, kind: "organogram", chapter: 2, captionConfirmed: true, rightsConfirmed: true } });
+    return;
+  }
   if (replaceId) {
     const figure = await db.figure.findFirst({ where: { id: replaceId, userId, projectId }, select: { id: true, pendingFileId: true } });
     if (!figure) throw new FigureError(E.notFound, 404);
     await db.figure.update({ where: { id: figure.id }, data: { pendingFileId: fileId } });
     return;
   }
-  const count = await db.figure.count({ where: { projectId, userId } });
+  const count = await db.figure.count({ where: { projectId, userId, kind: "photo" } });
   if (count >= MAX_FIGURES) throw new FigureError(E.tooMany(MAX_FIGURES));
   await db.figure.create({ data: { userId, projectId, fileId, order: count } });
 }
@@ -105,15 +114,16 @@ export async function processFigureFile(file: FigureFile, original: Uint8Array):
   });
   if (path !== file.blobPath) await deleteBlobs([file.blobPath], { fileId: file.id });
 
-  const reading = await readFigure(file.userId, prepared.data);
-  const warnings: FigureWarning[] = [...prepared.warnings];
+  const figure = await db.figure.findFirst({ where: { OR: [{ fileId: file.id }, { pendingFileId: file.id }] }, select: { id: true, fileId: true, pendingFileId: true, kind: true } });
+  if (!figure) return;
+  // An organisational chart needs no caption suggestion or content checks (no AI call).
+  const reading = figure.kind === "organogram" ? null : await readFigure(file.userId, prepared.data);
+  const warnings: FigureWarning[] = figure.kind === "organogram" ? [] : [...prepared.warnings];
   if (reading?.people) warnings.push("people");
   if (reading?.confidential) warnings.push("confidential");
   if (reading?.text) warnings.push("text");
   const image = { width: prepared.width, height: prepared.height, warnings, suggestedCaption: reading?.caption ?? null };
 
-  const figure = await db.figure.findFirst({ where: { OR: [{ fileId: file.id }, { pendingFileId: file.id }] }, select: { id: true, fileId: true, pendingFileId: true } });
-  if (!figure) return;
   if (figure.pendingFileId === file.id) {
     // A replacement: the figure keeps its id, caption and place in the text; only the image changes.
     await db.figure.update({ where: { id: figure.id }, data: { ...image, fileId: file.id, pendingFileId: null } });
@@ -138,8 +148,8 @@ function statusOf(file: { status: string } | undefined): FigureStatus {
 const isWarning = (w: string): w is FigureWarning => (FIGURE_WARNINGS as readonly string[]).includes(w);
 
 /** The project's figures for its owner, in order, with the state of their images. */
-export async function listFigures(userId: string, projectId: string): Promise<FigureItem[]> {
-  const figures = await db.figure.findMany({ where: { userId, projectId }, orderBy: [{ order: "asc" }, { createdAt: "asc" }] });
+export async function listFigures(userId: string, projectId: string, kind: FigureKind | "all" = "photo"): Promise<FigureItem[]> {
+  const figures = await db.figure.findMany({ where: { userId, projectId, ...(kind === "all" ? {} : { kind }) }, orderBy: [{ order: "asc" }, { createdAt: "asc" }] });
   const fileIds = figures.flatMap((f) => [f.fileId, f.pendingFileId]).filter((id): id is string => Boolean(id));
   const files = fileIds.length
     ? await db.projectFile.findMany({ where: { id: { in: fileIds }, userId }, select: { id: true, status: true, error: true } })
@@ -250,8 +260,37 @@ export function promptFigure(f: FigureItem): PromptFigure {
 
 /** Every figure of the project as the renderer needs it (deleted images show a placeholder). */
 export async function figureViews(userId: string, projectId: string): Promise<(FigureView & { src: string | null })[]> {
-  return (await listFigures(userId, projectId)).map((f) => ({ id: f.id, caption: f.caption, credit: f.credit, hasImage: f.status === "ready", src: f.src }));
+  const [figures, organogram] = await Promise.all([listFigures(userId, projectId, "all"), organogramState(userId, projectId)]);
+  return figures.map((f) => ({ id: f.id, caption: f.id === organogram?.id ? organogram.caption : f.caption, credit: f.credit, hasImage: f.status === "ready", src: f.src }));
 }
+
+/** The caption printed under the company's organisational chart. */
+export function organogramCaption(company: string): string {
+  return `Organizational Structure of ${company.trim() || "[Company name]"}`;
+}
+
+/** The project's organisational chart (if any) with the caption built from the current company name. */
+export async function organogramState(userId: string, projectId: string): Promise<{ id: string; caption: string } | null> {
+  const figure = await db.figure.findFirst({ where: { userId, projectId, kind: "organogram" }, select: { id: true } });
+  if (!figure) return null;
+  const project = await db.project.findFirst({ where: { id: projectId, userId }, select: { briefJson: true } });
+  const company = (project?.briefJson as { training_organization?: unknown } | null)?.training_organization;
+  return { id: figure.id, caption: organogramCaption(typeof company === "string" ? company : "") };
+}
+
+/**
+ * Places the organisational chart in the company profile chapter (Chapter Two): at the end of its
+ * "Organisational Structure" subsection when there is one, else at the end of the chapter. Nothing changes
+ * without an uploaded chart or when the chart is already placed. Deterministic: no AI is involved.
+ */
+export async function placeOrganogram(markdown: string, userId: string, projectId: string): Promise<string> {
+  const organogram = await organogramState(userId, projectId);
+  if (!organogram || markdown.includes(`[[figure:${organogram.id}]]`)) return markdown;
+  const ready = (await listFigures(userId, projectId, "organogram"))[0];
+  if (!ready || ready.status !== "ready") return markdown;
+  return insertOrganogramToken(markdown, organogram.id);
+}
+
 
 /** The project's usable figures as presentation slides, numbered in order ("Figure 1: …"). */
 export async function deckFigures(userId: string, projectId: string): Promise<PptxFigure[]> {
@@ -280,6 +319,7 @@ export async function printFigures(userId: string, projectId: string, markdown: 
 
 async function printFiguresById(userId: string, projectId: string, ids: string[]): Promise<PrintFigure[]> {
   const figures = await db.figure.findMany({ where: { id: { in: ids }, userId, projectId } });
+  const organogram = figures.some((f) => f.kind === "organogram") ? await organogramState(userId, projectId) : null;
   const files = await db.projectFile.findMany({
     where: { id: { in: figures.map((f) => f.fileId).filter((id): id is string => Boolean(id)) }, userId, status: "ready", role: "figure" },
     select: { id: true, blobPath: true, mime: true, bytes: true },
@@ -293,7 +333,7 @@ async function printFiguresById(userId: string, projectId: string, ids: string[]
         data && f.width && f.height && (file!.mime === "image/png" || file!.mime === "image/jpeg")
           ? { data, mediaType: file!.mime as "image/png" | "image/jpeg", width: f.width, height: f.height }
           : null;
-      return { id: f.id, caption: f.caption, credit: f.credit, hasImage: Boolean(image), image };
+      return { id: f.id, caption: f.id === organogram?.id ? organogram.caption : f.caption, credit: f.credit, hasImage: Boolean(image), image };
     }),
   );
 }

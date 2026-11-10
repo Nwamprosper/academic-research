@@ -412,12 +412,13 @@ function structureRoot(s: WorkStructure): RootSpec {
 /** Preliminary pages of a SIWES / IT report: the declaration is added after the title page by the Nigerian layer. */
 const SIWES_FRONT: FrontItem[] = [
   front("title_page", "required"),
-  front("dedication", "optional"),
+  front("dedication", "required"),
   front("acknowledgement", "required"),
-  front("abstract", "required", { abstract_word_limit: 300, abstract_keywords: false }),
   front("table_of_contents", "required", { generate_from: "headings" }),
   front("list_of_figures", "common", { generate_from: "figure_captions" }),
   front("list_of_tables", "common", { generate_from: "table_captions" }),
+  // Printed only when the report spells out abbreviations (the exporters leave it out otherwise).
+  front("list_of_abbreviations", "common"),
 ];
 
 /** Same chapter titles and order as `IT_REPORT_CHAPTERS` (src/lib/it-report/chapters.ts). */

@@ -21,6 +21,7 @@ import { unified } from "unified";
 import type { CitationStyleId } from "@/lib/ai/citations";
 import { EXPORT_COPY } from "@/lib/copy/export";
 import { OUTPUT_COPY } from "@/lib/copy";
+import { abbreviationsOf } from "@/lib/it-report/abbreviations";
 import { splitChapters, joinChapters } from "@/lib/it-report/report";
 import { captionSeparator, numberFigures, type FigureView } from "@/lib/figures/markdown";
 import { numberTables } from "@/lib/figures/tables";
@@ -442,11 +443,13 @@ function withTocId(type: string, html: string, on: boolean): string {
 function frontMatterHtml(input: PrintInput, layout: DocumentLayout, parts: Parts): string {
   const d = input.cover.details;
   const written = input.frontContent ?? {};
+  const abbreviations = input.kind === "it-report" ? abbreviationsOf(input.markdown) : [];
   const work = input.kind === "it-report" ? F.work.report : F.work.project;
   const department = d.department.placeholder ? detail(d.department) : escapeHtml(d.department.value.replace(/^department\s+of\s+/i, ""));
   const items = layout.front.filter((item) => {
     if (item.type === "list_of_tables") return parts.tables.length > 0;
     if (item.type === "list_of_figures") return parts.figures.length > 0;
+    if (item.type === "list_of_abbreviations" && input.kind === "it-report") return abbreviations.length > 0;
     return item.type !== "cover_page" && item.type !== "title_page";
   });
   const titleOf = (item: FrontItem) => item.title ?? DEFAULT_TITLES[item.type] ?? F.pages.title;
@@ -511,7 +514,12 @@ function frontMatterHtml(input: PrintInput, layout: DocumentLayout, parts: Parts
         case "list_of_figures":
           return listPage(title, parts.figures);
         case "list_of_abbreviations":
-          return frontPage(title, placeholderParagraph(F.abbreviationsPlaceholder));
+          return frontPage(
+            title,
+            abbreviations.length
+              ? abbreviations.map((a) => `<p class="abbreviation"><strong>${escapeHtml(a.short)}</strong>&emsp;${escapeHtml(a.full)}</p>`).join("")
+              : placeholderParagraph(F.abbreviationsPlaceholder),
+          );
         case "list_of_appendices":
           return frontPage(title, placeholderParagraph(F.appendicesPlaceholder));
         default:

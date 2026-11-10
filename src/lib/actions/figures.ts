@@ -35,6 +35,17 @@ export async function listFiguresAction(projectId: string): Promise<FigureItem[]
   return listFigures(user.id, id.data);
 }
 
+export type OrganogramView = { id: string; status: FigureItem["status"]; src: string | null; error: string | null; width: number | null; height: number | null };
+
+/** The company's organisational chart (Company step), for loading and polling while the image is prepared. */
+export async function organogramAction(projectId: string): Promise<OrganogramView | null> {
+  const user = await getCurrentUser();
+  const id = z.string().min(1).max(64).safeParse(projectId);
+  if (!user || !id.success) return null;
+  const [f] = await listFigures(user.id, id.data, "organogram");
+  return f ? { id: f.id, status: f.status, src: f.src, error: f.error, width: f.width, height: f.height } : null;
+}
+
 /** Saves the caption (confirmed by saving it), credit, rights and placement of a figure. */
 export async function saveFigureAction(figureId: string, form: FigureForm): Promise<FigureActionResult> {
   const user = await getCurrentUser();

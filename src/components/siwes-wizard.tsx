@@ -9,7 +9,8 @@ import { startGenerationAction } from "@/lib/actions/generations";
 import { PLANS_HREF } from "@/lib/billing/links";
 import { documentState, opensUpgradeScreen } from "@/lib/billing/locks";
 import { WALLET_EVENT, type NextStepPricing, type ReasonCode } from "@/lib/billing/types";
-import { EXPERIENCE_FIELDS, type Brief, type BriefField } from "@/lib/brief/schema";
+import { COMPANY_FACT_FIELDS, EXPERIENCE_FIELDS, maxLengthOf, type Brief, type BriefField } from "@/lib/brief/schema";
+import { acknowledgementDraft, dedicationDraft } from "@/lib/it-report/front-pages";
 import { NEXT_STEP_COPY, OUTPUT_COPY } from "@/lib/copy";
 import { COINS_COPY, suggestsUpgrade } from "@/lib/copy/coins";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
@@ -20,6 +21,7 @@ import { LockIcon } from "./icons";
 import { Loader } from "./loader";
 import type { ProjectPanelData } from "./next-step-bar";
 import { ProjectFiles, useProjectUploads } from "./project-files";
+import { OrganogramUpload } from "./organogram-upload";
 import { OutputList, type OutputItem } from "./project-outputs";
 import { Input, Label, Textarea, buttonClass, cx } from "./ui";
 import { useSafeTransition } from "./use-safe-transition";
@@ -32,8 +34,8 @@ const SAVE_DELAY_MS = 800;
 
 /** Fields saved on each step (the photos and write steps have none). */
 const STEP_FIELDS: BriefField[][] = [
-  ["student_name", "matric_number", "institution", "department", "level", "start_date", "end_date"],
-  ["training_organization", "location", "company_description", "unit"],
+  ["student_name", "matric_number", "institution", "faculty", "department", "programme", "level", "supervisor", "start_date", "end_date", "dedication_text", "acknowledgement_text"],
+  ["training_organization", "location", "company_description", "unit", ...COMPANY_FACT_FIELDS],
   [...EXPERIENCE_FIELDS, "weekly_log"],
   [],
   [],
@@ -168,19 +170,29 @@ export function SiwesWizard({
     }, () => setMessage({ text: ERROR_COPY.action, error: true }));
   }
 
+  /** The wording shown (and exported) for a preliminary page the student has not edited. */
+  function draftFor(name: BriefField): string {
+    if (name === "dedication_text") return dedicationDraft();
+    if (name === "acknowledgement_text") return acknowledgementDraft(values);
+    return "";
+  }
+
   function field(name: BriefField, long = false) {
     const id = `wiz-${name}`;
     const label = W.fields[name] ?? name;
+    const draft = draftFor(name);
     const common = {
       id,
-      value: values[name] ?? "",
+      // An untouched preliminary page shows its editable draft; it is saved only once the student edits it.
+      value: values[name] || draft,
       placeholder: W.hints[name],
       onChange: (e: { target: { value: string } }) => change(name, e.target.value),
     };
+    const max = maxLengthOf(name);
     return (
       <div key={name}>
         <Label htmlFor={id}>{label}</Label>
-        {long ? <Textarea {...common} rows={3} maxLength={1500} /> : <Input {...common} maxLength={200} />}
+        {long ? <Textarea {...common} rows={draft ? 6 : 3} maxLength={max} /> : <Input {...common} maxLength={max} />}
       </div>
     );
   }
@@ -237,13 +249,35 @@ export function SiwesWizard({
           <h2 className="text-base font-semibold text-ink">{title}</h2>
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">{hint}</p>
 
-          {step === 0 && <div className="mt-5 grid gap-4 sm:grid-cols-2">{STEP_FIELDS[0].map((f) => field(f))}</div>}
+          {step === 0 && (
+            <>
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">{STEP_FIELDS[0].filter((f) => f !== "dedication_text" && f !== "acknowledgement_text").map((f) => field(f))}</div>
+              <div className="mt-6 border-t border-line pt-5">
+                <h3 className="text-sm font-semibold text-ink">{W.prelimTitle}</h3>
+                <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">{W.prelimHint}</p>
+                <div className="mt-4 space-y-4">
+                  {field("dedication_text", true)}
+                  {field("acknowledgement_text", true)}
+                </div>
+              </div>
+            </>
+          )}
           {step === 1 && (
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               {field("training_organization")}
               {field("location")}
               <div className="sm:col-span-2">{field("company_description", true)}</div>
               {field("unit")}
+              {field("year_established")}
+              {field("founder_name")}
+              {field("year_registered")}
+              {field("staff_count")}
+              {field("company_director")}
+              {field("company_supervisor")}
+              <div className="sm:col-span-2">{field("company_history", true)}</div>
+              <div className="sm:col-span-2">
+                {uploads.enabled ? <OrganogramUpload projectId={projectId} maxBytes={uploads.config.maxImageBytes} /> : <UploadEntry projectId={projectId} state={data.uploads.state} />}
+              </div>
             </div>
           )}
           {step === 2 && (

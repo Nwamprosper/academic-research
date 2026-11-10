@@ -23,6 +23,7 @@ import {
   TableCell,
   TableOfContents,
   TableRow,
+  TabStopType,
   TextRun,
   WidthType,
   type IParagraphOptions,
@@ -33,6 +34,7 @@ import { APP_NAME, OUTPUT_COPY } from "@/lib/copy";
 import { EXPORT_COPY } from "@/lib/copy/export";
 import { PAGE_SIZE_CM, pageMarginsCm, type DocumentLayout } from "@/lib/templates/layout";
 import type { FrontItem, HeadingStyle } from "@/lib/templates/schema";
+import { abbreviationsOf } from "@/lib/it-report/abbreviations";
 import { fillText } from "./tokens";
 import { buildBodyTree, DEFAULT_TITLES, LONG_KINDS, preparePrint, titleBlockLines, type Line, type PrintFigure, type PrintInput } from "./html";
 import type { PrintReference } from "./references";
@@ -544,11 +546,13 @@ function signOff(rows: { name: string; role: string }[]): FileChild[] {
 function frontMatter(input: PrintInput, layout: DocumentLayout, parts: { tables: string[]; figures: string[]; body: TocItem[]; back: string[] }, ctx: Ctx): FileChild[] {
   const d = input.cover.details;
   const written = input.frontContent ?? {};
+  const abbreviations = input.kind === "it-report" ? abbreviationsOf(input.markdown) : [];
   const work = input.kind === "it-report" ? F.work.report : F.work.project;
   const department = d.department.placeholder ? d.department.value : d.department.value.replace(/^department\s+of\s+/i, "");
   const items = layout.front.filter((item) => {
     if (item.type === "list_of_tables") return parts.tables.length > 0;
     if (item.type === "list_of_figures") return parts.figures.length > 0;
+    if (item.type === "list_of_abbreviations" && input.kind === "it-report") return abbreviations.length > 0;
     return item.type !== "cover_page" && item.type !== "title_page";
   });
   const titleOf = (item: FrontItem) => item.title ?? DEFAULT_TITLES[item.type] ?? F.pages.title;
@@ -598,7 +602,7 @@ function frontMatter(input: PrintInput, layout: DocumentLayout, parts: { tables:
         out.push(...parts.figures.map((t) => new Paragraph({ style: "Plain", children: [new TextRun(t)] })));
         break;
       case "list_of_abbreviations":
-        out.push(placeholder(F.abbreviationsPlaceholder));
+        out.push(...(abbreviations.length ? abbreviations.map((a) => new Paragraph({ style: "Plain", children: [new TextRun({ text: a.short, bold: true }), new TextRun(`\t${a.full}`)], tabStops: [{ type: TabStopType.LEFT, position: 1800 }] })) : [placeholder(F.abbreviationsPlaceholder)]));
         break;
       case "list_of_appendices":
         out.push(placeholder(F.appendicesPlaceholder));

@@ -540,6 +540,8 @@ model Figure {
   /// Taken from an uploaded PDF: the file it came from and its page (the credit line follows that file's citation details).
   sourceFileId     String?
   sourcePage       Int?
+  /// "photo" (the student's photographs) or "organogram" (the company's organisational chart, one per project, placed in the company profile chapter).
+  kind             String   @default("photo")
   width            Int?
   height           Int?
   order            Int      @default(0)
