@@ -29,6 +29,7 @@ import { CitationExportButton } from "./citation-export-button";
 import { CoinPill } from "./coin-pill";
 import type { FiguresConfig } from "./figures-panel";
 import { GuidedProject } from "./guided-project";
+import { SiwesWizard } from "./siwes-wizard";
 import { MaterialsProject, type GuideView } from "./materials-project";
 import type { ProjectPanelData } from "./next-step-bar";
 import { QualityTierSelect } from "./quality-tier-select";
@@ -220,14 +221,24 @@ export async function ProjectView({ projectId, searchId }: { projectId: string; 
           </ProjectToolbar>
         </header>
         {overview(true, false)}
-        <GuidedProject
-          projectId={project.id}
-          workType={workType}
-          pricing={pricing}
-          data={panelData}
-          prefill={!brief && project.briefJson ? normaliseBrief(project.briefJson) : null}
-          outputs={outputs}
-        />
+        {workType === "it-report" ? (
+          <SiwesWizard
+            projectId={project.id}
+            pricing={pricing}
+            data={panelData}
+            prefill={!brief && project.briefJson ? normaliseBrief(project.briefJson) : null}
+            outputs={outputs}
+          />
+        ) : (
+          <GuidedProject
+            projectId={project.id}
+            workType={workType}
+            pricing={pricing}
+            data={panelData}
+            prefill={!brief && project.briefJson ? normaliseBrief(project.briefJson) : null}
+            outputs={outputs}
+          />
+        )}
       </div>
     );
   }

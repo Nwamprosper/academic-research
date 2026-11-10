@@ -119,9 +119,9 @@ function itReportRequest(input: PromptInput): string {
       figures.assigned.length + figures.optional.length ? "; for the uploaded figures listed in <figures>, follow the rules there instead" : ""
     }.`,
     figuresBlock(figures.assigned, figures.optional, "report"),
-    `Available sources: ${files} uploaded ${files === 1 ? "file" : "files"} with text and ${papers} selected ${papers === 1 ? "paper" : "papers"} with text.${
-      files + papers === 0 ? ` Nothing may be cited, so the References chapter must say exactly: ${NO_REFERENCES_PLACEHOLDER}` : ""
-    }`,
+    files + papers === 0
+      ? `Nothing may be cited, so the References chapter must say exactly: ${NO_REFERENCES_PLACEHOLDER}`
+      : `Available sources: ${files} uploaded ${files === 1 ? "file" : "files"} with text and ${papers} selected ${papers === 1 ? "paper" : "papers"} with text.`,
   ]
     .filter(Boolean)
     .join("\n\n");

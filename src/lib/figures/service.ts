@@ -197,6 +197,31 @@ export async function updateFigure(userId: string, figureId: string, input: Figu
   });
 }
 
+/**
+ * The industrial-training wizard's "I may use these photos" step: every ready photo is confirmed in one go,
+ * takes its suggested caption when the student wrote none (or a plain neutral one), and goes to Chapter Three
+ * unless the student chose another chapter. Captions stay editable afterwards. Returns the photos confirmed.
+ */
+export async function acceptFigures(userId: string, projectId: string): Promise<number> {
+  const figures = await listFigures(userId, projectId);
+  let accepted = 0;
+  for (const f of figures) {
+    if (f.status !== "ready") continue;
+    const caption = f.caption.trim() || f.suggestedCaption?.trim() || E.neutralCaption;
+    await db.figure.update({
+      where: { id: f.id },
+      data: {
+        caption: caption.slice(0, MAX_CAPTION),
+        captionConfirmed: true,
+        rightsConfirmed: true,
+        ...(f.chapter == null ? { chapter: 3 } : {}),
+      },
+    });
+    accepted++;
+  }
+  return accepted;
+}
+
 /** Removes a figure and its images. Text that placed it shows nothing there from now on. */
 export async function deleteFigure(userId: string, figureId: string): Promise<string> {
   const figure = await db.figure.findFirst({ where: { id: figureId, userId }, select: { id: true, projectId: true, fileId: true, pendingFileId: true } });

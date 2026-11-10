@@ -40,6 +40,15 @@ export const BRIEF_FIELDS = [
   "document_format",
   "extra_notes",
   "own_work",
+  "company_description",
+  "exp_orientation",
+  "exp_responsibilities",
+  "exp_tools",
+  "exp_skills",
+  "exp_challenges",
+  "exp_recommendations",
+  "weekly_log",
+  "wizard_step",
 ] as const;
 export type BriefField = (typeof BRIEF_FIELDS)[number];
 
@@ -54,13 +63,46 @@ export const RETIRED_FIELDS: ReadonlySet<BriefField> = new Set(["extra_notes"]);
  * Saved on its own from the materials page ("Describe your work"); never read from a description, never
  * part of the details form, and kept when the details are saved.
  */
-export const SEPARATE_FIELDS: ReadonlySet<BriefField> = new Set(["own_work"]);
+export const SEPARATE_FIELDS: ReadonlySet<BriefField> = new Set([
+  "own_work",
+  "company_description",
+  "exp_orientation",
+  "exp_responsibilities",
+  "exp_tools",
+  "exp_skills",
+  "exp_challenges",
+  "exp_recommendations",
+  "weekly_log",
+  "wizard_step",
+]);
+
+/** The answers the industrial-training wizard collects (all optional), in the order they are asked. */
+export const EXPERIENCE_FIELDS = ["exp_orientation", "exp_responsibilities", "exp_tools", "exp_skills", "exp_challenges", "exp_recommendations"] as const satisfies readonly BriefField[];
+
+/** Fields the wizard may save, step by step. */
+export const WIZARD_FIELDS: readonly BriefField[] = [
+  "student_name",
+  "matric_number",
+  "institution",
+  "department",
+  "programme",
+  "level",
+  "start_date",
+  "end_date",
+  "training_organization",
+  "location",
+  "unit",
+  "company_description",
+  ...EXPERIENCE_FIELDS,
+  "weekly_log",
+  "wizard_step",
+];
 
 /** Fields read from a description and listed in the saved summary. */
 export const ACTIVE_FIELDS: BriefField[] = BRIEF_FIELDS.filter((f) => !RETIRED_FIELDS.has(f) && !SEPARATE_FIELDS.has(f));
 
 /** Fields shown as multi-line inputs. */
-export const LONG_FIELDS: ReadonlySet<BriefField> = new Set(["tasks_or_activities", "document_format", "extra_notes", "own_work"]);
+export const LONG_FIELDS: ReadonlySet<BriefField> = new Set(["tasks_or_activities", "document_format", "extra_notes", "own_work", "company_description", ...EXPERIENCE_FIELDS, "weekly_log"]);
 
 /** Form layout: fields grouped under headings. */
 export const BRIEF_GROUPS: { id: keyof typeof BRIEF_COPY.groups; fields: BriefField[] }[] = [
@@ -100,6 +142,15 @@ const MAX_LENGTH: Partial<Record<BriefField, number>> = {
   document_format: 1000,
   extra_notes: 2000,
   own_work: 6000,
+  company_description: 1200,
+  exp_orientation: 1500,
+  exp_responsibilities: 1500,
+  exp_tools: 1500,
+  exp_skills: 1500,
+  exp_challenges: 1500,
+  exp_recommendations: 1500,
+  weekly_log: 6000,
+  wizard_step: 1,
 };
 const DEFAULT_MAX = 200;
 

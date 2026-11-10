@@ -23,7 +23,6 @@ import { figuresForWriting, promptFigure } from "@/lib/figures/service";
 import { expandSourceTables, sourceTablesForWriting } from "@/lib/figures/source-assets";
 import { promptTable } from "@/lib/figures/prompt";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
-import { autoPickBackgroundPapers } from "@/lib/it-report/background-papers";
 import { IT_REPORT_PREVIEW_CHAPTERS } from "@/lib/it-report/chapters";
 import { validationOptionsFor } from "@/lib/it-report/report";
 import { assembleDeck, DEFAULT_SLIDE_STYLE, isSlideStyle, parsePresentationOutput, type Deck, type SlideStyle } from "@/lib/presentation/schema";
@@ -661,11 +660,10 @@ async function runGenerationStep(generationId: string, userId: string, emit: Emi
     timings.prepareMs = Date.now() - startedAt;
 
     emit({ type: "stage", stage: "reading" });
-    // An IT report written without picks gets a few published papers for its background.
-    if (kind === "it-report" && !papers.length) {
-      papers = await autoPickBackgroundPapers({ projectId: project.id, generationId, brief: storedBrief(project) });
-    }
-    const files = fileRows.map((f) => ({ id: f.id, name: f.originalName, kind: f.kind, cite: parseCiteMeta(f.citeMeta) }));
+    // An IT report is written from the student's answers and photographs alone: no papers are picked, no files
+    // are read as sources and nothing is retrieved or cited.
+    if (kind === "it-report") papers = [];
+    const files = (kind === "it-report" ? [] : fileRows).map((f) => ({ id: f.id, name: f.originalName, kind: f.kind, cite: parseCiteMeta(f.citeMeta) }));
     const filesReady = ensureFilesIndexed(
       files.map((f) => f.id),
       usage,
@@ -1004,7 +1002,7 @@ async function runGenerationStep(generationId: string, userId: string, emit: Emi
       const question = [earlierQuestion, generation.question].filter(Boolean).join(" ") || undefined;
       // An IT report may have no papers or files at all: it is then written from the brief alone.
       const retrieval =
-        itReport && !sourceKeys.length
+        itReport
           ? { chunks: [], papersWithoutChunks: [], lowRelevance: false }
           : await timed("retrieveMs", retrieveChunks({
               query: buildRetrievalQuery(

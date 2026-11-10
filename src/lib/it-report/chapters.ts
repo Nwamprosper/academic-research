@@ -16,44 +16,44 @@ export const IT_REPORT_CHAPTERS: ReportChapter[] = [
   {
     id: "chapter-1",
     number: 1,
-    title: "Introduction and objectives of the training",
+    title: "Introduction",
     guidance:
-      "Introduce the Students Industrial Work Experience Scheme (SIWES) or industrial training in general terms, its purpose in bridging academic study and practice, the student's programme and institution, and the objectives of this training placement. Use the training period and organisation from the project details.",
+      "Introduce the Students Industrial Work Experience Scheme (SIWES) and its purpose in bridging academic study and practice, the student's programme and institution, the organisation and period of the placement, and the aims and objectives of this training. Use the training period and organisation from the project details; objectives are stated in general terms appropriate to the programme.",
   },
   {
     id: "chapter-2",
     number: 2,
-    title: "Description of the organisation",
+    title: "Profile of the Host Organisation",
     guidance:
-      "Describe the training organisation, its location, the unit or department where the training took place, and its activities, only as stated in the project details or uploaded files. Do not invent its history, mission, structure, staff numbers or departments; use placeholders such as [Brief history of the organisation] and [Organisational structure] where these are not given.",
+      "Profile the host organisation: who it is, where it is, what it does, the industry it belongs to and the unit or department of attachment. Build it from the organisation details the student gave. Where the student gave little, write a professional general account of the organisation's industry, typical structure and activities, framed as general description. Never state a specific founding date, staff number, named person or product that was not given; where such a specific fact would naturally appear, write a visible placeholder in square brackets.",
   },
   {
     id: "chapter-3",
     number: 3,
-    title: "Training activities and experience",
+    title: "Activities and Experience Acquired",
     guidance:
-      "Give a structured account of the tasks and activities carried out, in a sensible order (for example by week, by unit or by type of work), with the tools, procedures and observations described only as stated in the project details and uploaded files (for example logbook pages). This is the main chapter.",
+      "This is the main chapter. Give a structured account of the orientation, responsibilities, tools and equipment, and skills the student described, in a sensible order (by period, unit or type of work), expanding and professionalising the student's own words. Place any uploaded photographs where they fit. Where the student described little, describe what such a placement typically involves, clearly framed as general description; never invent specific tasks, tools, events, people or results the student did not mention.",
   },
   {
     id: "chapter-4",
     number: 4,
-    title: "Challenges encountered and skills gained",
+    title: "Challenges, Observations and Lessons Learnt",
     guidance:
-      "Set out the challenges the student met and how they were handled, and the technical and soft skills gained, drawing only on what the project details and uploaded files state. Where none are given, frame this in general terms and add a bracketed note asking the student to add their own.",
+      "Set out the challenges the student described and how they were handled, with observations and the lessons learnt. Expand the student's account professionally. Where none were given, discuss the challenges, observations and lessons that placements of this kind commonly bring, framed as general discussion; never present an invented incident or solution as the student's own.",
   },
   {
     id: "chapter-5",
     number: 5,
-    title: "Summary, conclusion and recommendations",
+    title: "Summary, Conclusion and Recommendations",
     guidance:
-      "Summarise the training, state the conclusion about its value, and give recommendations to the student's institution, the training organisation and the scheme's administrators, in general terms unless the project details give specifics.",
+      "Summarise the training, state the conclusion about its value, and give recommendations to the student's institution, the host organisation and the scheme's administrators, using the student's own recommendations first and sound general recommendations after them.",
   },
   {
     id: "references",
     number: null,
     title: "References",
     guidance:
-      "List nothing yourself. If any selected paper or uploaded document was cited, write one line saying that the references are listed in the Sources section. If nothing was cited, write exactly: [Add references if required by your institution]",
+      "List nothing yourself. Nothing is cited in this report, so write exactly: [Add references if required by your institution]",
   },
 ];
 

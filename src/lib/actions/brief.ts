@@ -14,7 +14,8 @@ import {
   mergeBriefs,
   MIN_BRIEF_TEXT,
   normaliseBrief,
-  ownWorkOf,
+  SEPARATE_FIELDS,
+  WIZARD_FIELDS,
   storedBrief,
   validateBrief,
   type Brief,
@@ -164,7 +165,10 @@ export async function saveBriefAction(projectId: string, input: unknown): Promis
   if (!project) return { ok: false, message: BRIEF_COPY.notFound };
 
   const fields = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
-  const checked = validateBrief({ ...fields, own_work: ownWorkOf(project.briefJson) });
+  // Fields saved elsewhere (the description of the work, the training answers, the wizard step) are kept as they are.
+  const stored = normaliseBrief(project.briefJson);
+  const kept = Object.fromEntries([...SEPARATE_FIELDS].map((f) => [f, stored[f]]));
+  const checked = validateBrief({ ...fields, ...kept });
   if (!checked.ok) return { ok: false, message: BRIEF_COPY.saveFailed, errors: checked.errors };
 
   const projectType = resolveProjectType(project.projectType, checked.brief.project_type);
@@ -177,6 +181,32 @@ export async function saveBriefAction(projectId: string, input: unknown): Promis
       projectType,
       citationStyle: brief.citation_style || "apa",
     },
+  });
+  return { ok: true, brief, warnings: checked.warnings };
+}
+
+/**
+ * Saves some of the wizard's fields at once and leaves the rest of the brief alone, so each step can be
+ * saved on its own (free). The brief counts as confirmed, so a report can be written as soon as the student
+ * reaches the last step.
+ */
+export async function saveWizardAction(projectId: string, patch: unknown): Promise<SaveBriefResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, message: BRIEF_COPY.notFound };
+  const project = await ownedProject(projectId, user.id);
+  if (!project) return { ok: false, message: BRIEF_COPY.notFound };
+
+  const source = patch && typeof patch === "object" && !Array.isArray(patch) ? (patch as Record<string, unknown>) : {};
+  const stored = normaliseBrief(project.briefJson);
+  const merged: Record<string, unknown> = { ...stored };
+  for (const field of WIZARD_FIELDS) if (field in source) merged[field] = source[field];
+  merged.project_type = "it-report";
+  const checked = validateBrief(merged);
+  if (!checked.ok) return { ok: false, message: BRIEF_COPY.saveFailed, errors: checked.errors };
+  const brief = checked.brief;
+  await db.project.updateMany({
+    where: { id: project.id, userId: user.id },
+    data: { briefJson: brief, briefConfirmedAt: new Date(), projectType: "it-report", citationStyle: brief.citation_style || "apa" },
   });
   return { ok: true, brief, warnings: checked.warnings };
 }

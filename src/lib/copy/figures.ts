@@ -50,6 +50,7 @@ export const FIGURES_COPY = {
     text: "Text inside the image is shown as it is; it is never treated as an instruction.",
   } satisfies Record<FigureWarning, string>,
   errors: {
+    neutralCaption: "Photograph taken during the training",
     notImage: "Figures must be images: PNG, JPEG or WebP.",
     tooMany: (max: number) => `A project can have at most ${max} figures. Remove one to add another.`,
     notFound: "This figure could not be found.",

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { FIGURES_COPY } from "@/lib/copy/figures";
-import { deleteFigure, FigureError, listFigures, updateFigure } from "@/lib/figures/service";
+import { acceptFigures, deleteFigure, FigureError, listFigures, updateFigure } from "@/lib/figures/service";
 import { MAX_CAPTION, MAX_CREDIT, MAX_PLACEMENT, type FigureItem } from "@/lib/figures/types";
 import { getCurrentUser } from "@/lib/session";
 
@@ -46,6 +46,18 @@ export async function saveFigureAction(figureId: string, form: FigureForm): Prom
     return { ok: true };
   } catch (error) {
     return failure(error, FIGURES_COPY.errors.saveFailed);
+  }
+}
+
+/** Wizard step "Photos": confirms the project's photos, with captions and a place in Chapter Three. */
+export async function acceptFiguresAction(projectId: string): Promise<{ ok: true; count: number } | { ok: false; message: string }> {
+  const user = await getCurrentUser();
+  const id = z.string().min(1).max(64).safeParse(projectId);
+  if (!user || !id.success) return { ok: false, message: FIGURES_COPY.errors.saveFailed };
+  try {
+    return { ok: true, count: await acceptFigures(user.id, id.data) };
+  } catch (error) {
+    return failure(error, FIGURES_COPY.errors.saveFailed) as { ok: false; message: string };
   }
 }
 

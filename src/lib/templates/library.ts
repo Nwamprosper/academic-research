@@ -409,15 +409,26 @@ function structureRoot(s: WorkStructure): RootSpec {
   };
 }
 
+/** Preliminary pages of a SIWES / IT report: the declaration is added after the title page by the Nigerian layer. */
+const SIWES_FRONT: FrontItem[] = [
+  front("title_page", "required"),
+  front("dedication", "optional"),
+  front("acknowledgement", "required"),
+  front("abstract", "required", { abstract_word_limit: 300, abstract_keywords: false }),
+  front("table_of_contents", "required", { generate_from: "headings" }),
+  front("list_of_figures", "common", { generate_from: "figure_captions" }),
+  front("list_of_tables", "common", { generate_from: "table_captions" }),
+];
+
 /** Same chapter titles and order as `IT_REPORT_CHAPTERS` (src/lib/it-report/chapters.ts). */
 const SIWES_CHAPTERS: Chapter[] = [
-  chapter("ch1", "Introduction and objectives of the training", [sec("ch1-siwes", "The Students Industrial Work Experience Scheme"), sec("ch1-objectives", "Objectives of the Training")]),
-  chapter("ch2", "Description of the organisation", [sec("ch2-profile", "Profile of the Organisation"), sec("ch2-structure", "Organisational Structure", { requirement: "common" }), sec("ch2-unit", "Unit of Attachment")]),
-  chapter("ch3", "Training activities and experience", [sec("ch3-activities", "Tasks and Activities"), sec("ch3-tools", "Tools and Procedures", { requirement: "common" })], {
+  chapter("ch1", "Introduction", [sec("ch1-siwes", "The Students Industrial Work Experience Scheme"), sec("ch1-objectives", "Aims and Objectives of the Training")]),
+  chapter("ch2", "Profile of the Host Organisation", [sec("ch2-profile", "Profile of the Organisation"), sec("ch2-structure", "Organisational Structure", { requirement: "common" }), sec("ch2-unit", "Department of Attachment")]),
+  chapter("ch3", "Activities and Experience Acquired", [sec("ch3-activities", "Tasks and Activities"), sec("ch3-tools", "Tools, Equipment and Procedures", { requirement: "common" }), sec("ch3-skills", "Skills Acquired", { requirement: "common" })], {
     content_source: "user_upload_or_ai",
   }),
-  chapter("ch4", "Challenges encountered and skills gained", [sec("ch4-challenges", "Challenges Encountered"), sec("ch4-skills", "Skills Gained")]),
-  chapter("ch5", "Summary, conclusion and recommendations", [sec("ch5-summary", "Summary"), sec("ch5-conclusion", "Conclusion"), sec("ch5-recommendations", "Recommendations")]),
+  chapter("ch4", "Challenges, Observations and Lessons Learnt", [sec("ch4-challenges", "Challenges Encountered"), sec("ch4-observations", "Observations", { requirement: "common" }), sec("ch4-lessons", "Lessons Learnt")]),
+  chapter("ch5", "Summary, Conclusion and Recommendations", [sec("ch5-summary", "Summary"), sec("ch5-conclusion", "Conclusion"), sec("ch5-recommendations", "Recommendations")]),
 ];
 
 /* ---------------------------------------------------------------- formatting */
@@ -524,6 +535,9 @@ export const NG_FORMATTING: FormattingDiff = {
   language: "en-GB",
 };
 
+/** SIWES / IT reports use these margins (left 2.5, right 2.0, top 2.5, bottom 2.0 cm) in place of the national default. */
+const SIWES_FORMATTING: FormattingDiff = { ...NG_FORMATTING, page: { size: "A4", margins_cm: { top: 2.5, right: 2.0, bottom: 2.0, left: 2.5, binding_extra_left: 0 } } };
+
 /* ---------------------------------------------------------------- roots */
 
 type RootSpec = { front: FrontItem[]; body: Chapter[]; back: BackItem[]; formatting?: FormattingDiff; level?: Template["scope"]["academic_level"] };
@@ -543,7 +557,7 @@ const ROOTS: Record<DocumentType, RootSpec> = {
   conference_paper: fromStructure("conference_paper"),
   technical_report: fromStructure("technical_report"),
   case_study: fromStructure("case_study"),
-  siwes_report: { front: LONG_FRONT.filter((f) => f.type !== "list_of_tables" && f.type !== "list_of_figures"), body: SIWES_CHAPTERS, back: [REFERENCES] },
+  siwes_report: { front: SIWES_FRONT, body: SIWES_CHAPTERS, back: [REFERENCES, APPENDICES] },
   /** Formatting-light: the .pptx keeps its own theme; this only shapes a PDF fallback. */
   presentation: { front: [front("title_page", "required")], body: [chapter("slides", "Slides", [])], back: [REFERENCES] },
   other: fromStructure("other"),
@@ -576,6 +590,7 @@ const NG_FRONT_OPS: NonNullable<NonNullable<Template["structure"]>["ops"]> = [
 /** The Nigerian pages a type's structure asks for; types without a structure entry (project, thesis...) keep both. */
 function ngFrontOps(type: DocumentType): typeof NG_FRONT_OPS {
   if (type === "presentation") return [];
+  if (type === "siwes_report") return NG_FRONT_OPS.slice(0, 1);
   const structure = structureForDocumentType(type);
   if (!structure) return NG_FRONT_OPS;
   return structure.preliminaries.includes("declaration") ? NG_FRONT_OPS : [];
@@ -591,7 +606,7 @@ function ngTemplate(type: DocumentType): Template {
     extends: rootId(type),
     status: "needs_review",
     structure: { ops: ngFrontOps(type) },
-    formatting: NG_FORMATTING,
+    formatting: type === "siwes_report" ? SIWES_FORMATTING : NG_FORMATTING,
     provenance: NG_PROVENANCE,
   };
 }

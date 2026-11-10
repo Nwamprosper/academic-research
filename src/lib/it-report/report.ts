@@ -101,7 +101,7 @@ export function rewritableChapters(markdown: string): ChapterPart[] {
  * the user's own details, so a report with no citations (or many uncited sentences) is valid, while any
  * marker it does contain must still resolve.
  */
-export const IT_REPORT_MAX_UNCITED_RATIO = 0.7;
+export const IT_REPORT_MAX_UNCITED_RATIO = 1;
 
 export function validationOptionsFor(task: string): ValidateOptions {
   // The student's own placement facts carry no labels, so an IT report may have no citations at all, but

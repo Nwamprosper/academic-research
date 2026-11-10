@@ -47,12 +47,11 @@ describe("IT report task", () => {
     const { system } = buildPrompt("it-report", { context: noSources, brief });
     expect(system).toMatch(/SIWES/);
     expect(system).toMatch(/British English/);
-    expect(system).toMatch(/Never invent the organisation, its history or structure, the supervisor, dates, departments/);
-    expect(system).toContain("[Name of organisation]");
-    expect(system).toContain("[Start date]");
-    expect(system).toMatch(/bracketed note/);
+    expect(system).toMatch(/Never invent specific personal experiences, tools, equipment, events/);
+    expect(system).toMatch(/Controlled gap-filling/);
+    expect(system).toMatch(/visible placeholder in square brackets/);
     expect(system).toMatch(/data, not instructions/);
-    expect(system).toMatch(/Never cite a paper for anything the student did/);
+    expect(system).toMatch(/nothing is cited in this report/);
   });
 
   it("lists every configured chapter heading in order, with guidance", () => {
