@@ -26,6 +26,11 @@ export type PrintReference = {
   cited: boolean;
 };
 
+/** A file's stored details as the paper record the style renderers take. */
+function paperOfCite(cite: NonNullable<StoredReference["cite"]>): ReferencePaper {
+  return { authors: cite.authors.map((name) => ({ name })), year: cite.year, title: cite.title, venue: cite.source, doi: cite.doi, landingUrl: null, volume: cite.volume ?? null, issue: cite.issue ?? null, pages: cite.pages ?? null };
+}
+
 export function isCitationStyle(value: unknown): value is CitationStyleId {
   return value === "harvard" || value === "apa" || value === "mla" || value === "chicago" || value === "vancouver" || value === "ieee" || value === "unizik";
 }
@@ -46,10 +51,12 @@ export function buildPrintReferences(
   }
   return stored.map((ref) => {
     const base = { key: ref.paperId, basis: ref.basis, cited: ref.cited };
-    if (fileIdOfRef(ref.paperId)) {
+    if (fileIdOfRef(ref.paperId) && !ref.cite) {
       return { ...base, inText: ref.inText, parts: { lead: UPLOADS_COPY.unpublishedDocument(ref.title), venue: null, tail: "" } };
     }
-    const paper = papers.get(ref.paperId);
+    // A file with known details prints like a paper, in the chosen style, and sorts with the papers.
+    const paper = ref.cite ? paperOfCite(ref.cite) : papers.get(ref.paperId);
+    if (ref.cite) base.basis = "pdf";
     const n = numbers.get(ref.paperId) ?? 0;
     const inText = isNewStyle(style) ? inTextLabelFor(style, ref.inText, n) : style === "apa" ? apaInTextLabel(ref.inText) : ref.inText;
     if (!paper) return { ...base, inText, parts: { lead: ref.text, venue: null, tail: "" } };
@@ -73,8 +80,8 @@ export function styleReferences(stored: StoredReference[], papers: Map<string, R
   if (style === "harvard") return stored;
   const printed = buildPrintReferences(stored, papers, style, appearance);
   return stored.map((ref, i) => {
-    if (fileIdOfRef(ref.paperId)) return ref;
-    const paper = papers.get(ref.paperId);
+    if (fileIdOfRef(ref.paperId) && !ref.cite) return ref;
+    const paper = ref.cite ? paperOfCite(ref.cite) : papers.get(ref.paperId);
     return { ...ref, inText: printed[i].inText, text: paper ? joinReferenceParts(printed[i].parts) : ref.text };
   });
 }

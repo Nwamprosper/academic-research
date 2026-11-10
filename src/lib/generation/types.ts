@@ -135,6 +135,8 @@ export type StoredReference = {
   url: string | null;
   basis: SourceBasis;
   cited: boolean;
+  /** Uploaded files with known details: author, year, title and source, printed like a paper in every style. */
+  cite?: { authors: string[]; year: number; title: string; source: string | null; doi: string | null; volume?: string | null; issue?: string | null; pages?: string | null };
 };
 
 /**

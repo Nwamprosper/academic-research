@@ -179,3 +179,34 @@ export async function extractPdf(bytes: Uint8Array): Promise<ExtractedFile> {
   const pages = cleaned.pages.filter((p) => p.text.trim());
   return { text: cap(pages.map((p) => p.text).join("\n\n")), pages, pageCount: extracted.pageCount };
 }
+
+/**
+ * Title and author from a PDF's own information dictionary, and the text of its first page exactly as printed
+ * (before header and footer lines are cleaned away: a journal banner or a DOI sits there). Never throws.
+ */
+export async function readPdfInfo(bytes: Uint8Array): Promise<{ title: string | null; author: string | null; firstPage: string }> {
+  try {
+    const { getDocumentProxy, getMeta } = await import("unpdf");
+    const pdf = await getDocumentProxy(new Uint8Array(bytes));
+    try {
+      const { info } = await getMeta(pdf);
+      const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+      const record = (info ?? {}) as Record<string, unknown>;
+      let firstPage = "";
+      try {
+        const content = await (await pdf.getPage(1)).getTextContent();
+        for (const item of content.items) {
+          if (!("str" in item)) continue;
+          firstPage += item.str + (item.hasEOL ? "\n" : " ");
+        }
+      } catch {
+        firstPage = "";
+      }
+      return { title: text(record.Title), author: text(record.Author), firstPage };
+    } finally {
+      await pdf.loadingTask.destroy().catch(() => {});
+    }
+  } catch {
+    return { title: null, author: null, firstPage: "" };
+  }
+}

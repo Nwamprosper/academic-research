@@ -28,6 +28,7 @@ import {
 import { buildContext } from "@/lib/rag/context";
 import { toPaperMeta } from "@/lib/rag/paper";
 import { retrieveChunks } from "@/lib/rag/retrieve";
+import { parseCiteMeta } from "@/lib/uploads/cite-meta";
 import { fileSourceKey, type ContextChunk, type DocumentSource, type FileMeta } from "@/lib/rag/types";
 import { CORRECTION_SECTION_PREFIX } from "@/lib/corrections/types";
 import { keepsVersions, snapshotOutput } from "@/lib/versions/history";
@@ -302,14 +303,14 @@ export async function rewriteContext(
   const byId = new Map(paperRows.map((p) => [p.id, p]));
   const papers = order.paperIds.flatMap((id) => (byId.get(id) ? [toPaperMeta(byId.get(id)!)] : []));
   const fileRows = order.fileIds.length
-    ? await db.projectFile.findMany({ where: { id: { in: order.fileIds }, userId }, select: { id: true, originalName: true, kind: true } })
+    ? await db.projectFile.findMany({ where: { id: { in: order.fileIds }, userId }, select: { id: true, originalName: true, kind: true, citeMeta: true } })
     : [];
   const fileById = new Map(fileRows.map((f) => [f.id, f]));
   // A deleted file keeps its slot so F-numbers do not shift; it has no chunks left to cite.
   const files: FileMeta[] = order.fileIds.map((id) => {
     const row = fileById.get(id);
     const title = entries.find((e) => e.paperId === `file:${id}`)?.title ?? "file";
-    return { id, name: row?.originalName ?? title, kind: row?.kind ?? "deleted" };
+    return { id, name: row?.originalName ?? title, kind: row?.kind ?? "deleted", cite: parseCiteMeta(row?.citeMeta) };
   });
 
   const cited = await citedChunks(chapter.text, papers.map((p) => p.id), files.map((f) => f.id));

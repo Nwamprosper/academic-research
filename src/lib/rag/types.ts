@@ -1,3 +1,4 @@
+import type { CiteMeta } from "@/lib/uploads/cite-meta";
 /** "upload": text extracted from a file the user uploaded into the project. */
 export type DocumentSource = "pdf" | "abstract" | "upload";
 
@@ -11,7 +12,7 @@ export function fileIdOfKey(key: string): string | null {
 }
 
 /** An uploaded project file as context building and references need it. */
-export type FileMeta = { id: string; name: string; kind: string };
+export type FileMeta = { id: string; name: string; kind: string; cite?: CiteMeta | null };
 
 /** The subset of a `Paper` row that grounding and references are built from. */
 export type PaperMeta = {

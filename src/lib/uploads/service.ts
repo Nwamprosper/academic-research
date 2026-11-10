@@ -16,9 +16,10 @@ import { claimFigureSlot, FigureError, processFigureFile } from "@/lib/figures/s
 import { isFileRole, type FileRole } from "@/lib/templates/format-guide";
 import { analyseFormatGuide } from "@/lib/templates/format-guide-ai";
 import { Prisma } from "@/generated/prisma/client";
+import { parseCiteMeta } from "./cite-meta";
 import { blobConfigured, blobInfo, deleteBlobs, readBlob, storageMode, writeTextBlob } from "./blob";
 import { INLINE_TEXT_LIMIT, joinPages, previewOf } from "./derived";
-import { ExtractionError, extractDocx, extractPdf, extractPlainText, extractPptx, extractXlsx, pdfPageCount, type ExtractedFile } from "./extract";
+import { ExtractionError, extractDocx, extractPdf, extractPlainText, extractPptx, extractXlsx, pdfPageCount, readPdfInfo, type ExtractedFile } from "./extract";
 import { IMAGE_TASK, imageReadingAvailable, readImage } from "./image";
 import { indexProjectFile } from "./index-file";
 import {
@@ -457,6 +458,24 @@ export async function processProjectFile(fileId: string): Promise<FileStatus> {
       logError("upload.index_failed", file.id, error);
     }
 
+    // Citation details for a PDF: its own metadata, the front page, then the DOI's registry record (never guessed).
+    if (file.kind === "pdf" && file.role === "material") {
+      try {
+        const { findCiteMeta } = await import("./cite-meta");
+        const info = await readPdfInfo(bytes);
+        const cite = await findCiteMeta({ pdfInfo: info, firstPage: info.firstPage || result.pages?.[0]?.text || result.text.slice(0, 4000) });
+        await db.projectFile.update({ where: { id: file.id }, data: { citeMeta: cite } });
+        // Embedded figures and tables with their original captions, kept within the storage the plan allows.
+        const { extractPdfAssets } = await import("./pdf-assets");
+        const { saveSourceAssets } = await import("@/lib/figures/source-assets");
+        const name = await db.projectFile.findUniqueOrThrow({ where: { id: file.id }, select: { originalName: true } });
+        const storage = await storageSummary(file.userId);
+        await saveSourceAssets({ id: file.id, userId: file.userId, projectId: file.projectId, originalName: name.originalName }, cite, await extractPdfAssets(bytes), Math.max(0, storage.quotaBytes - storage.usedBytes));
+      } catch (error) {
+        logError("upload.cite_meta_failed", file.id, error);
+      }
+    }
+
     if (file.role === "format_guide") {
       try {
         await analyseFormatGuide(file.id);
@@ -506,6 +525,7 @@ const FILE_SELECT = {
   coinsCharged: true,
   blobUrl: true,
   role: true,
+  citeMeta: true,
   createdAt: true,
   document: { select: { status: true } },
 } satisfies Prisma.ProjectFileSelect;
@@ -528,6 +548,7 @@ export function toFileItem(row: FileRow): FileItem {
     indexed: row.document?.status === "ready",
     retryable: status === "failed" && row.blobUrl !== "",
     role: isFileRole(row.role) ? row.role : "material",
+    cite: parseCiteMeta(row.citeMeta),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -577,6 +598,41 @@ export async function setFileRole(userId: string, fileId: string, role: FileRole
     await tx.projectFile.update({ where: { id: file.id }, data: { role } });
   });
   return { ok: true, analyse: role === "format_guide" };
+}
+
+const citeInput = z.object({
+  title: z.string().trim().max(300),
+  authors: z.string().trim().max(600),
+  year: z.string().trim().max(4),
+  source: z.string().trim().max(300),
+  doi: z.string().trim().max(200),
+});
+
+/**
+ * Saves the details the student confirmed or edited for a file's citation. Only what they typed is stored;
+ * blank fields stay empty, and a document without a title, an author and a year is cited as unpublished.
+ */
+export async function setFileCite(userId: string, fileId: string, input: unknown): Promise<boolean> {
+  const parsed = citeInput.safeParse(input);
+  if (!parsed.success) return false;
+  const v = parsed.data;
+  const year = /^(?:1[5-9]|20)\d{2}$/.test(v.year) ? Number(v.year) : null;
+  const authors = v.authors
+    .split(/\s*(?:\n|;|\band\b|&)\s*/i)
+    .map((a) => a.trim())
+    .filter(Boolean)
+    .slice(0, 20);
+  const cite = parseCiteMeta({ authors, year, title: v.title || null, source: v.source || null, doi: v.doi || null, origin: "user", confirmed: true });
+  if (!cite) return false;
+  const existing = await db.projectFile.findFirst({ where: { id: fileId, userId, status: "ready" }, select: { citeMeta: true } });
+  if (!existing) return false;
+  const old = parseCiteMeta(existing.citeMeta);
+  const saved = { ...cite, volume: old?.volume ?? null, issue: old?.issue ?? null, pages: old?.pages ?? null };
+  const row = await db.projectFile.update({ where: { id: fileId }, data: { citeMeta: saved }, select: { originalName: true } });
+  // The credit lines of the figures and tables taken from this document follow its details.
+  const { refreshSourceCredits } = await import("@/lib/figures/source-assets");
+  await refreshSourceCredits({ id: fileId, originalName: row.originalName }, saved);
+  return true;
 }
 
 export async function setTextConfirmed(userId: string, fileId: string, confirmed: boolean): Promise<boolean> {
@@ -645,7 +701,7 @@ export async function readyProjectFiles(userId: string, projectId: string) {
   return db.projectFile.findMany({
     where: { userId, projectId, status: "ready", role: { not: "figure" } },
     orderBy: { createdAt: "asc" },
-    select: { id: true, originalName: true, kind: true, updatedAt: true },
+    select: { id: true, originalName: true, kind: true, updatedAt: true, citeMeta: true },
   });
 }
 

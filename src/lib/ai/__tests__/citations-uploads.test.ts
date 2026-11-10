@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { parseCitations, renderCitations, validateCitations } from "@/lib/ai/citations";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import { buildReferences, toDisplayContent } from "@/lib/generation/render";
@@ -32,7 +32,7 @@ describe("uploaded files as sources", () => {
     expect(ctx.sources.map((s) => s.label)).toEqual(["[P1:c3 p.4]", "[F1:c0]", "[F2:c3 p.1]"]);
     expect(ctx.sources[2]).toMatchObject({ prefix: "F", fileId: "f2", paperId: "file:f2", page: 1 });
     expect(ctx.text).toContain('<file id="F2"');
-    expect(ctx.text).toContain("File name: Survey results.pdf");
+    expect(ctx.text).toContain("Title: Survey results");
     expect(ctx.text).toContain("unpublished document");
     expect(ctx.text).not.toContain('<file id="F3"');
   });
@@ -70,9 +70,9 @@ describe("uploaded files as sources", () => {
     const refs = buildReferences(ctx.papers, report.citedPaperIds, ctx.files, report.citedFileIds);
     const uploads = refs.filter((r) => r.basis === "upload");
     expect(uploads.map((r) => [r.paperId, r.text, r.cited])).toEqual([
-      ["file:f1", UPLOADS_COPY.unpublishedDocument("Fieldwork notes.docx"), false],
-      ["file:f2", "Unpublished document: Survey results.pdf", true],
-      ["file:f3", "Unpublished document: Unused.txt", false],
+      ["file:f1", UPLOADS_COPY.unpublishedDocument("Fieldwork notes"), false],
+      ["file:f2", "Unpublished document: Survey results", true],
+      ["file:f3", "Unpublished document: Unused", false],
     ]);
     expect(uploads.every((r) => r.doi === null && r.url === null)).toBe(true);
   });

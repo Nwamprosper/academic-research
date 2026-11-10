@@ -2,7 +2,7 @@
 
 import { upload } from "@vercel/blob/client";
 import { useCallback, useEffect, useId, useRef, useState, useTransition, type DragEvent } from "react";
-import { confirmFileTextAction, deleteFileAction, retryFileAction, setFileRoleAction } from "@/lib/actions/uploads";
+import { confirmFileTextAction, deleteFileAction, retryFileAction, saveFileCiteAction, setFileRoleAction } from "@/lib/actions/uploads";
 import { opensUpgradeScreen } from "@/lib/billing/locks";
 import { WALLET_EVENT, type ReasonCode, type WalletSummary } from "@/lib/billing/types";
 import { ERROR_COPY } from "@/lib/copy/loading";
@@ -397,6 +397,83 @@ function statusTone(status: FileItem["status"]): "neutral" | "oa" | "paywall" | 
   return "neutral";
 }
 
+/** "Cited as ..." line and the small form where the student confirms or edits a document's citation details. */
+function CiteDetails({ file, onNotice, onChanged }: { file: FileItem; onNotice: (message: string | null) => void; onChanged: () => Promise<void> }) {
+  const K = C.cite;
+  const [open, setOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const cite = file.cite;
+  const known = Boolean(cite?.title && cite.authors.length && cite.year);
+  const [title, setTitle] = useState(cite?.title ?? "");
+  const [authors, setAuthors] = useState((cite?.authors ?? []).join("\n"));
+  const [year, setYear] = useState(cite?.year ? String(cite.year) : "");
+  const [source, setSource] = useState(cite?.source ?? "");
+  const [doi, setDoi] = useState(cite?.doi ?? "");
+  const formId = useId();
+  const surname = (name: string) => (name.includes(",") ? name.split(",")[0] : (name.trim().split(" ").pop() ?? name)).trim();
+  const label = known && cite ? `${cite.authors.length > 2 ? `${surname(cite.authors[0])} et al.` : cite.authors.map(surname).join(" and ")} (${cite.year})` : K.unpublished;
+
+  function save() {
+    if (pending) return;
+    startTransition(async () => {
+      try {
+        const result = await saveFileCiteAction(file.id, { title, authors, year, source, doi });
+        onNotice(result.ok ? null : result.message);
+        if (result.ok) setOpen(false);
+        await onChanged();
+      } catch (error) {
+        console.error(error);
+        onNotice(ERROR_COPY.action);
+      }
+    });
+  }
+
+  const field = "mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs text-ink";
+  return (
+    <div className="mt-2">
+      <p className="text-xs text-muted">
+        {K.citedAs(label)}{" "}
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls={formId} className="font-semibold text-accent hover:underline">
+          {known || cite?.confirmed ? K.edit : K.add}
+        </button>
+      </p>
+      {open && (
+        <div id={formId} className="mt-2 grid gap-2 rounded-xl border border-line bg-sunken p-3 sm:grid-cols-2">
+          <p className="text-xs text-faint sm:col-span-2">{known ? K.note : `${K.prompt} ${K.note}`}</p>
+          <label className="text-xs font-medium text-ink sm:col-span-2">
+            {K.title}
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} className={field} />
+          </label>
+          <label className="text-xs font-medium text-ink">
+            {K.authors}
+            <textarea value={authors} onChange={(e) => setAuthors(e.target.value)} rows={3} maxLength={600} className={field} />
+          </label>
+          <div className="grid gap-2">
+            <label className="text-xs font-medium text-ink">
+              {K.year}
+              <input value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, "").slice(0, 4))} inputMode="numeric" className={field} />
+            </label>
+            <label className="text-xs font-medium text-ink">
+              {K.source}
+              <input value={source} onChange={(e) => setSource(e.target.value)} maxLength={300} className={field} />
+            </label>
+          </div>
+          <label className="text-xs font-medium text-ink sm:col-span-2">
+            {K.doi}
+            <input value={doi} onChange={(e) => setDoi(e.target.value)} maxLength={200} className={field} />
+          </label>
+          <div className="sm:col-span-2">
+            <Button variant="secondary" size="sm" onClick={save} disabled={pending} aria-busy={pending}>
+              {pending && <Loader silent className="text-xs" />}
+              {K.save}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function FileRow({
   file,
   onChanged,
@@ -573,6 +650,7 @@ function FileRow({
             </button>
           </div>
           {guide && <p className="mt-1 text-xs text-muted">{C.formatGuide.note}</p>}
+          {file.role === "material" && file.kind !== "image" && file.kind !== "csv" && file.kind !== "xlsx" && <CiteDetails file={file} onNotice={onNotice} onChanged={onChanged} />}
           {open && (
             <div id={previewId} className="mt-2 rounded-xl border border-line bg-sunken p-3">
               {file.kind === "image" && <p className="mb-2 text-xs font-medium text-ink">{C.imageNotice}</p>}

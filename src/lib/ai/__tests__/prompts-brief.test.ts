@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { emptyBrief, type Brief } from "@/lib/brief/schema";
 import { buildContext } from "@/lib/rag/context";
 import { chunk, paper } from "@/lib/rag/__tests__/fixtures";
@@ -23,7 +23,7 @@ const brief: Brief = {
 
 describe("project brief in prompts", () => {
   it("bumps the prompt version for the brief rules", () => {
-    expect(PROMPT_VERSION).toBe("2026-10-26.1");
+    expect(PROMPT_VERSION).toBe("2026-11-10.1");
   });
 
   it("sends the student's own description only when given, as primary material", () => {

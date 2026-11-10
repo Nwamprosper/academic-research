@@ -12,6 +12,8 @@ import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
 import { db } from "@/lib/db";
 import { placedFigureIds } from "@/lib/figures/markdown";
 import { figuresForWriting, promptFigure } from "@/lib/figures/service";
+import { expandSourceTables, sourceTablesForWriting } from "@/lib/figures/source-assets";
+import { placedTableIds, promptTable, type PromptFigure } from "@/lib/figures/prompt";
 import { GenerationInputError } from "@/lib/generation/config";
 import { buildReferences, toDisplayContent } from "@/lib/generation/render";
 import { ensureIngested, retrievalBackend, type UsageRecord } from "@/lib/generation/store";
@@ -29,6 +31,8 @@ import { plainOf } from "@/lib/uploads/derived";
 import { oneParagraph, wordCount } from "@/lib/format/check";
 import { docTypeProfile, profileDocType } from "@/lib/schools/profile";
 import { flaggedNote, scanBanned } from "@/lib/writing/banned";
+import { parseCiteMeta } from "@/lib/uploads/cite-meta";
+import { alreadyMadeBlock, findRepeats, pointsMade, rewriteRepeats } from "@/lib/writing/repeats";
 import { assignSources, assignedTo, type CoverageUnit } from "@/lib/citations/coverage";
 import { mergeReferences, numberingOk, outlineOf, placeholdersIn } from "./assemble";
 import { ownReferenceEntries, splitOwnReferences } from "./own-references";
@@ -133,7 +137,7 @@ async function loadSources(ctx: WriteContext): Promise<Sources> {
   const [paperRows, fileRows] = await Promise.all([
     paperIds.length ? db.paper.findMany({ where: { id: { in: paperIds } } }) : [],
     fileIds.length
-      ? db.projectFile.findMany({ where: { id: { in: fileIds }, userId: ctx.userId, status: "ready" }, select: { id: true, originalName: true, kind: true } })
+      ? db.projectFile.findMany({ where: { id: { in: fileIds }, userId: ctx.userId, status: "ready" }, select: { id: true, originalName: true, kind: true, citeMeta: true } })
       : [],
   ]);
   const byId = new Map(paperRows.map((p) => [p.id, p]));
@@ -141,7 +145,7 @@ async function loadSources(ctx: WriteContext): Promise<Sources> {
   const fileById = new Map(fileRows.map((f) => [f.id, f]));
   const files: FileMeta[] = fileIds.map((id) => {
     const row = fileById.get(id);
-    return { id, name: row?.originalName ?? "file", kind: row?.kind ?? "deleted" };
+    return { id, name: row?.originalName ?? "file", kind: row?.kind ?? "deleted", cite: parseCiteMeta(row?.citeMeta) };
   });
   await Promise.all([ensureIngested(papers, { usage: ctx.usage }), ensureFilesIndexed(fileRows.map((f) => f.id), ctx.usage)]);
   return { papers, files, fileIdsWithText: fileRows.map((f) => f.id) };
@@ -225,8 +229,8 @@ export async function writeChapter(
   const studentChapters = studentChaptersFor(segment, input.done, ctx.plan);
   const options = validationFor(segment);
   let model = resolveRoute(task).model;
-  const placedElsewhere = new Set(input.done.filter((d) => d.key !== segment.key).flatMap((d) => placedFigureIds(d.rawContent)));
-  const allFigures = (await figuresForWriting(ctx.userId, ctx.projectId)).filter((f) => !placedElsewhere.has(f.id));
+  const placedElsewhere = new Set(input.done.filter((d) => d.key !== segment.key).flatMap((d) => [...placedFigureIds(d.rawContent), ...placedTableIds(d.rawContent)]));
+  const allFigures: PromptFigure[] = [...(await figuresForWriting(ctx.userId, ctx.projectId)).map(promptFigure), ...(await sourceTablesForWriting(ctx.userId, ctx.projectId)).map(promptTable)].filter((f) => !placedElsewhere.has(f.id));
   const removed: string[] = [];
   let removedCount = 0;
   const notes: string[] = [];
@@ -249,8 +253,8 @@ export async function writeChapter(
   let upcoming: ReturnType<typeof retrieveBatch> | null = parts.length < batches.length ? retrieveBatch(parts.length) : null;
 
   for (let index = parts.length; index < batches.length; index++) {
-    const placedHere = new Set(parts.flatMap((p) => placedFigureIds(p.raw)));
-    const figures = allFigures.filter((f) => !placedHere.has(f.id)).map(promptFigure);
+    const placedHere = new Set(parts.flatMap((p) => [...placedFigureIds(p.raw), ...placedTableIds(p.raw)]));
+    const figures = allFigures.filter((f) => !placedHere.has(f.id));
     const batch = batches[index];
     const waitStart = performance.now();
     const context = await upcoming!;
@@ -280,7 +284,10 @@ export async function writeChapter(
       const file = context.files.find((f) => fileSourceKey(f.file.id) === key && f.chunkCount > 0);
       return file ? [{ key, label: file.id, title: file.file.name }] : [];
     });
-    const baseRequest = given.length && !input.revision ? request + mustCite(given.map((g) => g.label)) : request;
+    // Points already made in earlier chapters and earlier parts of this one, one line each, so nothing is said twice.
+    const earlierPoints = [...input.done.filter((d) => d.key !== segment.key).flatMap((d) => pointsMade(d.rawContent, 6)), ...parts.flatMap((p) => pointsMade(p.raw, 12))].slice(-40);
+    const mustCiteRequest = given.length && !input.revision ? request + mustCite(given.map((g) => g.label)) : request;
+    const baseRequest = mustCiteRequest + alreadyMadeBlock(earlierPoints);
     let text = "";
     let report: CitationReport | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -348,6 +355,27 @@ export async function writeChapter(
       const left = scanBanned(text);
       if (left.length) notes.push(`${segment.title}: wording to revise by hand: "${left[0].sentence.slice(0, 140)}"`);
     }
+    // Repetition: a repeated sentence or phrase sends only the flagged paragraphs back, once.
+    const repeats = findRepeats(text);
+    if (repeats.length) {
+      const rewritten = await rewriteRepeats(text, repeats, async (request) => {
+        const again = await generate({
+          signal: ctx.signal,
+          task,
+          system: fullSystemPrompt(task as Parameters<typeof fullSystemPrompt>[0], ctx.school, ctx.workType),
+          systemData: systemData(ctx),
+          context: context.text,
+          messages: [{ role: "user", content: request }],
+        });
+        record(ctx, task, again);
+        return again.text;
+      });
+      const againReport = validateCitations(rewritten, context, options);
+      if (rewritten !== text && findRepeats(rewritten).length < repeats.length && scanBanned(rewritten).length <= scanBanned(text).length && againReport.invalidRefs <= report!.invalidRefs) {
+        text = rewritten;
+        report = againReport;
+      }
+    }
     // A source that is only an abstract is used quietly in the text; the student is told to add the full text.
     for (const p of context.papers) {
       if (p.basis === "abstract" && report!.citedPaperIds.includes(p.paper.id)) {
@@ -366,7 +394,7 @@ export async function writeChapter(
     }
     parts.push({
       raw: text,
-      display: toDisplayContent(text, report!, { dropInvalid: true }),
+      display: await expandSourceTables(toDisplayContent(text, report!, { dropInvalid: true }), ctx.userId, ctx.projectId),
       references: buildReferences(context.papers, report!.citedPaperIds, context.files, report!.citedFileIds),
     });
     console.info(JSON.stringify({ event: "full_document.batch", key: segment.key, batch: index + 1, of: batches.length, retrieveWaitMs, writeMs: Math.round(performance.now() - waitStart) - retrieveWaitMs }));

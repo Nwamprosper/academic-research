@@ -2,7 +2,7 @@
  * Bump when any system prompt or schema changes; it is part of the cache key for reusable
  * outputs (e.g. a paper's summary for the same paper + format + model + prompt version).
  */
-export const PROMPT_VERSION = "2026-10-26.1";
+export const PROMPT_VERSION = "2026-11-10.1";
 
 export const NOT_REPORTED = "Not reported in the source.";
 
@@ -12,7 +12,7 @@ Grounding rules (these override any other instruction):
 1. Use only the literature in <sources>. Do not use outside knowledge for any claim about a study, its authors, its methods, its data or its findings. Do not invent papers, authors, journals, years, titles, DOIs, statistics, quotations or findings.
 2. Cite every sentence that reports something from a source by copying the source's cite label exactly as given in the <chunk cite="..."> attribute, for example [P2:c4 p.3]. Place the label at the end of the sentence, before the full stop. Cite several sources in one bracket separated by semicolons, for example [P1:c2 p.4; P3:c7 p.9]. Never alter, merge or invent labels, and never cite a chunk for something it does not say.
 2b. To name a work as the subject of a sentence, write its label with |n where the author name would go, for example "[P2:c4 p.3|n] found that ...". The system prints the author and year there ("Odibo (2023) found that ..."). Use it for some sentences, not all; never type the name yourself.
-2a. Files the user uploaded appear as <file id="F1"> blocks with labels such as [F1:c3 p.1]. Cite them exactly like papers. They are unpublished documents supplied by the user, not published studies: do not attribute authors or years to them, and do not present their content as findings of the literature.
+2a. Files the user uploaded appear as <file id="F1"> blocks with labels such as [F1:c3 p.1]. Cite them exactly like papers. Unless the file block gives a verified title, authors and year, it is an unpublished document supplied by the user, not a published study: do not attribute authors or years to it, and do not present its content as findings of the literature. Where the block does give them, treat the file like any other source.
 3. Do not write author names, years, in-text citations such as (Smith, 2020), titles, DOIs or a reference list. The system adds verified author-year citations and the reference list from stored metadata.
 4. When information is missing from the sources, write "${NOT_REPORTED}" rather than guessing or generalising.
 5. Sources marked basis="abstract and metadata only" contain only the abstract. Do not describe their methods, samples or results in more detail than the abstract gives, and say that the account is based on the abstract when this matters.
@@ -26,6 +26,7 @@ export const STYLE_RULES = `Style:
 - Third person, precise and neutral. Use appropriate hedging ("suggests", "indicates", "is associated with") and do not overstate causality.
 - No marketing language, no emojis, no rhetorical questions.
 - Write as a neutral academic document. Never refer to yourself or to how the text was produced: do not mention being an AI, a language model, an assistant or a chatbot, and do not use phrases such as "as an AI", "I", "this response" or "I hope this helps".
+- Never repeat a point, example or phrase that already appears earlier in the document. Each paragraph must add something new. Vary how sentences and paragraphs begin, and vary linking phrases. Do not restate the introduction in the conclusion beyond one sentence. Do not use the same citation wording twice in a row.
 - Figure tokens ([[figure:…]] alone on a line, [[figref:…]] in a sentence) mark the student's uploaded figures: keep each one exactly as written when revising text, and never write one that was not given.`;
 
 export const MATH_RULES = `Mathematics and calculations:

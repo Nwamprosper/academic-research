@@ -1,5 +1,6 @@
 import { buildInTextLabels, formatReference, type CitationReport } from "@/lib/ai/citations";
 import type { AcademicSummary, DetailedSummary } from "@/lib/ai/prompts/schemas";
+import { citeComplete, displayTitle } from "@/lib/uploads/cite-meta";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import type { ContextFile, ContextPaper } from "@/lib/rag/context";
 import { fileRefKey, formatCiteToken, type CiteToken, type StoredReference, type StoredValidation } from "./types";
@@ -101,7 +102,11 @@ export function buildReferences(
 ): StoredReference[] {
   const cited = new Set(citedPaperIds);
   const citedFiles = new Set(citedFileIds);
-  const labels = buildInTextLabels(papers);
+  // A file with verified details is labelled like a paper (and shares the a/b suffixes with papers of the same author and year).
+  const detailed = files.filter((f) => citeComplete(f.file.cite));
+  const asPaper = (f: ContextFile): ContextPaper =>
+    ({ number: 10_000 + f.number, id: f.id, chunkCount: f.chunkCount, basis: "pdf", paper: { id: f.file.id, title: f.file.cite!.title, authors: f.file.cite!.authors.map((name) => ({ name })), year: f.file.cite!.year, venue: f.file.cite!.source, doi: f.file.cite!.doi, landingUrl: null, isOpenAccess: false, oaPdfUrl: null, abstract: null } }) as ContextPaper;
+  const labels = buildInTextLabels([...papers, ...detailed.map(asPaper)]);
   const paperRefs = papers
     .map((p): StoredReference => {
       const inText = labels.get(p.number)!;
@@ -118,18 +123,26 @@ export function buildReferences(
     })
     .sort((a, b) => a.text.localeCompare(b.text, "en-GB"));
   const fileRefs = files
-    .map(
-      (f): StoredReference => ({
-        paperId: fileRefKey(f.file.id),
-        inText: f.file.name,
-        text: UPLOADS_COPY.unpublishedDocument(f.file.name),
-        title: f.file.name,
-        doi: null,
-        url: null,
-        basis: "upload",
-        cited: citedFiles.has(f.file.id),
-      }),
-    )
+    .map((f): StoredReference => {
+      const cite = f.file.cite;
+      if (citeComplete(cite)) {
+        const inText = labels.get(10_000 + f.number)!;
+        return {
+          paperId: fileRefKey(f.file.id),
+          inText,
+          text: formatReference(asPaper(f), inText),
+          title: cite.title,
+          doi: cite.doi,
+          url: cite.doi ? `https://doi.org/${cite.doi}` : null,
+          basis: "upload",
+          cited: citedFiles.has(f.file.id),
+          cite: { authors: cite.authors, year: cite.year, title: cite.title, source: cite.source, doi: cite.doi, volume: cite.volume, issue: cite.issue, pages: cite.pages },
+        };
+      }
+      // Details unknown: cited as an unpublished document under the student's title, never as "PDF 1".
+      const title = displayTitle(f.file.name, cite);
+      return { paperId: fileRefKey(f.file.id), inText: title, text: UPLOADS_COPY.unpublishedDocument(title), title, doi: null, url: null, basis: "upload", cited: citedFiles.has(f.file.id) };
+    })
     .sort((a, b) => a.text.localeCompare(b.text, "en-GB"));
   return [...paperRefs, ...fileRefs];
 }

@@ -496,6 +496,7 @@ describe("file roles", () => {
       blobUrl: "https://x",
       createdAt: NOW,
       document: null,
+      citeMeta: null,
     };
     expect(toFileItem({ ...row, role: "format_guide" }).role).toBe("format_guide");
     expect(toFileItem({ ...row, role: "nonsense" }).role).toBe("material");

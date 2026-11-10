@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/session";
 import { isFileRole, type FileRole } from "@/lib/templates/format-guide";
 import { analyseFormatGuide } from "@/lib/templates/format-guide-ai";
 import { blobConfigured } from "@/lib/uploads/blob";
-import { deleteProjectFile, processProjectFile, retryProjectFile, setFileRole, setTextConfirmed } from "@/lib/uploads/service";
+import { deleteProjectFile, processProjectFile, retryProjectFile, setFileCite, setFileRole, setTextConfirmed } from "@/lib/uploads/service";
 
 export type FileActionResult = { ok: true } | { ok: false; message: string };
 
@@ -48,6 +48,15 @@ export async function setFileRoleAction(fileId: string, role: FileRole): Promise
   const result = await setFileRole(userId, id.data, role);
   if (!result.ok) return result;
   if (result.analyse) after(() => analyseFormatGuide(id.data));
+  return { ok: true };
+}
+
+/** Saves the citation details the student confirmed or edited for a file ("Add details" on the Files page). */
+export async function saveFileCiteAction(fileId: string, details: { title: string; authors: string; year: string; source: string; doi: string }): Promise<FileActionResult> {
+  const userId = await ownerId();
+  const id = idSchema.safeParse(fileId);
+  if (!userId || !id.success) return { ok: false, message: UPLOADS_COPY.cite.failed };
+  if (!(await setFileCite(userId, id.data, details))) return { ok: false, message: UPLOADS_COPY.cite.failed };
   return { ok: true };
 }
 

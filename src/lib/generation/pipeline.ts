@@ -1,3 +1,5 @@
+import { parseCiteMeta } from "@/lib/uploads/cite-meta";
+import { findRepeats, rewriteRepeats } from "@/lib/writing/repeats";
 import { QUALITY_COPY } from "@/lib/copy/quality";
 import { buildQualityReport, verifyEstimate } from "@/lib/quality/checks";
 import { applyStrictMode, STRICT_TASKS } from "@/lib/quality/strict";
@@ -18,6 +20,8 @@ import { GateError } from "@/lib/billing/errors";
 import { canPerform, chargeAction, reserveAction } from "@/lib/billing/gate";
 import { IT_REPORT_COPY } from "@/lib/copy/it-report";
 import { figuresForWriting, promptFigure } from "@/lib/figures/service";
+import { expandSourceTables, sourceTablesForWriting } from "@/lib/figures/source-assets";
+import { promptTable } from "@/lib/figures/prompt";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { autoPickBackgroundPapers } from "@/lib/it-report/background-papers";
 import { IT_REPORT_PREVIEW_CHAPTERS } from "@/lib/it-report/chapters";
@@ -304,14 +308,34 @@ async function writeValidated(
     // Only the kept attempt counts: a later, complete attempt clears a cut-off one.
     totals.truncated = result.truncated;
 
-    const text = toMarkdown(task, result.data, result.text);
+    let text = toMarkdown(task, result.data, result.text);
     if (prompt.schema) emit({ type: "delta", text });
 
     emit({ type: "stage", stage: "checking" });
     const validateStart = performance.now();
-    const report = validateCitations(text, input.context, validateOptions);
+    let report = validateCitations(text, input.context, validateOptions);
     timings.validateMs += Math.round(performance.now() - validateStart);
     if (!report.shouldRegenerate || attempt >= 1) {
+      // Repetition: one targeted rewrite of only the flagged paragraphs (no extra call when nothing repeats).
+      if (!prompt.schema) {
+        const repeats = findRepeats(text);
+        if (repeats.length) {
+          const rewritten = await rewriteRepeats(text, repeats, async (request) => {
+            const again = await generate({ task, system: prompt.system, systemData: prompt.systemData, context: prompt.context, messages: [{ role: "user", content: request }] });
+            usage.push({ task, provider: again.provider, model: again.model, ...again.usage });
+            totals.inputTokens += again.usage.inputTokens;
+            totals.outputTokens += again.usage.outputTokens;
+            return again.text;
+          });
+          const fixedReport = validateCitations(rewritten, input.context, validateOptions);
+          if (rewritten !== text && findRepeats(rewritten).length < repeats.length && fixedReport.invalidRefs <= report.invalidRefs) {
+            emit({ type: "reset" });
+            emit({ type: "delta", text: rewritten });
+            text = rewritten;
+            report = fixedReport;
+          }
+        }
+      }
       if (!strict) return { text, report, regenerated: attempt > 0, model: result.model };
       emit({ type: "stage", stage: "checking", detail: QUALITY_COPY.progress(verifyEstimate(report.sentenceCount, input.context.papers.length)) });
       const strictResult = applyStrictMode(text, input.context);
@@ -641,7 +665,7 @@ async function runGenerationStep(generationId: string, userId: string, emit: Emi
     if (kind === "it-report" && !papers.length) {
       papers = await autoPickBackgroundPapers({ projectId: project.id, generationId, brief: storedBrief(project) });
     }
-    const files = fileRows.map((f) => ({ id: f.id, name: f.originalName, kind: f.kind }));
+    const files = fileRows.map((f) => ({ id: f.id, name: f.originalName, kind: f.kind, cite: parseCiteMeta(f.citeMeta) }));
     const filesReady = ensureFilesIndexed(
       files.map((f) => f.id),
       usage,
@@ -1011,7 +1035,7 @@ async function runGenerationStep(generationId: string, userId: string, emit: Emi
           brief,
           instructions: generation.instructions,
           workType,
-          ...(itReport ? { figures: (await figuresForWriting(userId, generation.projectId)).map(promptFigure) } : {}),
+          ...(itReport ? { figures: [...(await figuresForWriting(userId, generation.projectId)).map(promptFigure), ...(await sourceTablesForWriting(userId, generation.projectId)).map(promptTable)] } : {}),
         },
         emit,
         usage,
@@ -1022,6 +1046,7 @@ async function runGenerationStep(generationId: string, userId: string, emit: Emi
       model = written.model;
       regenerated = written.regenerated;
       content = toDisplayContent(written.text, written.report);
+      if (itReport) content = await expandSourceTables(content, userId, generation.projectId);
       rawContent = written.text;
       rows.push(...written.report.rows);
       validation = summariseReport(written.report, {

@@ -70,6 +70,7 @@ model User {
   searches           Search[]
   paperShortlists    PaperShortlist[]
   figures            Figure[]
+  sourceTables       SourceTable[]
   datasets           Dataset[]
   analysisRuns       AnalysisRun[]
   resetTokens        PasswordResetToken[]
@@ -299,6 +300,7 @@ model Project {
   savedPapers   SavedPaper[]
   shortlists    PaperShortlist[]
   figures       Figure[]
+  sourceTables  SourceTable[]
   searches      Search[]
   generations   Generation[]
   files         ProjectFile[]
@@ -347,6 +349,9 @@ model ProjectFile {
   /// Format guide only: the cached formatting/structure diff read from the file (`StoredGuideDiff` in
   /// src/lib/templates/format-guide.ts), keyed by text hash and reader version. A cache only: safe to clear.
   formatDiff        Json?
+  /// Citation details (`CiteMeta` in src/lib/uploads/cite-meta.ts): authors, year, title, source, DOI. Read from the
+  /// document and Crossref/OpenAlex at extraction, then confirmed or edited by the student. Never invented.
+  citeMeta          Json?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -532,6 +537,9 @@ model Figure {
   placement        String?
   /// "small", "huge", "blurry", "people", "confidential", "text".
   warnings         String[] @default([])
+  /// Taken from an uploaded PDF: the file it came from and its page (the credit line follows that file's citation details).
+  sourceFileId     String?
+  sourcePage       Int?
   width            Int?
   height           Int?
   order            Int      @default(0)
@@ -1673,4 +1681,26 @@ model EmailEvent {
 
   @@unique([userId, type, dedupeKey])
   @@map("email_events")
+}
+
+/// A table read from an uploaded PDF, with its original caption. The writer may place it with [[srctable:<id>]];
+/// the text then holds the table, its caption and "Source: (Author, Year)" (never invented).
+model SourceTable {
+  id           String   @id @default(cuid())
+  userId       String
+  projectId    String
+  sourceFileId String
+  page         Int
+  caption      String
+  /// Rows of cells, header first.
+  rows         Json
+  /// "(Author, Year)" or the unpublished-document label; follows the file's citation details.
+  credit       String?
+  createdAt    DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([sourceFileId])
 }

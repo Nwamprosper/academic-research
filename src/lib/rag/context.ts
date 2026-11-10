@@ -1,5 +1,6 @@
 import { dedupeChunks } from "./source-record";
 import { estimateTokens } from "./tokens";
+import { citeComplete, displayTitle } from "@/lib/uploads/cite-meta";
 import { fileSourceKey, type ContextChunk, type DocumentSource, type FileMeta, type PaperMeta } from "./types";
 
 export type SourceBasis = DocumentSource | "none";
@@ -106,9 +107,20 @@ function paperHeader(p: ContextPaper): string {
 }
 
 function fileHeader(f: ContextFile): string {
+  const cite = f.file.cite;
+  if (citeComplete(cite)) {
+    return [
+      `<file id="${f.id}" basis="${BASIS_TEXT.upload}">`,
+      `Title: ${attr(escapeSourceText(cite.title ?? ""))}`,
+      `Authors: ${formatAuthorsShort(cite.authors.map((name) => ({ name })))}`,
+      `Year: ${cite.year}`,
+      ...(cite.source ? [`Source: ${attr(escapeSourceText(cite.source))}`] : []),
+      "Status: a document supplied by the user; its details above are verified.",
+    ].join("\n");
+  }
   return [
     `<file id="${f.id}" basis="${BASIS_TEXT.upload}">`,
-    `File name: ${attr(escapeSourceText(f.file.name))}`,
+    `Title: ${attr(escapeSourceText(displayTitle(f.file.name, f.file.cite)))}`,
     "Status: unpublished document supplied by the user (not a published study; no authors or year are known).",
   ].join("\n");
 }

@@ -114,6 +114,23 @@ export const UPLOADS_COPY = {
     notReady: "The file must finish processing before it can be used as a format guide.",
     failed: "The format guide could not be updated. Please try again.",
   },
+  /** Citation details of an uploaded document (Files page). */
+  cite: {
+    add: "Add details",
+    edit: "Edit details",
+    citedAs: (label: string) => `Cited as: ${label}`,
+    unpublished: "Unpublished document",
+    prompt: "Please confirm the details so this document is cited properly.",
+    title: "Title",
+    authors: "Authors (one per line)",
+    year: "Year",
+    source: "Journal or publisher",
+    doi: "DOI",
+    save: "Save details",
+    saved: "Details saved.",
+    failed: "The details could not be saved. Please try again.",
+    note: "Only what you enter here is used. Leave a box empty if you do not know it.",
+  },
   /** Sources list on the output page. */
   unpublishedDocument: (name: string) => `Unpublished document: ${name}`,
   yourFile: "Your file",

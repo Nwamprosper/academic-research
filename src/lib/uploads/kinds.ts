@@ -1,3 +1,4 @@
+import type { CiteMeta } from "./cite-meta";
 /** Client-safe upload kinds, file-type rules, names and paths shared by the upload UI and the server. */
 import type { ActionId } from "@/lib/billing/defaults";
 import type { FileRole } from "@/lib/templates/format-guide";
@@ -153,6 +154,8 @@ export type FileItem = {
   retryable: boolean;
   /** "material" (a source), "chapter_upload" (the user's own chapter) or "format_guide" (one per project). */
   role: FileRole;
+  /** Citation details (authors, year, title, source, DOI); null for files that are not PDFs. */
+  cite: CiteMeta | null;
   createdAt: string;
 };
 
