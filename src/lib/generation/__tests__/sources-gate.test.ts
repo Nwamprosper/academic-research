@@ -87,4 +87,15 @@ describe("presentation requests", () => {
       coinAction: "presentation",
     });
   });
+
+  it("keep the wizard's slide count and tone in the format, and accept all questions skipped", async () => {
+    mocks.loadSelectedPapers.mockResolvedValue(loaded(0));
+    mocks.readyProjectFiles.mockResolvedValue([file("f1")]);
+    await createGeneration({ userId: "u1", projectId: "p1", kind: "presentation", deckOptions: { slideCount: 12, tone: "formal" } });
+    expect(mocks.generation.create.mock.calls.at(-1)![0].data.format).toBe("deck1;slides=12;tone=formal");
+    await createGeneration({ userId: "u1", projectId: "p1", kind: "presentation", deckOptions: { slideCount: null, tone: "plain" } });
+    expect(mocks.generation.create.mock.calls.at(-1)![0].data.format).toBe("deck1;tone=plain");
+    await createGeneration({ userId: "u1", projectId: "p1", kind: "presentation" });
+    expect(mocks.generation.create.mock.calls.at(-1)![0].data.format).toBe("deck1;tone=plain");
+  });
 });

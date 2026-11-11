@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["@prisma/client", "@prisma/adapter-pg", "pg", "puppeteer-core", "@sparticuz/chromium", "pptxgenjs"],
+  // pptxgenjs is deliberately not external: its package has no "type": "module" but its `import` build is ESM, so
+  // Node fails to load it from node_modules on Vercel ("Cannot use import statement outside a module"). Bundled, it works.
+  serverExternalPackages: ["@prisma/client", "@prisma/adapter-pg", "pg", "puppeteer-core", "@sparticuz/chromium"],
   // The PDF export reads these at runtime (not imported), so they must be traced into its function.
   outputFileTracingIncludes: {
     // Lifecycle email templates are read from disk at runtime.

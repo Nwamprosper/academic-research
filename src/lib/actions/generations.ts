@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { GateError } from "@/lib/billing/errors";
 import type { ReasonCode, WalletSummary } from "@/lib/billing/types";
-import { publicErrorMessage } from "@/lib/generation/config";
+import { GenerationInputError, publicErrorMessage } from "@/lib/generation/config";
 import { cancelGeneration, resumeGeneration } from "@/lib/generation/job";
 import { createGeneration } from "@/lib/generation/pipeline";
 import { ANALYSIS_KINDS, type OutputKind, type SummaryFormat } from "@/lib/generation/types";
@@ -56,6 +56,8 @@ export async function startGenerationAction(
     if (error instanceof GateError) {
       return { ok: false, message: error.message, reason: error.reason, wallet: error.wallet ?? undefined };
     }
+    // The student sees a neutral message; the real error goes to the server log.
+    if (!(error instanceof GenerationInputError)) console.error(JSON.stringify({ event: "generation.start_failed", kind, projectId, error: error instanceof Error ? error.name : "UnknownError", message: error instanceof Error ? error.message : String(error) }));
     return { ok: false, message: publicErrorMessage(error) };
   }
 }
