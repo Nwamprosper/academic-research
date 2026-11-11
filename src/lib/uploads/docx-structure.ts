@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { DeckImage } from "@/lib/presentation/layout-types";
-import { blocksFromHtml, blocksFromPlainText, numberBlocks, type BlockDraft, type SourceBlock } from "@/lib/presentation/source-doc";
+import { blocksFromHtml, blocksFromPlainText, numberBlocks, promoteHeadings, type BlockDraft, type SourceBlock } from "@/lib/presentation/source-doc";
 import { ExtractionError, extractPdf } from "./extract";
 import { extractPdfAssets } from "./pdf-assets";
 
@@ -88,7 +88,7 @@ export async function extractDocxStructure(bytes: Uint8Array): Promise<SourceDoc
   }
 
   // Blocks that point at an image that was skipped are dropped (a caption paragraph stays as text).
-  const drafts = blocksFromHtml(html).filter((b) => b.type !== "image" || kept.has(b.imageId));
+  const drafts = promoteHeadings(blocksFromHtml(html)).filter((b) => b.type !== "image" || kept.has(b.imageId));
   let blocks = numberBlocks(drafts);
   if (!blocks.some((b) => b.type === "paragraph" || b.type === "list" || b.type === "table")) {
     // Nothing structured came out: fall back to the raw text so a plain document still works.

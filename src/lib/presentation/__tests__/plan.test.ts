@@ -106,3 +106,14 @@ describe("options and parsing", () => {
     expect(buildPlanMessage({ blocksText: "[b1] Hi", shortened: false, options: DEFAULT_DECK_OPTIONS, structured: false, imageCount: 2, blockCount: 1 })).not.toContain("<focus>");
   });
 });
+
+describe("parseDeckPlan tolerance", () => {
+  it("cuts over-long lists instead of refusing the whole plan", () => {
+    const slide = { layout: "text", title: "A", paragraphs: ["a", "b", "c"], cards: [], steps: [], imageIds: [], tableBlockId: "", notes: "", sourceBlocks: Array.from({ length: 80 }, (_, i) => `b${i}`) };
+    const parsed = parseDeckPlan(JSON.stringify({ title: "T", subtitle: "", slides: Array.from({ length: 40 }, () => slide) }));
+    expect(parsed).not.toBeNull();
+    expect(parsed!.slides).toHaveLength(30);
+    expect(parsed!.slides[0].paragraphs).toEqual(["a", "b"]);
+    expect(parsed!.slides[0].sourceBlocks).toHaveLength(80);
+  });
+});

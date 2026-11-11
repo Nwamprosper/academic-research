@@ -122,6 +122,22 @@ function headingLevel(line: string): number | null {
   return null;
 }
 
+/**
+ * A Word document written without heading styles (numbered or capitalised lines typed as ordinary
+ * paragraphs) has no headings as far as Word is concerned. When fewer than two real headings exist, short
+ * numbered or all-capital paragraphs that carry no sentence punctuation are read as headings.
+ */
+export function promoteHeadings(drafts: BlockDraft[]): BlockDraft[] {
+  if (drafts.filter((b) => b.type === "heading").length >= 2) return drafts;
+  const promoted = drafts.map((b): BlockDraft => {
+    if (b.type !== "paragraph") return b;
+    const level = headingLevel(b.text);
+    return level ? { type: "heading", level, text: b.text } : b;
+  });
+  // Only worth it when it yields real structure, not one stray all-capital word.
+  return promoted.filter((b) => b.type === "heading").length >= 2 ? promoted : drafts;
+}
+
 const SPLIT_AT = 900;
 
 /** Splits a very long run of text into paragraph-sized pieces at sentence ends. */

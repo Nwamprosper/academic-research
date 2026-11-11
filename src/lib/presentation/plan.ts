@@ -47,17 +47,16 @@ export const deckPlanSchema = z.object({
       z.object({
         layout: z.enum(PLANNED_LAYOUTS),
         title: z.string().trim().min(1).max(160),
-        paragraphs: z.array(z.string().trim().min(1).max(700)).max(2),
-        cards: z.array(z.object({ heading: z.string().trim().min(1).max(80), body: z.string().trim().min(1).max(300) })).max(4),
-        steps: z.array(z.object({ heading: z.string().trim().min(1).max(80), body: z.string().trim().max(240) })).max(6),
-        imageIds: z.array(z.string()).max(4),
+        paragraphs: z.array(z.string().trim().min(1).max(1500)),
+        cards: z.array(z.object({ heading: z.string().trim().min(1).max(200), body: z.string().trim().min(1).max(800) })),
+        steps: z.array(z.object({ heading: z.string().trim().min(1).max(200), body: z.string().trim().max(600) })),
+        imageIds: z.array(z.string()),
         tableBlockId: z.string(),
-        notes: z.string().trim().max(2000),
-        sourceBlocks: z.array(z.string()).max(30),
+        notes: z.string().trim().max(4000),
+        sourceBlocks: z.array(z.string()),
       }),
     )
-    .min(1)
-    .max(MAX_SLIDES),
+    .min(1),
 });
 export type DeckPlan = z.infer<typeof deckPlanSchema>;
 
@@ -70,9 +69,20 @@ function stripFence(text: string): string {
   return start >= 0 && end > start ? t.slice(start, end + 1) : t;
 }
 
+/** Per-layout limits; the model's lists are cut to these rather than the whole plan being refused. */
+const LIST_LIMITS = { paragraphs: 2, cards: 4, steps: 6, imageIds: 4 } as const;
+
 export function parseDeckPlan(text: string): DeckPlan | null {
   try {
-    const parsed = deckPlanSchema.safeParse(JSON.parse(stripFence(text)));
+    const raw = JSON.parse(stripFence(text)) as { slides?: Record<string, unknown>[] };
+    if (Array.isArray(raw?.slides)) {
+      raw.slides = raw.slides.slice(0, MAX_SLIDES).map((s) => {
+        const next = { ...s };
+        for (const [key, max] of Object.entries(LIST_LIMITS)) if (Array.isArray(next[key])) next[key] = (next[key] as unknown[]).slice(0, max);
+        return next;
+      });
+    }
+    const parsed = deckPlanSchema.safeParse(raw);
     return parsed.success ? parsed.data : null;
   } catch {
     return null;

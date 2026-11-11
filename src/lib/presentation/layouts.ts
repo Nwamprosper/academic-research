@@ -188,8 +188,8 @@ export function drawProcess(d: Draw<Extract<LayoutSlide, { layout: "process" }>>
     const box = columns(perRow, { ...area, y: area.y + row * (rowH + theme.space.gap), h: rowH }, theme.space.gap)[i % perRow];
     slide.addShape(pptx.ShapeType.ellipse, { x: box.x, y: box.y, w: dot, h: dot, ...flat(c.accent) });
     slide.addText(String(i + 1), { x: box.x, y: box.y, w: dot, h: dot, fontFace: theme.fonts.title, fontSize: theme.size.step, bold: true, color: c.onSurface, align: "center", valign: "middle" });
-    slide.addText(step.heading, { x: box.x, y: box.y + dot + 0.15, w: box.w, h: 0.8, fontFace: theme.fonts.title, fontSize: theme.size.step, bold: true, color: c.title, valign: "top", fit: "shrink" });
-    if (step.body) slide.addText(step.body, { x: box.x, y: box.y + dot + 0.95, w: box.w, h: Math.max(0.5, rowH - dot - 1), fontFace: theme.fonts.body, fontSize: theme.size.small + 1, color: c.body, valign: "top", fit: "shrink" });
+    slide.addText(step.heading, { x: box.x, y: box.y + dot + 0.1, w: box.w, h: 0.6, fontFace: theme.fonts.title, fontSize: theme.size.step, bold: true, color: c.title, valign: "top", fit: "shrink" });
+    if (step.body) slide.addText(step.body, { x: box.x, y: box.y + dot + 0.7, w: box.w, h: Math.max(0.6, rowH - dot - 0.7), fontFace: theme.fonts.body, fontSize: theme.size.small + 1, color: c.body, valign: "top", fit: "shrink" });
   });
   footer(d);
 }

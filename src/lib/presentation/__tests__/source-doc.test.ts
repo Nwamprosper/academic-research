@@ -54,3 +54,20 @@ describe("serializeBlocks", () => {
     expect(blockText(blocks[6])).toContain("Results");
   });
 });
+
+describe("promoteHeadings", () => {
+  const p = (text: string) => ({ type: "paragraph" as const, text });
+  it("reads numbered and all-capital lines as headings when the document has no heading styles", async () => {
+    const { promoteHeadings } = await import("../source-doc");
+    const out = promoteHeadings([p("15. Search"), p("Users type a topic."), p("16. Payment & Subscription"), p("Paystack will be used.")]);
+    expect(out.map((b) => b.type)).toEqual(["heading", "paragraph", "heading", "paragraph"]);
+  });
+
+  it("leaves real headings, and documents with a single stray candidate, alone", async () => {
+    const { promoteHeadings } = await import("../source-doc");
+    const real = [{ type: "heading" as const, level: 1, text: "A" }, { type: "heading" as const, level: 1, text: "B" }, p("7. Not touched")];
+    expect(promoteHeadings(real)).toBe(real);
+    const stray = [p("Intro text here."), p("NOTE"), p("More text.")];
+    expect(promoteHeadings(stray)).toBe(stray);
+  });
+});
