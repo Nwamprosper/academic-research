@@ -51,6 +51,9 @@ import { expireStaleGenerations } from "@/lib/generation/stale";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { isSlideStyle, parseDeck } from "@/lib/presentation/schema";
 import { PresentationPreview } from "@/components/presentation-preview";
+import { DesignedDeckPreview } from "@/components/designed-deck-preview";
+import { parseStoredDeck } from "@/lib/presentation/stored-deck";
+import { decodeDeckOptions } from "@/lib/presentation/plan";
 import { getCurrentUser, requireUser } from "@/lib/session";
 import { storedBrief } from "@/lib/brief/schema";
 import { screenLayout } from "@/lib/templates/layout";
@@ -122,11 +125,14 @@ export default async function OutputPage({ params, searchParams }: Params) {
 
   const kind = outputKindOf(output.task);
   const inProgress = output.status === "streaming" || output.status === "validating";
-  const deck = DECK_KINDS.has(kind) ? parseDeck(output.content) : null;
+  const designed = DECK_KINDS.has(kind) ? parseStoredDeck(output.content) : null;
+  const deck = DECK_KINDS.has(kind) && !designed ? parseDeck(output.content) : null;
+  const anyDeck = Boolean(deck || designed);
   const retry: RetryRequest = {
     kind,
     format: kind === "summary" ? ((output.format as SummaryFormat | null) ?? undefined) : undefined,
     slideStyle: isSlideStyle(output.format) ? output.format : undefined,
+    deckOptions: kind === "presentation" ? (({ slideCount, tone }) => ({ slideCount, tone }))(decodeDeckOptions(output.format, null)) : undefined,
     question: output.question ?? undefined,
     instructions: output.instructions ?? undefined,
     analysisRunId: output.analysisRunId ?? undefined,
@@ -239,8 +245,14 @@ export default async function OutputPage({ params, searchParams }: Params) {
             ))}
           </ul>
         )}
-        {finished && deck && !plan.documentKinds.includes("presentation") && (
+        {finished && anyDeck && !plan.documentKinds.includes("presentation") && (
           <p className="mt-4 text-sm text-muted">{PRESENTATION_COPY.downloadLocked}</p>
+        )}
+        {finished && designed && plan.documentKinds.includes("presentation") && (
+          <a href={`/api/projects/${projectId}/outputs/${output.id}/pptx`} download className={cx(BIG_BUTTON, "mt-5 w-full bg-accent text-on-accent hover:bg-accent-hover")}>
+            <DownloadIcon className="size-5" />
+            {PRESENTATION_COPY.downloadPptx}
+          </a>
         )}
         {finished && deck && plan.documentKinds.includes("presentation") && (
           <a href={`/api/projects/${projectId}/outputs/${output.id}/pdf`} download className={cx(BIG_BUTTON, "mt-5 w-full bg-accent text-on-accent hover:bg-accent-hover")}>
@@ -299,17 +311,17 @@ export default async function OutputPage({ params, searchParams }: Params) {
         {(output.status === "failed" || ((output.status === "complete" || output.status === "flagged") && !output.content)) && (
           <FailureCard message={output.error ?? OUTPUT_COPY.errors.failed} projectId={projectId} retry={retry} />
         )}
-        {finished && DECK_KINDS.has(kind) && !deck && (
+        {finished && DECK_KINDS.has(kind) && !anyDeck && (
           <FailureCard message={PRESENTATION_COPY.unreadable} projectId={projectId} retry={retry} />
         )}
 
-        {finished && deck && (
+        {finished && anyDeck && (
           <div className="space-y-6">
             <section aria-labelledby="slides" className="rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-8">
               <h2 id="slides" className="sr-only">
                 {PRESENTATION_COPY.outputTitle}
               </h2>
-              <PresentationPreview deck={deck} />
+              {designed ? <DesignedDeckPreview deck={designed} /> : deck ? <PresentationPreview deck={deck} /> : null}
               <p className="mt-6 border-t border-line pt-3 text-xs text-faint">{OUTPUT_COPY.disclosure}</p>
             </section>
             {refs.length > 0 && (

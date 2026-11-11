@@ -13,12 +13,13 @@ import {
   rewriteSegmentAction,
   unlockPreviewAction,
 } from "@/lib/actions/full-document";
+import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import { FULL_DOCUMENT_COPY } from "@/lib/copy/full-document";
 import { UPGRADE_COPY } from "@/lib/copy/upgrade";
 import type { StoredReference } from "@/lib/generation/types";
 import type { ConsistencyChecks, DocumentStatus, FitChecks, SegmentStatus } from "@/lib/full-document/types";
 import { DOCUMENT_STATUSES, isSettled, MAX_SEGMENT_REWRITES } from "@/lib/full-document/types";
-import { acceptAttribute, kindFromName, type UploadKind } from "@/lib/uploads/kinds";
+import { acceptAttribute, isLegacyWord, kindFromName, type UploadKind } from "@/lib/uploads/kinds";
 import { AlertIcon, CheckIcon, LockIcon, UploadIcon } from "./icons";
 import { Loader } from "./loader";
 import { OutputDocument } from "./output-document";
@@ -445,7 +446,7 @@ function UploadSlot({
     setError(null);
     const kind = kindFromName(chosen.name, chosen.type);
     if (!kind || !kinds.includes(kind)) {
-      setError(P.uploadFormats(kinds.join(", ").toUpperCase()));
+      setError(isLegacyWord(chosen.name) ? UPLOADS_COPY.legacyWord : P.uploadFormats(kinds.join(", ").toUpperCase()));
       return;
     }
     setPhase("uploading");

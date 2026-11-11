@@ -194,6 +194,8 @@ export type RetryRequest = {
   question?: string;
   instructions?: string;
   slideStyle?: SlideStyle;
+  /** Presentations: the slide count and tone it was created with. */
+  deckOptions?: { slideCount: number | null; tone: string };
   /** Results analysis and discussion: the computed results the output was written from. */
   analysisRunId?: string;
 };

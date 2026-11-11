@@ -28,6 +28,7 @@ import {
   derivedPath,
   displayName,
   isUploadKind,
+  isLegacyWord,
   kindFromName,
   sanitiseName,
   uploadPath,
@@ -141,6 +142,7 @@ export async function prepareUpload(userId: string, body: unknown, now = new Dat
   const recent = await db.projectFile.count({ where: { userId, createdAt: { gt: new Date(now.getTime() - RATE_WINDOW_MS) } } });
   if (recent >= UPLOAD_RATE_LIMIT) throw new UploadError(E.tooMany, 429);
 
+  if (isLegacyWord(input.name)) throw new UploadError(UPLOADS_COPY.legacyWord, 400, "TYPE_NOT_ALLOWED");
   const kind = kindFromName(input.name, input.contentType);
   const ctx = await uploadContext(userId, kind ?? "pdf", now);
   if (!kind) {

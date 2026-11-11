@@ -26,7 +26,7 @@ export type StartResult =
 export async function startGenerationAction(
   projectId: string,
   kind: OutputKind,
-  options: { format?: SummaryFormat; question?: string; instructions?: string; slideStyle?: SlideStyle; analysisRunId?: string; followUpOf?: string } = {},
+  options: { format?: SummaryFormat; question?: string; instructions?: string; slideStyle?: SlideStyle; deckOptions?: { slideCount?: number | null; tone?: string }; analysisRunId?: string; followUpOf?: string } = {},
 ): Promise<StartResult> {
   const user = await requireUser();
   if (

@@ -35,6 +35,11 @@ export const ACTION_FOR_KIND: Record<UploadKind, ActionId> = {
   xlsx: "process-file",
 };
 
+/** Older Word files (.doc, Word 97-2003) cannot be read here; the student saves them as .docx first. */
+export function isLegacyWord(name: string): boolean {
+  return extensionOf(name) === "doc";
+}
+
 export function isUploadKind(value: unknown): value is UploadKind {
   return typeof value === "string" && (UPLOAD_KINDS as readonly string[]).includes(value);
 }

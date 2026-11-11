@@ -2,13 +2,23 @@
 export const PRESENTATION_COPY = {
   guideTitle: "PowerPoint presentation",
   guideIntro:
-    "Upload the document your presentation should be based on. The slides use only the content of your document; nothing else is added.",
+    "Upload the document your presentation should be based on. You get a colourful, editable PowerPoint file that uses only the content of your document: nothing is invented, and the pictures and tables in your document are placed on the slides.",
   stepFiles: "1. Upload your document",
-  stepFilesHint: "PDF, Word or PowerPoint documents and text files, depending on your plan. At least one file must be ready.",
-  stepInstructions: "2. Optional instructions",
+  stepFilesHint: "A Word document (.docx) works best; PDF is also accepted. Older .doc files must be saved as .docx first. At least one file must be ready.",
+  stepInstructions: "2. A few quick questions (all optional)",
   instructionsPlaceholder:
     "For example: the audience is my project defence panel, about 10 to 12 slides, 15 minutes, focus on the methods and results.",
-  instructionsHint: "Audience, number of slides (10 to 12 by default) and time limit, if you have them.",
+  instructionsHint: "Skip any of them and sensible defaults are used.",
+  questions: {
+    slideCount: { label: "About how many slides?", auto: "Auto", autoHint: "Chosen from the length of your document", option: (n: number) => `${n} slides` },
+    focus: { label: "Focus areas or key topics", placeholder: "For example: the methods and the main findings" },
+    tone: {
+      label: "Tone",
+      names: { formal: "Formal", plain: "Plain", persuasive: "Persuasive", technical: "Technical" } as Record<string, string>,
+      hints: { formal: "Complete sentences, precise and impersonal", plain: "Short everyday words and short sentences", persuasive: "Leads with the point and what it means", technical: "Keeps your document's terms and units exactly" } as Record<string, string>,
+    },
+    skipHint: "You can skip all of these. Slides are never padded with anything that is not in your document; where information is missing, the slide says \"[to be added]\".",
+  },
   stepCreate: "3. Create your presentation",
   styleLabel: "Slide style",
   styles: {
@@ -23,6 +33,18 @@ export const PRESENTATION_COPY = {
   outputTitle: "Presentation",
   slideCount: (count: number) => `${count} ${count === 1 ? "slide" : "slides"}`,
   download: "Download slides (PDF)",
+  downloadPptx: "Download editable slides (.pptx)",
+  designed: {
+    imageOnSlide: "Picture from your document",
+    noteTitle: "How this presentation was made",
+    structure: "Structure",
+    assumptions: "Assumptions",
+    imagesUsed: "Pictures used",
+    imagesSkipped: "Pictures not used",
+    removed: "Left out because it could not be traced to your document",
+    previewNote: "This preview shows the text of each slide. The pictures appear in the downloaded file.",
+    layouts: { cover: "Cover", text: "Text", cards: "Cards", split: "Text and picture", "full-photo": "Photo", gallery: "Gallery", diagram: "Diagram", process: "Steps", table: "Table", closing: "Closing" } as Record<string, string>,
+  },
   downloadLocked: "Downloading is included in every package.",
   previous: "Previous slide",
   next: "Next slide",

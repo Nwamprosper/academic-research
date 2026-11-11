@@ -136,6 +136,12 @@ describe("prepareUpload", () => {
     expect(error.status).toBe(404);
   });
 
+  it("refuses an older Word file (.doc) with the save-as-.docx message", async () => {
+    const error = await rejection(prepareUpload(USER, body({ name: "thesis.doc", contentType: "application/msword" }), NOW));
+    expect(error.status).toBe(400);
+    expect(error.message).toBe(UPLOADS_COPY.legacyWord);
+  });
+
   it("maps each plan rule to its reason code", async () => {
     const reason = async (over: Record<string, unknown> = {}) => (await rejection(prepareUpload(USER, body(over), NOW))).reason;
 

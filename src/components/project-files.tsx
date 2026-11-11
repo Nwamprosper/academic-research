@@ -8,7 +8,7 @@ import { WALLET_EVENT, type ReasonCode, type WalletSummary } from "@/lib/billing
 import { ERROR_COPY } from "@/lib/copy/loading";
 import { UPLOADS_COPY } from "@/lib/copy/uploads";
 import type { StorageMode } from "@/lib/uploads/blob";
-import { acceptAttribute, formatBytes, kindFromName, type FileItem, type StorageSummary, type UploadKind } from "@/lib/uploads/kinds";
+import { acceptAttribute, formatBytes, isLegacyWord, kindFromName, type FileItem, type StorageSummary, type UploadKind } from "@/lib/uploads/kinds";
 import { acceptedSummary } from "./add-materials-dialog";
 import { AlertIcon, CheckIcon, ChevronDownIcon, DownloadIcon, FileTextIcon, UploadIcon } from "./icons";
 import { Loader } from "./loader";
@@ -204,7 +204,8 @@ export function useProjectUploads(projectId: string, plan: string, filesConfig: 
       const kind = kindFromName(file.name, file.type);
       if (!kind || !kinds.includes(kind)) {
         const key = `${file.name}-${Math.random().toString(36).slice(2)}`;
-        setUploads((u) => [...u, { key, name: file.name, bytes: file.size, phase: "error", percent: 0, error: C.reasons.TYPE_NOT_ALLOWED ?? null }]);
+        const error = isLegacyWord(file.name) ? C.legacyWord : (C.reasons.TYPE_NOT_ALLOWED ?? null);
+        setUploads((u) => [...u, { key, name: file.name, bytes: file.size, phase: "error", percent: 0, error }]);
         continue;
       }
       void uploadOne(file);

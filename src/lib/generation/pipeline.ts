@@ -1,4 +1,4 @@
-import { parseCiteMeta } from "@/lib/uploads/cite-meta";
+import { parseCiteMeta, type CiteMeta } from "@/lib/uploads/cite-meta";
 import { findRepeats, rewriteRepeats } from "@/lib/writing/repeats";
 import { QUALITY_COPY } from "@/lib/copy/quality";
 import { buildQualityReport, verifyEstimate } from "@/lib/quality/checks";
@@ -25,7 +25,11 @@ import { promptTable } from "@/lib/figures/prompt";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { IT_REPORT_PREVIEW_CHAPTERS } from "@/lib/it-report/chapters";
 import { validationOptionsFor } from "@/lib/it-report/report";
-import { assembleDeck, DEFAULT_SLIDE_STYLE, isSlideStyle, parsePresentationOutput, type Deck, type SlideStyle } from "@/lib/presentation/schema";
+import type { SlideStyle } from "@/lib/presentation/schema";
+import { planAndResolve } from "@/lib/presentation/from-document";
+import { loadSourceDoc, pickSourceFile } from "@/lib/presentation/load-source";
+import { decodeDeckOptions, encodeDeckFormat, normaliseOptions, type DeckOptions } from "@/lib/presentation/plan";
+import { dehydrateSlides, type StoredDeck } from "@/lib/presentation/stored-deck";
 import { normaliseWorkType } from "@/lib/work-types";
 import type { WalletSummary } from "@/lib/billing/types";
 import {
@@ -43,7 +47,7 @@ import { db } from "@/lib/db";
 import { buildContext, type BuiltContext, type ContextFile, type ContextPaper } from "@/lib/rag/context";
 import { toPaperMeta } from "@/lib/rag/paper";
 import { buildRetrievalQuery, retrieveChunks } from "@/lib/rag/retrieve";
-import { fileIdOfKey, fileSourceKey, type ContextChunk, type DocumentSource } from "@/lib/rag/types";
+import { fileIdOfKey, fileSourceKey, type DocumentSource } from "@/lib/rag/types";
 import { ensureFilesIndexed } from "@/lib/uploads/index-file";
 import { readyProjectFiles } from "@/lib/uploads/service";
 import { computedNumbers, uncitedText, unmatchedNumbers } from "@/lib/analysis/numbers";
@@ -63,7 +67,7 @@ import { requestAdvance } from "@/lib/full-document/schedule";
 import { finishRun } from "./outcome";
 import { markGenerationFailed, persistState, STEP_TIMEOUT_MESSAGE, StepTimeoutError, withStepLimit } from "./limits";
 import { heartbeat, loadDoneSections, markSectionFailed, saveDoneSection, type SectionCitations } from "./sections";
-import { documentSources, ensureIngested, fileChunks, loadSelectedPapers, retrievalBackend, type UsageRecord } from "./store";
+import { documentSources, ensureIngested, loadSelectedPapers, retrievalBackend, type UsageRecord } from "./store";
 import {
   ANALYSIS_KINDS,
   BRIEF_REQUIRED,
@@ -88,10 +92,12 @@ export type CreateInput = {
   kind: OutputKind;
   format?: SummaryFormat;
   question?: string;
-  /** Optional per-request instructions (literature review and background only). */
+  /** Optional per-request instructions (literature review, background, IT report; the focus of a presentation). */
   instructions?: string;
-  /** Presentations: Ink or Studio, kept in `Generation.format`. */
+  /** Earlier bullet decks only: Ink or Studio. Designed decks have one theme. */
   slideStyle?: SlideStyle;
+  /** Presentations: the optional wizard answers (slide count, tone), kept in `Generation.format`. */
+  deckOptions?: { slideCount?: number | null; tone?: string };
   /** Results analysis and discussion: the computed results to write from. */
   analysisRunId?: string;
   /** Q&A follow-up: the earlier answer this question follows. */
@@ -196,7 +202,7 @@ export async function createGeneration(input: CreateInput): Promise<string> {
         userId: input.userId,
         projectId: input.projectId,
         task,
-        format: input.kind === "summary" ? (input.format ?? "basic") : presentation ? (input.slideStyle ?? DEFAULT_SLIDE_STYLE) : null,
+        format: input.kind === "summary" ? (input.format ?? "basic") : presentation ? encodeDeckFormat(normaliseOptions(input.deckOptions)) : null,
         question: input.kind === "qa" ? question : null,
         instructions,
         provider: route.provider,
@@ -382,109 +388,53 @@ function deckValidation(): StoredValidation {
   };
 }
 
-const DECK_RETRY_NOTE =
-  "\n\nNote: the previous answer was not valid JSON matching the required structure. Return only the JSON object, with every slide having a title, one to six bullets and notes.";
-
-/** Chunks of the uploaded documents for a presentation: all of them when they fit, else retrieval plus an outline. */
-async function presentationSources(input: {
-  project: { topic: string; title: string | null };
-  files: { id: string; name: string; kind: string }[];
+/**
+ * Writes a designed presentation from the uploaded document: reads the file's own structure and pictures, asks
+ * for a slide plan, checks it against the document and stores the slides (pictures stay in the file and are read
+ * again when the deck is downloaded). The slide count and tone come from `format`, the focus from `instructions`.
+ */
+async function writeDesignedDeck(input: {
+  userId: string;
+  projectId: string;
+  project: { title: string | null; briefJson: unknown; briefConfirmedAt: Date | null };
+  files: { id: string; name: string; kind: string; cite: CiteMeta | null }[];
+  format: string | null;
   instructions: string | null;
-  backend: ReturnType<typeof retrievalBackend>;
-  budget: number;
-}): Promise<{ chunks: ContextChunk[]; outline?: string }> {
-  const all = await fileChunks(input.files.map((f) => f.id));
-  const tokens = all.reduce((n, c) => n + (c.tokenCount || Math.ceil(c.text.length / 4)), 0);
-  // Earlier chunks first when the budget is tight; buildContext prints them in document order.
-  const ranked = all.map((c, i) => ({ ...c, score: -i }));
-  if (tokens <= input.budget) return { chunks: ranked };
-
-  const headings: string[] = [];
-  for (const c of all) {
-    const heading = c.section?.replace(/\s+/g, " ").trim();
-    if (heading && !headings.includes(heading)) headings.push(heading);
-  }
-  const retrieval = await retrieveChunks({
-    query: buildRetrievalQuery("presentation", input.project.topic, input.instructions ?? undefined, input.project.title ?? undefined),
-    paperIds: input.files.map((f) => fileSourceKey(f.id)),
-    backend: input.backend,
-    topK: 60,
-    perPaperCap: 60,
-    fillPerPaper: 6,
-    minScore: 0,
-  });
-  // Evenly spaced passages keep every part of the document represented next to the closest matches.
-  const step = Math.max(1, Math.floor(all.length / 20));
-  const spread = ranked.filter((_, i) => i % step === 0).map((c) => ({ ...c, score: 0.5 }));
-  return { chunks: [...retrieval.chunks.map((c) => ({ ...c, score: 1 + (c.score ?? 0) })), ...spread], outline: headings.slice(0, 60).join("\n") || undefined };
-}
-
-/** Writes the content slides from the uploaded documents (one retry on invalid JSON) and assembles the deck. */
-async function writePresentation(input: {
-  project: { topic: string; title: string | null; briefJson: unknown; briefConfirmedAt: Date | null };
-  files: { id: string; name: string; kind: string }[];
-  instructions: string | null;
-  style: SlideStyle;
-  backend: ReturnType<typeof retrievalBackend>;
-  contextTokens: number;
   emit: Emit;
   usage: UsageRecord[];
   totals: Totals;
   timings: StageTimings;
-}): Promise<{ deck: Deck; files: ContextFile[]; rawContent: string; model: string }> {
+}): Promise<{ stored: StoredDeck; used: ContextFile[]; rawContent: string; model: string }> {
   const { emit, usage, totals, timings } = input;
-  const retrieveStart = performance.now();
-  const sources = await presentationSources({ ...input, budget: input.contextTokens - 2000 });
-  timings.retrieveMs += Math.round(performance.now() - retrieveStart);
-  const ctx = buildContext({ papers: [], files: input.files, chunks: sources.chunks, maxTokens: input.contextTokens });
-  const used = ctx.files.filter((f) => f.chunkCount > 0);
-  if (!used.length) throw new GenerationInputError(OUTPUT_COPY.errors.noText);
+  const source = pickSourceFile(input.files);
+  if (!source) throw new GenerationInputError(PRESENTATION_COPY.needFile);
+  const readStart = performance.now();
+  const { doc } = await loadSourceDoc(input.userId, input.projectId, source.id);
+  timings.retrieveMs += Math.round(performance.now() - readStart);
 
-  const brief = storedBrief(input.project);
   emit({ type: "stage", stage: "writing" });
-  const prompt = buildPrompt("presentation", {
-    context: ctx,
-    topic: input.project.topic,
-    instructions: input.instructions,
-    presentation: { title: input.project.title ?? "", outline: sources.outline },
-  });
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const options: DeckOptions = decodeDeckOptions(input.format, input.instructions);
+  // Presenter and institution appear on the cover only when the student confirmed them in Project details.
+  const brief = storedBrief(input.project);
+  const start = performance.now();
+  const resolved = await planAndResolve(doc, options, { title: input.project.title, byline: [brief?.student_name ?? "", brief?.institution ?? ""] });
+  timings.firstTokenMs ??= Math.round(performance.now() - start);
+  timings.generateMs += Math.round(performance.now() - start);
+  for (const result of resolved.results) {
     timings.attempts++;
-    const start = performance.now();
-    const messages = prompt.messages.map((m, i) =>
-      attempt > 0 && i === prompt.messages.length - 1 ? { ...m, content: m.content + DECK_RETRY_NOTE } : m,
-    );
-    const result = await generate({
-      task: "presentation",
-      system: prompt.system,
-      systemData: prompt.systemData,
-      context: prompt.context,
-      messages,
-      schema: prompt.schema,
-      parseOutput: false,
-    });
-    timings.firstTokenMs ??= Math.round(performance.now() - start);
-    timings.generateMs += Math.round(performance.now() - start);
     usage.push({ task: "presentation", provider: result.provider, model: result.model, ...result.usage });
     totals.inputTokens += result.usage.inputTokens;
     totals.outputTokens += result.usage.outputTokens;
     totals.cacheReadTokens += result.usage.cacheReadTokens;
     totals.cacheWriteTokens += result.usage.cacheWriteTokens;
     totals.latencyMs += result.latencyMs;
-    const output = parsePresentationOutput(result.text);
-    if (!output) {
-      if (attempt === 0) emit({ type: "stage", stage: "writing", detail: OUTPUT_COPY.regenerating });
-      continue;
-    }
-    const deck = assembleDeck(output, {
-      presenter: brief?.student_name,
-      institution: brief?.institution,
-      sources: used.map((f) => f.file.name),
-      style: input.style,
-    });
-    return { deck, files: used, rawContent: result.text, model: result.model };
   }
-  throw new GenerationInputError(PRESENTATION_COPY.invalidOutput);
+  const others = input.files.filter((f) => f.id !== source.id).length;
+  if (others) resolved.note.assumptions.push(`${others} other file${others === 1 ? "" : "s"} in this project ${others === 1 ? "was" : "were"} not used: the presentation is built from ${source.name}.`);
+  const stored: StoredDeck = { version: 2, designed: true, title: resolved.title, fileId: source.id, slides: dehydrateSlides(resolved.slides), note: resolved.note };
+  const used = buildContext({ papers: [], files: [source], chunks: [], maxTokens: 1_000 }).files;
+  const last = resolved.results[resolved.results.length - 1];
+  return { stored, used, rawContent: last.text, model: last.model };
 }
 
 type StoredReferences = { entries: StoredReference[]; sections?: Section[]; sourceOrder?: SourceOrder };
@@ -924,23 +874,23 @@ async function runGenerationStep(generationId: string, userId: string, emit: Emi
         citedFileIds,
       );
     } else if (kind === "presentation") {
-      const deck = await writePresentation({
+      const deck = await writeDesignedDeck({
+        userId,
+        projectId: generation.projectId,
         project,
         files,
+        format: generation.format,
         instructions: generation.instructions,
-        style: isSlideStyle(generation.format) ? generation.format : DEFAULT_SLIDE_STYLE,
-        backend,
-        contextTokens: route.contextTokens,
         emit,
         usage,
         totals,
         timings,
       });
       model = deck.model;
-      content = JSON.stringify(deck.deck);
+      content = JSON.stringify(deck.stored);
       rawContent = deck.rawContent;
       validation = deckValidation();
-      references.entries = buildReferences([], [], deck.files, deck.files.map((f) => f.file.id));
+      references.entries = buildReferences([], [], deck.used, deck.used.map((f) => f.file.id));
     } else if (ANALYSIS_KINDS.has(kind)) {
       const run = generation.analysisRunId ? await analysisRunView(userId, generation.analysisRunId) : null;
       if (!run) throw new GenerationInputError(OUTPUT_COPY.errors.noResults);

@@ -68,6 +68,8 @@ export const UPLOADS_COPY = {
   retryFailed: "The file could not be processed again. Please try again later.",
   confirmFailed: "Your choice could not be saved. Please try again.",
   /** Upload and processing errors (neutral; reason codes map through `uploadReasonMessage`). */
+  /** Shown for an older Word file (.doc): it is not read, and the fix is one step in Word. */
+  legacyWord: "Older Word files (.doc) cannot be read. Open the file in Word, choose Save As, pick Word Document (.docx), and upload that copy.",
   errors: {
     notSetUp: "File uploads are not set up yet.",
     unauthorised: "Please sign in to upload files.",
