@@ -271,7 +271,7 @@ export const PACKAGE_DEFAULTS: PackageDefaults[] = [
   { id: "seminar", kind: "package", currency: "NGN", priceMinor: 700_000, coins: 5_000, mainActions: ["full-paper", "presentation"], sort: 2 },
   { id: "project", kind: "package", currency: "NGN", priceMinor: 1_000_000, coins: 7_500, mainActions: ["full-project", "presentation"], sort: 3 },
   { id: "intl_student", kind: "subscription", currency: "USD", priceMinor: 1_000, coins: 5_000, mainActions: [], sort: 10 },
-  { id: "intl_pro", kind: "subscription", currency: "USD", priceMinor: 1_500, coins: 8_000, mainActions: [], sort: 11 },
+  { id: "intl_pro", kind: "subscription", currency: "NGN", priceMinor: 1_000_000, coins: 8_000, mainActions: [], sort: 11 },
   { id: "topup_ngn_1000", kind: "topup", currency: "NGN", priceMinor: 100_000, coins: 500, mainActions: [], sort: 20 },
   { id: "topup_ngn_2000", kind: "topup", currency: "NGN", priceMinor: 200_000, coins: 1_000, mainActions: [], sort: 21 },
   { id: "topup_ngn_5000", kind: "topup", currency: "NGN", priceMinor: 500_000, coins: 2_600, mainActions: [], sort: 22 },

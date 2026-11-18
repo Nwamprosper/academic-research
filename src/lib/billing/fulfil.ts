@@ -34,7 +34,7 @@ export type SettleResult = { status: "applied" | "already" | "pending" | "failed
  * and `fulfilOrder` is claimed once per order.
  */
 export async function settlePayment(input: SettleInput): Promise<SettleResult> {
-  const payment = await db.payment.findUnique({ where: { reference: input.reference }, include: { order: { select: { id: true, kind: true, coins: true } } } });
+  const payment = await db.payment.findUnique({ where: { reference: input.reference }, include: { order: { select: { id: true, kind: true, coins: true, items: true } } } });
   if (!payment || payment.processor !== input.processor) return { status: "ignored" };
   const order = payment.order;
   const info = { orderId: order?.id, kind: order?.kind, coins: order?.coins };
@@ -51,7 +51,9 @@ export async function settlePayment(input: SettleInput): Promise<SettleResult> {
     if (order) await fulfilOrder(order.id);
     return { status: "already", ...info };
   }
-  if (input.amountMinor < payment.amountMinor || input.currency.toUpperCase() !== payment.currency) {
+  // The fixed-price Pro plan must match exactly; other orders accept an overpayment.
+  const exact = order?.kind === "subscription" && (order.items as { packageId?: string }[] | null)?.[0]?.packageId === "intl_pro";
+  if ((exact ? input.amountMinor !== payment.amountMinor : input.amountMinor < payment.amountMinor) || input.currency.toUpperCase() !== payment.currency) {
     log("amount_mismatch", { reference: input.reference, expected: payment.amountMinor, got: input.amountMinor });
     await db.payment.updateMany({ where: { id: payment.id, status: "pending" }, data: { status: "failed" } });
     if (order) await failOrder(order.id);

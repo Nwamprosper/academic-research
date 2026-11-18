@@ -154,3 +154,22 @@ describe("settlePayment and fulfilOrder", () => {
     expect(mocks.recordReferralPurchase).not.toHaveBeenCalled();
   });
 });
+
+describe("fixed-price Pro plan", () => {
+  const pro = { ...success, processor: "flutterwave" as const, reference: "ar_sub_1", amountMinor: 1_000_000, currency: "NGN" };
+  beforeEach(() => {
+    store.orders = [{ id: "o2", userId: "u1", kind: "subscription", status: "pending", coins: 8_000, creditMinor: 0, items: [{ packageId: "intl_pro", priceMinor: 1_000_000, coins: 8_000 }] }];
+    store.payments = [{ id: "p2", orderId: "o2", reference: "ar_sub_1", processor: "flutterwave", status: "pending", amountMinor: 1_000_000, currency: "NGN" }];
+  });
+
+  it.each([
+    ["an underpayment", { amountMinor: 999_900 }],
+    ["an overpayment", { amountMinor: 1_000_100 }],
+    ["a wrong currency", { currency: "USD" }],
+  ])("rejects %s and does not activate the plan", async (_name, change) => {
+    expect(await settlePayment({ ...pro, ...change })).toMatchObject({ status: "failed" });
+    expect(store.payments[0].status).toBe("failed");
+    expect(store.entitlements).toHaveLength(0);
+    expect(mocks.resetMonthlyPool).not.toHaveBeenCalled();
+  });
+});

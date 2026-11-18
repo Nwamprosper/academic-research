@@ -578,7 +578,7 @@ export const ADMIN_COPY = {
     title: "Prices and rules",
     body: "Prices are in kobo or cents, before VAT. Saved values apply to new orders only.",
     packages: "Packages",
-    price: "Price (minor units)",
+    price: "Price (₦ or $)",
     coins: "Coins",
     active: "On sale",
     rules: "Pricing rules",

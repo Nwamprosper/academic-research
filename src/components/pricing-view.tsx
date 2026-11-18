@@ -46,9 +46,48 @@ export function PricingView({
   const currency = region === "NG" ? "NGN" : "USD";
   const canPay = checkout[currency];
   const individual = packages.filter((p) => p.kind === "package" && p.currency === "NGN");
-  const monthly = packages.filter((p) => p.kind === "subscription");
+  const monthly = packages.filter((p) => p.kind === "subscription" && p.currency === currency);
   const topUps = packages.filter((p) => p.kind === "topup" && p.currency === currency);
   const vatNote = currency === "NGN" || vatOnUsd ? P.vat : P.noVat;
+
+  const monthlySection = monthly.length ? (
+        <section aria-labelledby="monthly" className="mt-6">
+          <h2 id="monthly" className="text-lg font-bold tracking-tight text-ink">
+            {P.monthlyTitle}
+          </h2>
+          <p className="mt-1 text-sm text-muted">{P.monthlyNote}</p>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {monthly.map((plan) => (
+              <section key={plan.id} aria-labelledby={`plan-${plan.id}`} className="flex flex-col rounded-2xl border border-line bg-surface p-5 shadow-soft">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 id={`plan-${plan.id}`} className="text-lg font-bold text-ink">
+                    {P.names[plan.id] ?? plan.id}
+                  </h3>
+                  {plan.owned && <Badge>{P.current}</Badge>}
+                </div>
+                <p className="mt-1 text-sm text-muted">{P.taglines[plan.id]}</p>
+                <p className="mt-4">
+                  <span className="text-2xl font-bold tabular-nums text-ink">{plan.price}</span> <span className="text-sm text-muted">{P.perMonth}</span>
+                </p>
+                <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
+                  <CoinIcon className="size-4" />
+                  {P.coins(plan.coins.toLocaleString("en-GB"))}
+                </p>
+                <p className="mt-0.5 text-xs text-faint">{P.noVat}</p>
+                <div className="mt-auto pt-5">
+                  {canPay && !plan.owned ? (
+                    <Link href={signIn(checkoutHref([plan.id]))} className={buttonClass("primary", "md", "w-full")}>
+                      {P.subscribe}
+                    </Link>
+                  ) : (
+                    <UpgradeButton plan={plan.id} label={P.subscribe} checkout={false} />
+                  )}
+                </div>
+              </section>
+            ))}
+          </div>
+        </section>
+  ) : null;
 
   function switchRegion(next: "NG" | "INTL") {
     setRegion(next);
@@ -155,44 +194,10 @@ export function PricingView({
               {P.groupCta}
             </Link>
           </div>
+          {monthlySection}
         </section>
       ) : (
-        <section aria-labelledby="monthly" className="mt-6">
-          <h2 id="monthly" className="text-lg font-bold tracking-tight text-ink">
-            {P.monthlyTitle}
-          </h2>
-          <p className="mt-1 text-sm text-muted">{P.monthlyNote}</p>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {monthly.map((plan) => (
-              <section key={plan.id} aria-labelledby={`plan-${plan.id}`} className="flex flex-col rounded-2xl border border-line bg-surface p-5 shadow-soft">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 id={`plan-${plan.id}`} className="text-lg font-bold text-ink">
-                    {P.names[plan.id] ?? plan.id}
-                  </h3>
-                  {plan.owned && <Badge>{P.current}</Badge>}
-                </div>
-                <p className="mt-1 text-sm text-muted">{P.taglines[plan.id]}</p>
-                <p className="mt-4">
-                  <span className="text-2xl font-bold tabular-nums text-ink">{plan.price}</span> <span className="text-sm text-muted">{P.perMonth}</span>
-                </p>
-                <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
-                  <CoinIcon className="size-4" />
-                  {P.coins(plan.coins.toLocaleString("en-GB"))}
-                </p>
-                <p className="mt-0.5 text-xs text-faint">{vatNote}</p>
-                <div className="mt-auto pt-5">
-                  {canPay && !plan.owned ? (
-                    <Link href={signIn(checkoutHref([plan.id]))} className={buttonClass("primary", "md", "w-full")}>
-                      {P.subscribe}
-                    </Link>
-                  ) : (
-                    <UpgradeButton plan={plan.id} label={P.subscribe} checkout={false} />
-                  )}
-                </div>
-              </section>
-            ))}
-          </div>
-        </section>
+        monthlySection
       )}
 
       <section aria-labelledby="top-ups-title" id="top-ups" className="mt-8 scroll-mt-20 rounded-2xl border border-line bg-surface p-5 shadow-soft sm:p-6">

@@ -92,7 +92,7 @@ export default async function AdminConfigPage({ searchParams }: { searchParams: 
                 </div>
                 <label className="text-xs text-muted">
                   {C.price}
-                  <Input name="priceMinor" type="number" min={0} step={1} defaultValue={p.priceMinor} className="mt-1 h-8 w-32 text-xs" required />
+                  <Input name="priceMajor" type="number" min={0} step={0.01} defaultValue={p.priceMinor / 100} className="mt-1 h-8 w-32 text-xs" required />
                 </label>
                 <label className="text-xs text-muted">
                   {C.coins}

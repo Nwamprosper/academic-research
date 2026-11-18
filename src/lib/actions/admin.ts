@@ -52,7 +52,7 @@ export async function setPackageAction(form: FormData) {
   const admin = await requireAdmin({ permission: "settings" });
   const result = await setPackage(
     text(form, "id"),
-    { priceMinor: Number(text(form, "priceMinor")), coins: Number(text(form, "coins")), active: form.get("active") === "on" },
+    { priceMinor: Math.round(Number(text(form, "priceMajor")) * 100), coins: Number(text(form, "coins")), active: form.get("active") === "on" },
     admin,
     editOptions(form),
   );
