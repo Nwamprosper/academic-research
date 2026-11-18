@@ -84,7 +84,7 @@ export async function sendPaymentThanksEmail(tx: { id: number; tx_ref: string; a
     if (!packageId && payment.subscriptionId) {
       packageId = (await db.subscription.findUnique({ where: { id: payment.subscriptionId }, select: { packageId: true } }))?.packageId;
     }
-    const amount = new Intl.NumberFormat("en-GB", { style: "currency", currency: tx.currency, maximumFractionDigits: 2 }).format(tx.amount);
+    const amount = new Intl.NumberFormat(tx.currency === "NGN" ? "en-NG" : "en-GB", { style: "currency", currency: tx.currency, maximumFractionDigits: tx.currency === "NGN" && Number.isInteger(tx.amount) ? 0 : 2 }).format(tx.amount);
     const paidAt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Africa/Lagos" }).format(
       tx.created_at ? new Date(tx.created_at) : new Date(),
     );

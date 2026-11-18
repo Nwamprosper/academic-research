@@ -1,4 +1,5 @@
 import "server-only";
+import bcrypt from "bcryptjs";
 import type { Prisma } from "@/generated/prisma/client";
 import { sendVerificationLink } from "@/lib/auth/verification";
 import { getPricing } from "@/lib/billing/config";
@@ -104,6 +105,35 @@ export async function grantGoodwill(admin: Admin, userId: string, coins: number,
     await recordAudit(admin, { action: "user.goodwill", targetType: "user", targetId: userId, before: { balance: before?.balance ?? 0 }, after: { balance: next.balance, coins }, reason }, tx);
   }, TX_OPTIONS);
   return { ok: true, coins };
+}
+
+export const TEST_ACCOUNT_COINS = 1_000_000;
+export const TEST_NAME_PREFIX = "Test: ";
+
+export type TestAccountResult = { ok: true; email: string } | { ok: false; error: "TEST_INVALID" | "TEST_TAKEN" };
+
+/**
+ * A test account that can use everything without paying: email confirmed, paid tier with the largest package
+ * (which never lapses) and a large coin balance. Created and audited by an admin; no payment record exists.
+ */
+export async function createTestAccount(admin: Admin, input: { email: string; name: string; password: string }): Promise<TestAccountResult> {
+  const email = input.email.trim().toLowerCase();
+  const name = input.name.trim().slice(0, 60);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || input.password.length < 10) return { ok: false, error: "TEST_INVALID" };
+  if (await db.user.findUnique({ where: { email }, select: { id: true } })) return { ok: false, error: "TEST_TAKEN" };
+  const pkg = await db.packageConfig.findUnique({ where: { id: "project" }, select: { coins: true } });
+  const passwordHash = await bcrypt.hash(input.password, 12);
+  await db.$transaction(async (tx) => {
+    const user = await tx.user.create({
+      data: { name: `${TEST_NAME_PREFIX}${name}`, email, passwordHash, emailVerified: new Date(), plan: "paid", region: "NG" },
+      select: { id: true },
+    });
+    await tx.entitlement.create({ data: { userId: user.id, type: "package", packageId: "project", coinsGranted: pkg?.coins ?? 0, status: "active" } });
+    await lockWallet(tx, user.id).catch(() => {});
+    await creditCoins(tx, user.id, TEST_ACCOUNT_COINS, { action: "grant", reason: "grant", note: `test-account:${admin.id}` });
+    await recordAudit(admin, { action: "user.test_account", targetType: "user", targetId: user.id, before: null, after: { email, coins: TEST_ACCOUNT_COINS }, reason: "Test account" }, tx);
+  }, TX_OPTIONS);
+  return { ok: true, email };
 }
 
 export async function suspendUser(admin: Admin, userId: string, reason: string): Promise<boolean> {

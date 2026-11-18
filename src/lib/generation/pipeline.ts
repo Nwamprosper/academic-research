@@ -25,6 +25,7 @@ import { promptTable } from "@/lib/figures/prompt";
 import { PRESENTATION_COPY } from "@/lib/copy/presentation";
 import { IT_REPORT_PREVIEW_CHAPTERS } from "@/lib/it-report/chapters";
 import { validationOptionsFor } from "@/lib/it-report/report";
+import { normaliseWritingStyle, rewriteVoice } from "@/lib/writing/voice";
 import type { SlideStyle } from "@/lib/presentation/schema";
 import { planAndResolve } from "@/lib/presentation/from-document";
 import { loadSourceDoc, pickSourceFile } from "@/lib/presentation/load-source";
@@ -339,6 +340,23 @@ async function writeValidated(
             text = rewritten;
             report = fixedReport;
           }
+        }
+      }
+      // Voice: sentences that speak of the author in the third person get one targeted rewrite (no extra call otherwise).
+      if (!prompt.schema && task === "it-report" && input.brief) {
+        const style = normaliseWritingStyle(input.brief.writing_style);
+        const fixed = await rewriteVoice(text, style, async (request) => {
+          const again = await generate({ task, system: prompt.system, systemData: prompt.systemData, context: prompt.context, messages: [{ role: "user", content: request }] });
+          usage.push({ task, provider: again.provider, model: again.model, ...again.usage });
+          totals.inputTokens += again.usage.inputTokens;
+          totals.outputTokens += again.usage.outputTokens;
+          return again.text;
+        });
+        if (fixed !== text) {
+          emit({ type: "reset" });
+          emit({ type: "delta", text: fixed });
+          text = fixed;
+          report = validateCitations(text, input.context, validateOptions);
         }
       }
       if (!strict) return { text, report, regenerated: attempt > 0, model: result.model };

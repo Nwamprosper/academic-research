@@ -78,6 +78,7 @@ export const BRIEF_COPY = {
     company_history: "Company history",
     dedication_text: "Dedication",
     acknowledgement_text: "Acknowledgements",
+    writing_style: "Writing style",
   } satisfies Record<BriefField, string>,
   /** Shown inside empty inputs. */
   hints: {
@@ -136,6 +137,7 @@ export const BRIEF_COPY = {
     company_history: "Company history",
     dedication_text: "Dedication",
     acknowledgement_text: "Acknowledgements",
+    writing_style: "Writing style",
   } satisfies Record<BriefField, string>,
   projectTypes: WORK_TYPE_COPY.labels satisfies Record<ProjectType, string>,
   citationStyles: { apa: "APA 7th edition", harvard: "Harvard", mla: "MLA 9th edition", chicago: "Chicago (author-date)", vancouver: "Vancouver", ieee: "IEEE", unizik: "Unizik" } as Record<string, string>,

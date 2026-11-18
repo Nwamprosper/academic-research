@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/admin/access";
 import { back, int, returnTo, text } from "@/lib/admin/form";
-import { auditReveal, eraseUser, grantGoodwill, resendVerification, resetSessions, restoreUser, suspendUser } from "@/lib/admin/users";
+import { auditReveal, createTestAccount, eraseUser, grantGoodwill, resendVerification, resetSessions, restoreUser, suspendUser } from "@/lib/admin/users";
 import { ADMIN_COPY } from "@/lib/copy/admin";
 
 const U = ADMIN_COPY.users;
@@ -16,6 +16,15 @@ export async function goodwillAction(form: FormData) {
   revalidatePath("/admin/users");
   if (!result.ok) back(path, U.errors[result.error], true);
   back(path, U.goodwillDone(result.coins));
+}
+
+export async function createTestAccountAction(form: FormData) {
+  const admin = await requireAdmin({ permission: "users" });
+  const path = returnTo(form, "/admin/users");
+  const result = await createTestAccount(admin, { email: text(form, "email", 200), name: text(form, "name", 60), password: text(form, "password", 200) });
+  revalidatePath("/admin/users");
+  if (!result.ok) back(path, U.errors[result.error], true);
+  back(path, U.testAccountDone(result.email));
 }
 
 export async function suspendAction(form: FormData) {

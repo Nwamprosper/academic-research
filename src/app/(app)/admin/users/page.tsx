@@ -3,7 +3,7 @@ import { ConfirmForm } from "@/components/admin/confirm-form";
 import { AdminFlash } from "@/components/admin/flash";
 import { DataTable, DetailList, Drawer, ExportLink, FilterTabs, hrefWith, PageHeader, Pager, Panel, StatusPill } from "@/components/admin/kit";
 import { Button, Input } from "@/components/ui";
-import { eraseUserAction, goodwillAction, resendVerificationAdminAction, resetSessionsAction, restoreAction, revealAction, suspendAction } from "@/lib/actions/admin-users";
+import { createTestAccountAction, eraseUserAction, goodwillAction, resendVerificationAdminAction, resetSessionsAction, restoreAction, revealAction, suspendAction } from "@/lib/actions/admin-users";
 import { requireAdmin } from "@/lib/admin/access";
 import { maskPhone } from "@/lib/admin/mask";
 import { can } from "@/lib/admin/permissions";
@@ -39,6 +39,18 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
     <div>
       <AdminFlash msg={params.msg} error={params.error} />
       <PageHeader title={A.nav.users} body={U.body} actions={<ExportLink href="/api/admin/export/users?range=90d" />} />
+      {can(admin.role, "users") && (
+        <div className="mb-4">
+          <ConfirmForm action={createTestAccountAction} label={U.testAccount} summary={U.testAccountSummary}>
+            <input type="hidden" name="returnTo" value="/admin/users" />
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <Input name="email" type="email" required placeholder={U.testEmail} aria-label={U.testEmail} className="h-8 w-56 text-xs" />
+              <Input name="name" required placeholder={U.testName} aria-label={U.testName} className="h-8 w-40 text-xs" />
+              <Input name="password" type="password" minLength={10} required autoComplete="new-password" placeholder={U.testPassword} aria-label={U.testPassword} className="h-8 w-56 text-xs" />
+            </div>
+          </ConfirmForm>
+        </div>
+      )}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <FilterTabs path="/admin/users" params={params} name="filter" current={filter} options={FILTERS.map((f) => ({ id: f, label: U.filters[f || "all"] }))} />
         <form method="get" className="flex gap-2">

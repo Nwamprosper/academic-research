@@ -37,6 +37,7 @@ describe("quoteOrder", () => {
     expect(usd.ok && usd.quote).toMatchObject({ creditMinor: 0, totalMinor: 200 });
     const plan = quoteOrder(["intl_pro"], catalogue, pricing, 50_000);
     expect(plan.ok && plan.quote.creditMinor).toBe(0);
+    expect(plan.ok && plan.quote).toMatchObject({ currency: "NGN", vatMinor: 0, totalMinor: 1_000_000 });
   });
 
   it("refuses empty, unknown, inactive, duplicate and mixed orders", () => {
@@ -46,7 +47,7 @@ describe("quoteOrder", () => {
     expect(quoteOrder(["siwes", "siwes"], catalogue, pricing)).toEqual({ ok: false, error: "DUPLICATE" });
     expect(quoteOrder(["siwes", "topup_ngn_1000"], catalogue, pricing)).toEqual({ ok: false, error: "MIXED" });
     expect(quoteOrder(["topup_ngn_1000", "topup_ngn_2000"], catalogue, pricing)).toEqual({ ok: false, error: "ONE_ONLY" });
-    expect(quoteOrder(["intl_student", "intl_pro"], catalogue, pricing)).toEqual({ ok: false, error: "ONE_ONLY" });
+    expect(quoteOrder(["intl_student", "intl_pro"], catalogue, pricing)).toEqual({ ok: false, error: "MIXED" });
   });
 });
 

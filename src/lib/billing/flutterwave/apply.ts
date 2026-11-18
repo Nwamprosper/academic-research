@@ -95,6 +95,15 @@ async function applyRenewal(tx: FlutterwaveTransaction): Promise<SettleResult> {
   }
   if (status !== "success") return { status: "pending" };
   const amountMinor = toMinor(tx.amount);
+  if (subscription.packageId === "intl_pro" && planPackages.some((p) => p.id === "intl_pro")) {
+    // On the current fixed-price Pro plan the charge must equal the plan price exactly.
+    const pro = await db.packageConfig.findUnique({ where: { id: "intl_pro" }, select: { priceMinor: true, currency: true } });
+    if (!pro || amountMinor !== pro.priceMinor || tx.currency.toUpperCase() !== pro.currency) {
+      log("renewal_amount_mismatch", { tx: tx.id, expected: pro?.priceMinor, got: amountMinor });
+      await alert({ type: "payment", severity: "critical", title: `A Pro renewal (transaction ${tx.id}) did not match the plan price`, dedupeKey: `renewal-mismatch:${tx.id}`, data: detail });
+      return { status: "failed" };
+    }
+  }
   const applied = await renewSubscription(subscription.id, {
     reference: `flw_${tx.id}`,
     amountMinor,

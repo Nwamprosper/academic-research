@@ -28,7 +28,8 @@ export type QuoteError = "EMPTY" | "UNKNOWN" | "MIXED" | "DUPLICATE" | "ONE_ONLY
 
 export type QuoteResult = { ok: true; quote: Quote } | { ok: false; error: QuoteError };
 
-function vatOf(taxable: number, currency: Currency, pricing: PricingRules): number {
+function vatOf(taxable: number, currency: Currency, pricing: PricingRules, kind?: OrderKind): number {
+  if (kind === "subscription" && currency === "NGN") return 0; // the fixed naira monthly price is the amount charged
   if (currency === "USD" && !pricing.vatOnUsd) return 0;
   return Math.round(Math.max(0, taxable) * pricing.vatRate);
 }
@@ -36,7 +37,7 @@ function vatOf(taxable: number, currency: Currency, pricing: PricingRules): numb
 /** Applies VAT and then wallet credit (credit pays part of the total; it never reduces VAT). */
 function finish(base: Omit<Quote, "vatMinor" | "creditMinor" | "totalMinor">, pricing: PricingRules, creditAvailable: number): Quote {
   const taxable = base.subtotalMinor - base.discountMinor;
-  const vatMinor = vatOf(taxable, base.currency, pricing);
+  const vatMinor = vatOf(taxable, base.currency, pricing, base.kind);
   const gross = taxable + vatMinor;
   const creditMinor = base.currency === "NGN" ? Math.min(Math.max(0, Math.floor(creditAvailable)), gross) : 0;
   return { ...base, vatMinor, creditMinor, totalMinor: gross - creditMinor };

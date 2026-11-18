@@ -11,7 +11,7 @@ export function formatMoney(minor: number, currency: string): string {
   const major = minor / 100;
   const digits = { minimumFractionDigits: Number.isInteger(major) ? 0 : 2, maximumFractionDigits: 2 };
   if (currency === "USD") return `$${major.toLocaleString("en-US", digits)}`;
-  return `₦${major.toLocaleString("en-GB", digits)}`;
+  return new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: Number.isInteger(major) ? 0 : 2 }).format(major);
 }
 
 /** "Sun 4 Oct, 00:00 WAT" */

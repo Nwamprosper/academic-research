@@ -97,6 +97,7 @@ export function toPackageCard(pkg: Pick<PackageInfo, "id" | "kind" | "currency" 
 
 /** The packages shown side by side on the upgrade screen (naira packages, or the monthly plans abroad). */
 export function upgradePlanCards(packages: PackageInfo[], region: "NG" | "INTL" = "NG"): UpgradePlanCard[] {
-  const kind = region === "NG" ? "package" : "subscription";
-  return packages.filter((p) => p.active && p.kind === kind).map(toPackageCard);
+  // Naira packages and the naira Pro plan for Nigeria; the dollar monthly plans abroad.
+  const shown = (p: PackageInfo) => (region === "NG" ? p.kind === "package" || (p.kind === "subscription" && p.currency === "NGN") : p.kind === "subscription" && p.currency === "USD");
+  return packages.filter((p) => p.active && shown(p)).map(toPackageCard);
 }

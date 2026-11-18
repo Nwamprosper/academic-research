@@ -69,7 +69,7 @@ describe("defaults", () => {
     expect(byId.seminar).toMatchObject({ priceMinor: 700_000, coins: 5_000 });
     expect(byId.project).toMatchObject({ priceMinor: 1_000_000, coins: 7_500 });
     expect(byId.intl_student).toMatchObject({ kind: "subscription", currency: "USD", priceMinor: 1_000, coins: 5_000 });
-    expect(byId.intl_pro).toMatchObject({ priceMinor: 1_500, coins: 8_000 });
+    expect(byId.intl_pro).toMatchObject({ currency: "NGN", priceMinor: 1_000_000, coins: 8_000 });
     expect(byId.topup_ngn_5000).toMatchObject({ priceMinor: 500_000, coins: 2_600 });
     expect(byId.topup_usd_2).toMatchObject({ priceMinor: 200, coins: 1_000 });
     for (const pkg of PACKAGE_DEFAULTS.filter((p) => p.kind === "package")) {
