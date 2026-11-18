@@ -50,6 +50,8 @@ export function PricingView({
   const topUps = packages.filter((p) => p.kind === "topup" && p.currency === currency);
   const vatNote = currency === "NGN" || vatOnUsd ? P.vat : P.noVat;
 
+  const signIn = (href: string) => (signedIn ? href : `/login?next=${encodeURIComponent(href)}`);
+
   const monthlySection = monthly.length ? (
         <section aria-labelledby="monthly" className="mt-6">
           <h2 id="monthly" className="text-lg font-bold tracking-tight text-ink">
@@ -98,8 +100,6 @@ export function PricingView({
   function toggle(id: string) {
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   }
-
-  const signIn = (href: string) => (signedIn ? href : `/login?next=${encodeURIComponent(href)}`);
 
   return (
     <div>
