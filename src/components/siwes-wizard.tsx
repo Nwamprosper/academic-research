@@ -34,7 +34,7 @@ const SAVE_DELAY_MS = 800;
 
 /** Fields saved on each step (the photos and write steps have none). */
 const STEP_FIELDS: BriefField[][] = [
-  ["student_name", "matric_number", "institution", "faculty", "department", "programme", "level", "supervisor", "start_date", "end_date", "dedication_text", "acknowledgement_text"],
+  ["student_name", "matric_number", "institution", "faculty", "department", "programme", "level", "supervisor", "start_date", "end_date", "writing_style", "dedication_text", "acknowledgement_text"],
   ["training_organization", "location", "company_description", "unit", ...COMPANY_FACT_FIELDS],
   [...EXPERIENCE_FIELDS, "weekly_log"],
   [],
@@ -251,7 +251,19 @@ export function SiwesWizard({
 
           {step === 0 && (
             <>
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">{STEP_FIELDS[0].filter((f) => f !== "dedication_text" && f !== "acknowledgement_text").map((f) => field(f))}</div>
+              <div className="mt-5 grid gap-4 sm:grid-cols-2">{STEP_FIELDS[0].filter((f) => f !== "dedication_text" && f !== "acknowledgement_text" && f !== "writing_style").map((f) => field(f))}</div>
+              <div className="mt-4 max-w-sm">
+                <Label htmlFor="wiz-writing_style">{W.fields.writing_style}</Label>
+                <select
+                  id="wiz-writing_style"
+                  value={values.writing_style === "impersonal" ? "impersonal" : "first"}
+                  onChange={(e) => change("writing_style", e.target.value)}
+                  className="mt-1 h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink"
+                >
+                  <option value="first">{W.styleOptions.first}</option>
+                  <option value="impersonal">{W.styleOptions.impersonal}</option>
+                </select>
+              </div>
               <div className="mt-6 border-t border-line pt-5">
                 <h3 className="text-sm font-semibold text-ink">{W.prelimTitle}</h3>
                 <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted">{W.prelimHint}</p>

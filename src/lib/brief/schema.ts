@@ -35,6 +35,7 @@ export const BRIEF_FIELDS = [
   "tasks_or_activities",
   "citation_style",
   "language",
+  "writing_style",
   "length_target",
   "country",
   "document_format",
@@ -84,6 +85,7 @@ export const COMPANY_FACT_FIELDS = [
  * part of the details form, and kept when the details are saved.
  */
 export const SEPARATE_FIELDS: ReadonlySet<BriefField> = new Set([
+  "writing_style",
   "own_work",
   "company_description",
   "exp_orientation",
@@ -104,6 +106,7 @@ export const EXPERIENCE_FIELDS = ["exp_orientation", "exp_responsibilities", "ex
 
 /** Fields the wizard may save, step by step. */
 export const WIZARD_FIELDS: readonly BriefField[] = [
+  "writing_style",
   "student_name",
   "matric_number",
   "institution",
@@ -159,9 +162,10 @@ export function briefFormGroups(variant: "research" | "it-report"): typeof BRIEF
   ];
 }
 
-export const BRIEF_DEFAULTS: Pick<Brief, "citation_style" | "language"> = {
+export const BRIEF_DEFAULTS: Pick<Brief, "citation_style" | "language" | "writing_style"> = {
   citation_style: "apa",
   language: "British English",
+  writing_style: "first",
 };
 
 const MAX_LENGTH: Partial<Record<BriefField, number>> = {
@@ -231,6 +235,7 @@ export function normaliseBrief(input: unknown): Brief {
   brief.project_type = normaliseProjectType(brief.project_type);
   brief.citation_style = normaliseCitationStyle(brief.citation_style);
   if (!brief.language) brief.language = BRIEF_DEFAULTS.language;
+  brief.writing_style = brief.writing_style === "impersonal" ? "impersonal" : "first";
   return brief;
 }
 

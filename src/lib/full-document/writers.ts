@@ -5,6 +5,7 @@ import { validateCitations, type CitationReport, type ValidateOptions } from "@/
 import { generate } from "@/lib/ai/generate";
 import { resolveRoute, TASK_ROUTES, type GenerationTask, type TaskKind } from "@/lib/ai/models";
 import { buildBriefSection } from "@/lib/ai/prompts/brief";
+import { findThirdPerson, normaliseWritingStyle, rewriteVoice } from "@/lib/writing/voice";
 import { TASK_PROMPTS } from "@/lib/ai/prompts/tasks";
 import { estimateCostUsd } from "@/lib/billing/cost";
 import type { Brief } from "@/lib/brief/schema";
@@ -374,6 +375,28 @@ export async function writeChapter(
       if (rewritten !== text && findRepeats(rewritten).length < repeats.length && scanBanned(rewritten).length <= scanBanned(text).length && againReport.invalidRefs <= report!.invalidRefs) {
         text = rewritten;
         report = againReport;
+      }
+    }
+    // Voice: sentences that speak of the author in the third person get one targeted rewrite.
+    if (ctx.brief && findThirdPerson(text).length) {
+      const fixed = await rewriteVoice(text, normaliseWritingStyle(ctx.brief.writing_style), async (request) => {
+        const again = await generate({
+          signal: ctx.signal,
+          task,
+          system: fullSystemPrompt(task as Parameters<typeof fullSystemPrompt>[0], ctx.school, ctx.workType),
+          systemData: systemData(ctx),
+          context: context.text,
+          messages: [{ role: "user", content: request }],
+        });
+        record(ctx, task, again);
+        return again.text;
+      });
+      if (fixed !== text) {
+        const fixedReport = validateCitations(fixed, context, options);
+        if (fixedReport.invalidRefs <= report!.invalidRefs) {
+          text = fixed;
+          report = fixedReport;
+        }
       }
     }
     // A source that is only an abstract is used quietly in the text; the student is told to add the full text.
