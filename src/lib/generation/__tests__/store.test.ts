@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => {
     document: { upsert: vi.fn(), update: vi.fn() },
     chunk: { deleteMany: vi.fn(), createManyAndReturn: vi.fn() },
     $executeRaw: vi.fn(),
+    $executeRawUnsafe: vi.fn(),
   };
   return {
     tx,

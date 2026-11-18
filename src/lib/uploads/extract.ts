@@ -4,6 +4,7 @@
  * `image-read` task in `image.ts`.
  */
 import { cleanPages } from "@/lib/rag/clean";
+import { cleanText } from "@/lib/rag/clean-text";
 import type { ExtractedPage } from "@/lib/rag/types";
 import { decodeText, loadZip } from "./magic";
 
@@ -31,7 +32,8 @@ export class ExtractionError extends Error {
   }
 }
 
-function cap(text: string): string {
+function cap(raw: string): string {
+  const text = cleanText(raw);
   return text.length > MAX_EXTRACTED_CHARS ? text.slice(0, MAX_EXTRACTED_CHARS) : text;
 }
 
@@ -70,7 +72,7 @@ export async function extractPptx(bytes: Uint8Array): Promise<ExtractedFile> {
     .sort((a, b) => a.number - b.number);
   const pages: ExtractedPage[] = [];
   for (const [i, slide] of slides.entries()) {
-    const text = slideText(await zip.file(slide.name)!.async("string"));
+    const text = cleanText(slideText(await zip.file(slide.name)!.async("string")));
     if (text) pages.push({ page: i + 1, text });
   }
   return { text: cap(pages.map((p) => `Slide ${p.page}\n${p.text}`).join("\n\n")), pages, pageCount: slides.length };

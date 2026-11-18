@@ -1,5 +1,6 @@
 import "server-only";
 import { chunkAbstract, chunkPages, type ChunkOptions } from "./chunk";
+import { cleanText } from "./clean-text";
 import { cleanPages } from "./clean";
 import { extractPdfPages, type ExtractedPdf } from "./extract";
 import type { ChunkDraft, DocumentSource, PaperMeta } from "./types";
@@ -273,7 +274,8 @@ export async function fetchOpenAccessPdf(rawUrl: string, deps: IngestDeps = {}):
 }
 
 function abstractFallback(paper: PaperMeta, reason: FallbackReason, deps: IngestDeps): IngestResult {
-  const chunks = paper.abstract ? chunkAbstract(paper.abstract, deps.chunkOptions) : [];
+  const abstract = cleanText(paper.abstract);
+  const chunks = abstract ? chunkAbstract(abstract, deps.chunkOptions) : [];
   return {
     paperId: paper.id,
     source: "abstract",
@@ -308,7 +310,7 @@ export async function ingestPaper(paper: PaperMeta, deps: IngestDeps = {}): Prom
     return abstractFallback(paper, "extraction_failed", deps);
   }
 
-  const cleaned = cleanPages(extracted.pages);
+  const cleaned = cleanPages(extracted.pages.map((p) => ({ ...p, text: cleanText(p.text) })));
   if (cleaned.totalChars < INGEST_LIMITS.minTextChars) return abstractFallback(paper, "no_text_layer", deps);
 
   const chunks = chunkPages(cleaned.pages, deps.chunkOptions);

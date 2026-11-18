@@ -1,4 +1,5 @@
 import "server-only";
+import { cleanText } from "./clean-text";
 import type { ExtractedPage } from "./types";
 
 export type ExtractedPdf = { pageCount: number; pages: ExtractedPage[] };
@@ -9,7 +10,7 @@ export async function extractPdfPages(bytes: Uint8Array): Promise<ExtractedPdf> 
   const pdf = await getDocumentProxy(bytes);
   try {
     const { totalPages, text } = await extractText(pdf, { mergePages: false });
-    return { pageCount: totalPages, pages: text.map((pageText, i) => ({ page: i + 1, text: pageText })) };
+    return { pageCount: totalPages, pages: text.map((pageText, i) => ({ page: i + 1, text: cleanText(pageText) })) };
   } finally {
     await pdf.loadingTask.destroy().catch(() => {});
   }
