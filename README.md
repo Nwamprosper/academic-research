@@ -2,7 +2,6 @@
 
 A research workspace for students and researchers. Users search real academic sources (OpenAlex, enriched by Semantic Scholar and Unpaywall), pick papers into a project, and receive drafts ? paper summaries, literature reviews, background of the study and answers to questions ? written only from the papers they selected, with every citation checked against the retrieved text.
 
-The living product brief, rules and phase plans are in [`cursor.md`](cursor.md). Read it before making product or copy changes.
 
 ## What the app does
 
